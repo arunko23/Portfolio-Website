@@ -7,6 +7,9 @@ export const onRequest: PagesFunction = async (context) => {
   if (normalizedPath === "/training" && url.pathname !== "/training") {
     return Response.redirect(`${url.origin}/training${url.search}`, 301);
   }
+  if (normalizedPath === "/moc" && url.pathname !== "/MOC") {
+    return Response.redirect(`${url.origin}/MOC${url.search}`, 301);
+  }
 
   // Handle preflight requests
   if (request.method === "OPTIONS") {

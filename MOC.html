@@ -1,0 +1,3007 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Enhanced Management of Change (MOC) System</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        :root {
+            --primary-color: #1a5f7a;
+            --secondary-color: #57c5b6;
+            --accent-color: #159895;
+            --light-color: #f8f9fa;
+            --dark-color: #343a40;
+            --warning-color: #ffc107;
+            --danger-color: #dc3545;
+            --success-color: #28a745;
+            --border-radius: 8px;
+            --box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+        
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        
+        body {
+            background-color: #f5f7fa;
+            color: var(--dark-color);
+            line-height: 1.6;
+        }
+        
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        
+        header {
+            background: linear-gradient(135deg, var(--primary-color), var(--accent-color));
+            color: white;
+            padding: 25px 0;
+            border-radius: var(--border-radius);
+            margin-bottom: 30px;
+            box-shadow: var(--box-shadow);
+            text-align: center;
+        }
+        
+        header h1 {
+            font-size: 2.5rem;
+            margin-bottom: 10px;
+        }
+        
+        header p {
+            font-size: 1.1rem;
+            opacity: 0.9;
+        }
+        
+        .step-indicator {
+            display: flex;
+            justify-content: center;
+            margin-bottom: 30px;
+            position: relative;
+        }
+        
+        .step {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 0 20px;
+            position: relative;
+            z-index: 1;
+        }
+        
+        .step-circle {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            background-color: #e0e0e0;
+            color: #777;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            margin-bottom: 10px;
+            transition: all 0.3s;
+        }
+        
+        .step.active .step-circle {
+            background-color: var(--primary-color);
+            color: white;
+        }
+        
+        .step.completed .step-circle {
+            background-color: var(--success-color);
+            color: white;
+        }
+        
+        .step-line {
+            position: absolute;
+            top: 20px;
+            left: 0;
+            right: 0;
+            height: 3px;
+            background-color: #e0e0e0;
+            z-index: 0;
+        }
+        
+        .form-section {
+            background-color: white;
+            border-radius: var(--border-radius);
+            padding: 30px;
+            margin-bottom: 30px;
+            box-shadow: var(--box-shadow);
+            display: none;
+        }
+        
+        .form-section.active {
+            display: block;
+        }
+        
+        .section-title {
+            color: var(--primary-color);
+            border-bottom: 2px solid var(--secondary-color);
+            padding-bottom: 10px;
+            margin-bottom: 25px;
+            font-size: 1.5rem;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .section-title i {
+            color: var(--accent-color);
+        }
+        
+        .form-group {
+            margin-bottom: 25px;
+        }
+        
+        .form-group label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: 600;
+            color: var(--dark-color);
+        }
+        
+        .criteria-container, .departments-container {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 15px;
+            margin-top: 10px;
+        }
+        
+        .criteria-option, .department-option {
+            display: flex;
+            align-items: center;
+            background-color: #f1f8ff;
+            padding: 10px 15px;
+            border-radius: var(--border-radius);
+            cursor: pointer;
+            transition: all 0.3s;
+            border: 2px solid transparent;
+        }
+        
+        .criteria-option:hover, .department-option:hover {
+            background-color: #e3f2fd;
+            transform: translateY(-2px);
+        }
+        
+        .criteria-option.selected, .department-option.selected {
+            background-color: #d4edda;
+            border-color: var(--success-color);
+        }
+        
+        .criteria-option input, .department-option input {
+            margin-right: 10px;
+            transform: scale(1.2);
+        }
+        
+        textarea {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid #ddd;
+            border-radius: var(--border-radius);
+            font-size: 1rem;
+            resize: vertical;
+            min-height: 120px;
+        }
+        
+        .pre-moc-analysis {
+            background-color: #fff9e6;
+            padding: 20px;
+            border-radius: var(--border-radius);
+            margin-bottom: 25px;
+            border-left: 5px solid var(--warning-color);
+        }
+        
+        .moc-required-box {
+            background-color: #e8f5e8;
+            padding: 25px;
+            border-radius: var(--border-radius);
+            margin-top: 25px;
+            text-align: center;
+            border: 2px solid var(--success-color);
+            display: none;
+        }
+        
+        .moc-not-required-box {
+            background-color: #fff3cd;
+            padding: 25px;
+            border-radius: var(--border-radius);
+            margin-top: 25px;
+            text-align: center;
+            border: 2px solid var(--warning-color);
+            display: none;
+        }
+        
+        .shell-element {
+            margin-bottom: 30px;
+            padding: 20px;
+            background-color: #f8f9fa;
+            border-radius: var(--border-radius);
+            border-left: 5px solid var(--secondary-color);
+        }
+        
+        .shell-element h4 {
+            color: var(--primary-color);
+            margin-bottom: 15px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .pre-moc-question {
+            margin-bottom: 15px;
+            padding-bottom: 15px;
+            border-bottom: 1px dashed #ddd;
+        }
+        
+        .pre-moc-question:last-child {
+            border-bottom: none;
+        }
+        
+        .question-text {
+            margin-bottom: 10px;
+            font-weight: 500;
+        }
+        
+        .radio-group {
+            display: flex;
+            gap: 20px;
+        }
+        
+        .radio-option {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+        
+        .hazard-question {
+            margin-bottom: 15px;
+            padding-bottom: 15px;
+            border-bottom: 1px dashed #ddd;
+        }
+        
+        .hazard-question:last-child {
+            border-bottom: none;
+        }
+        
+        .ai-integration {
+            background-color: #e8f4f8;
+            padding: 15px;
+            border-radius: var(--border-radius);
+            margin-top: 15px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .ai-integration button {
+            background-color: var(--primary-color);
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: var(--border-radius);
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-weight: 600;
+            transition: background-color 0.3s;
+        }
+        
+        .ai-integration button:hover {
+            background-color: #0d4a63;
+        }
+        
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+        }
+        
+        th, td {
+            padding: 12px 15px;
+            text-align: left;
+            border-bottom: 1px solid #ddd;
+        }
+        
+        th {
+            background-color: var(--primary-color);
+            color: white;
+            font-weight: 600;
+        }
+        
+        tr:hover {
+            background-color: #f5f5f5;
+        }
+        
+        .risk-cell {
+            width: 90px;
+        }
+        
+        .srm-cell {
+            width: 100px;
+        }
+        
+        select, input[type="date"], input[type="text"] {
+            padding: 8px 12px;
+            border: 1px solid #ddd;
+            border-radius: var(--border-radius);
+            width: 100%;
+        }
+        
+        .btn {
+            padding: 12px 24px;
+            border: none;
+            border-radius: var(--border-radius);
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 1rem;
+            transition: all 0.3s;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+        
+        .btn-primary {
+            background-color: var(--primary-color);
+            color: white;
+        }
+        
+        .btn-primary:hover {
+            background-color: #0d4a63;
+            transform: translateY(-2px);
+        }
+        
+        .btn-success {
+            background-color: var(--success-color);
+            color: white;
+        }
+        
+        .btn-success:hover {
+            background-color: #218838;
+            transform: translateY(-2px);
+        }
+        
+        .btn-danger {
+            background-color: var(--danger-color);
+            color: white;
+        }
+        
+        .btn-danger:hover {
+            background-color: #c82333;
+            transform: translateY(-2px);
+        }
+        
+        .btn-warning {
+            background-color: var(--warning-color);
+            color: var(--dark-color);
+        }
+        
+        .btn-warning:hover {
+            background-color: #e0a800;
+            transform: translateY(-2px);
+        }
+        
+        .action-buttons {
+            display: flex;
+            gap: 15px;
+            justify-content: center;
+            margin-top: 30px;
+            margin-bottom: 50px;
+        }
+        
+        .hazard-row {
+            transition: background-color 0.3s;
+        }
+        
+        .hazard-row.highlight {
+            background-color: #fff3cd;
+        }
+        
+        .print-only {
+            display: none;
+        }
+        
+        footer {
+            text-align: center;
+            padding: 20px;
+            color: #666;
+            font-size: 0.9rem;
+            border-top: 1px solid #ddd;
+            margin-top: 30px;
+        }
+        
+        .shell-status {
+            font-size: 0.9rem;
+            padding: 5px 10px;
+            border-radius: 20px;
+            background-color: #f0f0f0;
+        }
+        
+        .ai-hazard-log {
+            background-color: #f0f8ff;
+            padding: 15px;
+            border-radius: var(--border-radius);
+            margin-top: 15px;
+            font-size: 0.9rem;
+            border-left: 4px solid var(--primary-color);
+            display: none;
+        }
+        
+        .ai-hazard-log h4 {
+            margin-bottom: 10px;
+            color: var(--primary-color);
+        }
+        
+        .ai-hazard-log ul {
+            margin-left: 20px;
+        }
+        
+        .ai-hazard-log li {
+            margin-bottom: 5px;
+            padding: 5px;
+            background-color: white;
+            border-radius: 4px;
+        }
+        
+        .disabled-field {
+            background-color: #f5f5f5;
+            color: #999;
+            cursor: not-allowed;
+        }
+        
+        /* Multi-select styles */
+        .multi-select-container {
+            position: relative;
+            width: 100%;
+        }
+        
+        .multi-select-display {
+            padding: 8px 12px;
+            border: 1px solid #ddd;
+            border-radius: var(--border-radius);
+            background-color: white;
+            cursor: pointer;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            min-height: 38px;
+        }
+        
+        .multi-select-display .selected-values {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 5px;
+        }
+        
+        .multi-select-display .selected-tag {
+            background-color: var(--primary-color);
+            color: white;
+            padding: 2px 8px;
+            border-radius: 12px;
+            font-size: 0.8rem;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+        
+        .multi-select-display .selected-tag .remove-tag {
+            cursor: pointer;
+            font-size: 0.7rem;
+        }
+        
+        .multi-select-options {
+            position: absolute;
+            top: 100%;
+            left: 0;
+            right: 0;
+            background-color: white;
+            border: 1px solid #ddd;
+            border-radius: var(--border-radius);
+            margin-top: 5px;
+            z-index: 1000;
+            max-height: 200px;
+            overflow-y: auto;
+            display: none;
+            box-shadow: var(--box-shadow);
+        }
+        
+        .multi-select-options.show {
+            display: block;
+        }
+        
+        .multi-select-option {
+            padding: 8px 12px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        
+        .multi-select-option:hover {
+            background-color: #f0f8ff;
+        }
+        
+        .multi-select-option input[type="checkbox"] {
+            margin: 0;
+        }
+        
+        .multi-select-option.selected {
+            background-color: #e3f2fd;
+        }
+        
+        @media print {
+            .no-print {
+                display: none !important;
+            }
+            
+            .print-only {
+                display: block !important;
+            }
+            
+            .form-section, .shell-element, .hazard-list-section, .mitigation-section {
+                box-shadow: none !important;
+                border: 1px solid #ddd !important;
+                page-break-inside: avoid !important;
+                margin-bottom: 10px !important;
+                padding: 15px !important;
+            }
+            
+            .container {
+                padding: 0 !important;
+                max-width: 100% !important;
+                width: 100% !important;
+                margin: 0 !important;
+            }
+            
+            body {
+                font-size: 11pt !important;
+                color: black !important;
+                background: white !important;
+                margin: 5mm !important;
+                padding: 0 !important;
+                line-height: 1.4 !important;
+            }
+            
+            .page-break {
+                page-break-before: always !important;
+            }
+            
+            .print-header {
+                text-align: center !important;
+                margin-bottom: 20px !important;
+                border-bottom: 1px solid #333 !important;
+                padding-bottom: 10px !important;
+            }
+            
+            table {
+                page-break-inside: auto !important;
+                font-size: 9pt !important;
+                margin-top: 10px !important;
+                border: 1px solid #ddd !important;
+            }
+            
+            th, td {
+                padding: 6px 8px !important;
+                border: 1px solid #ddd !important;
+                font-size: 9pt !important;
+            }
+            
+            th {
+                background-color: #f5f5f5 !important;
+                color: black !important;
+                font-weight: bold !important;
+            }
+            
+            tr {
+                page-break-inside: avoid !important;
+                page-break-after: auto !important;
+            }
+            
+            thead {
+                display: table-header-group !important;
+            }
+            
+            tbody {
+                display: table-row-group !important;
+            }
+            
+            h1, h2, h3, h4 {
+                margin: 10px 0 5px 0 !important;
+                page-break-after: avoid !important;
+            }
+            
+            h1 { font-size: 16pt !important; }
+            h2 { font-size: 14pt !important; }
+            h3 { font-size: 12pt !important; }
+            h4 { font-size: 11pt !important; }
+            
+            .section-title {
+                border-bottom: 1px solid #ddd !important;
+                padding-bottom: 5px !important;
+                margin-bottom: 15px !important;
+            }
+            
+            .shell-element {
+                padding: 10px !important;
+                margin-bottom: 15px !important;
+            }
+            
+            .pre-moc-question, .hazard-question {
+                margin-bottom: 10px !important;
+                padding-bottom: 10px !important;
+            }
+            
+            .radio-group {
+                gap: 10px !important;
+            }
+        }
+        
+        @media (max-width: 768px) {
+            .step-indicator {
+                flex-wrap: wrap;
+            }
+            
+            .step {
+                margin-bottom: 20px;
+            }
+            
+            .step-line {
+                display: none;
+            }
+            
+            .criteria-container, .departments-container {
+                flex-direction: column;
+            }
+            
+            .action-buttons {
+                flex-direction: column;
+            }
+            
+            .ai-integration {
+                flex-direction: column;
+                gap: 15px;
+                text-align: center;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1><i class="fas fa-exchange-alt"></i> Enhanced Management of Change (MOC) System</h1>
+            <p>Step-by-step approach with Pre-MOC Analysis using SHELL Model</p>
+        </header>
+        
+        <div class="step-indicator">
+            <div class="step-line"></div>
+            <div class="step active" id="step1">
+                <div class="step-circle">1</div>
+                <div class="step-label">Change Information</div>
+            </div>
+            <div class="step" id="step2">
+                <div class="step-circle">2</div>
+                <div class="step-label">Pre-MOC Analysis</div>
+            </div>
+            <div class="step" id="step3">
+                <div class="step-circle">3</div>
+                <div class="step-label">Hazard Analysis</div>
+            </div>
+            <div class="step" id="step4">
+                <div class="step-circle">4</div>
+                <div class="step-label">Mitigation Planning</div>
+            </div>
+        </div>
+        
+        <!-- Section 1: Change Information -->
+        <div class="form-section active" id="section1">
+            <h2 class="section-title"><i class="fas fa-info-circle"></i> Change Information</h2>
+            
+            <div class="form-group">
+                <label>Change Type (Select all that apply):</label>
+                <div class="criteria-container">
+                    <div class="criteria-option" onclick="selectCriteria('procedure')">
+                        <input type="checkbox" id="procedure" name="criteria" value="procedure" checked>
+                        <label for="procedure">Procedure</label>
+                    </div>
+                    <div class="criteria-option" onclick="selectCriteria('technology')">
+                        <input type="checkbox" id="technology" name="criteria" value="technology" checked>
+                        <label for="technology">Technology</label>
+                    </div>
+                    <div class="criteria-option" onclick="selectCriteria('human')">
+                        <input type="checkbox" id="human" name="criteria" value="human">
+                        <label for="human">Human Factors</label>
+                    </div>
+                    <div class="criteria-option" onclick="selectCriteria('environment')">
+                        <input type="checkbox" id="environment" name="criteria" value="environment">
+                        <label for="environment">Environment</label>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="form-group">
+                <label for="change-description">Change Description:</label>
+                <textarea id="change-description" placeholder="Describe the change in detail...">Implementation of a new digital maintenance tracking system to replace the current paper-based system. This includes new software installation, updated maintenance procedures, and training for maintenance personnel.</textarea>
+            </div>
+            
+            <div class="form-group">
+                <label>Department(s) Affected (Select all that apply):</label>
+                <div class="departments-container">
+                    <div class="department-option" onclick="selectDepartment('operation')">
+                        <input type="checkbox" id="operation" name="department" value="operation" checked>
+                        <label for="operation">Operation</label>
+                    </div>
+                    <div class="department-option" onclick="selectDepartment('amo')">
+                        <input type="checkbox" id="amo" name="department" value="amo" checked>
+                        <label for="amo">AMO</label>
+                    </div>
+                    <div class="department-option" onclick="selectDepartment('camo')">
+                        <input type="checkbox" id="camo" name="department" value="camo" checked>
+                        <label for="camo">CAMO</label>
+                    </div>
+                    <div class="department-option" onclick="selectDepartment('safety')">
+                        <input type="checkbox" id="safety" name="department" value="safety" checked>
+                        <label for="safety">Safety</label>
+                    </div>
+                    <div class="department-option" onclick="selectDepartment('quality')">
+                        <input type="checkbox" id="quality" name="department" value="quality">
+                        <label for="quality">Quality</label>
+                    </div>
+                    <div class="department-option" onclick="selectDepartment('finance')">
+                        <input type="checkbox" id="finance" name="department" value="finance">
+                        <label for="finance">Finance</label>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="action-buttons">
+                <button class="btn btn-primary" onclick="goToSection(2)">
+                    Next: Pre-MOC Analysis <i class="fas fa-arrow-right"></i>
+                </button>
+            </div>
+        </div>
+        
+        <!-- Section 2: Pre-MOC Analysis -->
+        <div class="form-section" id="section2">
+            <h2 class="section-title"><i class="fas fa-clipboard-check"></i> Pre-MOC Analysis</h2>
+            
+            <div class="pre-moc-analysis">
+                <p><strong>Purpose:</strong> Analyze if the change requires a formal MOC process by evaluating its impact on SHELL elements.</p>
+                <p>If any question is answered "Yes", a formal MOC is required.</p>
+            </div>
+            
+            <div class="shell-element">
+                <h4>Software (Procedures, Manuals, Documentation)</h4>
+                <div class="pre-moc-question">
+                    <div class="question-text">1. Does the change involve new or modified procedures, manuals, or documentation?</div>
+                    <div class="radio-group">
+                        <div class="radio-option">
+                            <input type="radio" name="pre-s1" id="pre-s1-yes" value="yes" onchange="checkPreMOC()" checked>
+                            <label for="pre-s1-yes">Yes</label>
+                        </div>
+                        <div class="radio-option">
+                            <input type="radio" name="pre-s1" id="pre-s1-no" value="no" onchange="checkPreMOC()">
+                            <label for="pre-s1-no">No</label>
+                        </div>
+                    </div>
+                </div>
+                <div class="pre-moc-question">
+                    <div class="question-text">2. Does the change require additional training or competency development?</div>
+                    <div class="radio-group">
+                        <div class="radio-option">
+                            <input type="radio" name="pre-s2" id="pre-s2-yes" value="yes" onchange="checkPreMOC()" checked>
+                            <label for="pre-s2-yes">Yes</label>
+                        </div>
+                        <div class="radio-option">
+                            <input type="radio" name="pre-s2" id="pre-s2-no" onchange="checkPreMOC()">
+                            <label for="pre-s2-no">No</label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="shell-element">
+                <h4>Hardware (Equipment, Technology)</h4>
+                <div class="pre-moc-question">
+                    <div class="question-text">3. Does the change require procurement of new technology, equipment or tools?</div>
+                    <div class="radio-group">
+                        <div class="radio-option">
+                            <input type="radio" name="pre-h1" id="pre-h1-yes" value="yes" onchange="checkPreMOC()" checked>
+                            <label for="pre-h1-yes">Yes</label>
+                        </div>
+                        <div class="radio-option">
+                            <input type="radio" name="pre-h1" id="pre-h1-no" value="no" onchange="checkPreMOC()">
+                            <label for="pre-h1-no">No</label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="shell-element">
+                <h4>Environment (Organizational Structure)</h4>
+                <div class="pre-moc-question">
+                    <div class="question-text">4. Does the change affect organizational structure or reporting lines?</div>
+                    <div class="radio-group">
+                        <div class="radio-option">
+                            <input type="radio" name="pre-e1" id="pre-e1-yes" value="yes" onchange="checkPreMOC()">
+                            <label for="pre-e1-yes">Yes</label>
+                        </div>
+                        <div class="radio-option">
+                            <input type="radio" name="pre-e1" id="pre-e1-no" value="no" onchange="checkPreMOC()" checked>
+                            <label for="pre-e1-no">No</label>
+                        </div>
+                    </div>
+                </div>
+                <div class="pre-moc-question">
+                    <div class="question-text">5. Does the change affect communication channels or information flow?</div>
+                    <div class="radio-group">
+                        <div class="radio-option">
+                            <input type="radio" name="pre-e2" id="pre-e2-yes" value="yes" onchange="checkPreMOC()" checked>
+                            <label for="pre-e2-yes">Yes</label>
+                        </div>
+                        <div class="radio-option">
+                            <input type="radio" name="pre-e2" id="pre-e2-no" value="no" onchange="checkPreMOC()">
+                            <label for="pre-e2-no">No</label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="shell-element">
+                <h4>Liveware-Liveware (Coordination)</h4>
+                <div class="pre-moc-question">
+                    <div class="question-text">6. Does the change affect coordination between departments or teams?</div>
+                    <div class="radio-group">
+                        <div class="radio-option">
+                            <input type="radio" name="pre-ll1" id="pre-ll1-yes" value="yes" onchange="checkPreMOC()" checked>
+                            <label for="pre-ll1-yes">Yes</label>
+                        </div>
+                        <div class="radio-option">
+                            <input type="radio" name="pre-ll1" id="pre-ll1-no" value="no" onchange="checkPreMOC()">
+                            <label for="pre-ll1-no">No</label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <div id="moc-required-box" class="moc-required-box">
+                <h3><i class="fas fa-exclamation-triangle"></i> MOC REQUIRED</h3>
+                <p>Based on the Pre-MOC analysis, a formal Management of Change process is required.</p>
+                <p>The change affects one or more SHELL elements and requires detailed hazard analysis.</p>
+                <button class="btn btn-success" onclick="proceedToMOC()">
+                    Proceed to MOC Hazard Analysis <i class="fas fa-arrow-right"></i>
+                </button>
+            </div>
+            
+            <div id="moc-not-required-box" class="moc-not-required-box" style="display: none;">
+                <h3><i class="fas fa-check-circle"></i> MOC NOT REQUIRED</h3>
+                <p>Based on the Pre-MOC analysis, a formal Management of Change process is NOT required.</p>
+                <p>The change does not significantly affect SHELL elements.</p>
+                <button class="btn btn-warning" onclick="goToSection(1)">
+                    <i class="fas fa-edit"></i> Review Change Details
+                </button>
+                <button class="btn btn-primary" onclick="generateReport()">
+                    <i class="fas fa-file-pdf"></i> Generate Pre-MOC Report
+                </button>
+            </div>
+            
+            <div class="action-buttons">
+                <button class="btn btn-warning" onclick="goToSection(1)">
+                    <i class="fas fa-arrow-left"></i> Back
+                </button>
+            </div>
+        </div>
+        
+        <!-- Section 3: MOC Hazard Analysis -->
+        <div class="form-section" id="section3">
+            <h2 class="section-title"><i class="fas fa-shield-alt"></i> MOC Hazard Analysis</h2>
+            
+            <div class="ai-integration">
+                <div>
+                    <h3><i class="fas fa-robot"></i> DeepSeek AI Integration</h3>
+                    <p>AI-powered hazard identification based on SHELL model analysis</p>
+                    <p><small>The AI will analyze your "Yes" answers below and generate specific hazards for each SHELL element affected.</small></p>
+                </div>
+                <button onclick="runAIHazardAnalysis()">
+                    <i class="fas fa-magic"></i> Run AI Hazard Analysis
+                </button>
+            </div>
+            
+            <div id="ai-hazard-log" class="ai-hazard-log">
+                <h4><i class="fas fa-list-check"></i> AI Hazard Analysis Results</h4>
+                <div id="ai-hazard-list"></div>
+            </div>
+            
+            <!-- Software SHELL Element -->
+            <div class="shell-element">
+                <h4>Software (S) - Procedures, manuals, instructions
+                    <span class="shell-status" id="software-status"></span>
+                </h4>
+                <div class="hazard-question">
+                    <div class="question-text">1. Are there changes to procedures, manuals, or documentation systems?</div>
+                    <div class="radio-group">
+                        <div class="radio-option">
+                            <input type="radio" name="software-q1" id="software-q1-yes" value="yes" onchange="updateSHELLStatus()">
+                            <label for="software-q1-yes">Yes</label>
+                        </div>
+                        <div class="radio-option">
+                            <input type="radio" name="software-q1" id="software-q1-no" value="no" checked onchange="updateSHELLStatus()">
+                            <label for="software-q1-no">No</label>
+                        </div>
+                    </div>
+                </div>
+                <div class="hazard-question">
+                    <div class="question-text">2. Is there adequate training missing for new or modified procedures?</div>
+                    <div class="radio-group">
+                        <div class="radio-option">
+                            <input type="radio" name="software-q2" id="software-q2-yes" value="yes" onchange="updateSHELLStatus()">
+                            <label for="software-q2-yes">Yes</label>
+                        </div>
+                        <div class="radio-option">
+                            <input type="radio" name="software-q2" id="software-q2-no" value="no" checked onchange="updateSHELLStatus()">
+                            <label for="software-q2-no">No</label>
+                        </div>
+                    </div>
+                </div>
+                <div class="hazard-question">
+                    <div class="question-text">3. Are documentation controls and versioning missing?</div>
+                    <div class="radio-group">
+                        <div class="radio-option">
+                            <input type="radio" name="software-q3" id="software-q3-yes" value="yes" onchange="updateSHELLStatus()">
+                            <label for="software-q3-yes">Yes</label>
+                        </div>
+                        <div class="radio-option">
+                            <input type="radio" name="software-q3" id="software-q3-no" value="no" checked onchange="updateSHELLStatus()">
+                            <label for="software-q3-no">No</label>
+                        </div>
+                    </div>
+                </div>
+                <div class="hazard-question">
+                    <div class="question-text">4. Are emergency procedures affected by the change?</div>
+                    <div class="radio-group">
+                        <div class="radio-option">
+                            <input type="radio" name="software-q4" id="software-q4-yes" value="yes" onchange="updateSHELLStatus()">
+                            <label for="software-q4-yes">Yes</label>
+                        </div>
+                        <div class="radio-option">
+                            <input type="radio" name="software-q4" id="software-q4-no" value="no" checked onchange="updateSHELLStatus()">
+                            <label for="software-q4-no">No</label>
+                        </div>
+                    </div>
+                </div>
+                <div class="hazard-question">
+                    <div class="question-text">5. Are there language or comprehension barriers in new procedures?</div>
+                    <div class="radio-group">
+                        <div class="radio-option">
+                            <input type="radio" name="software-q5" id="software-q5-yes" value="yes" onchange="updateSHELLStatus()">
+                            <label for="software-q5-yes">Yes</label>
+                        </div>
+                        <div class="radio-option">
+                            <input type="radio" name="software-q5" id="software-q5-no" value="no" checked onchange="updateSHELLStatus()">
+                            <label for="software-q5-no">No</label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Hardware SHELL Element -->
+            <div class="shell-element">
+                <h4>Hardware (H) - Equipment, tools, machinery
+                    <span class="shell-status" id="hardware-status"></span>
+                </h4>
+                <div class="hazard-question">
+                    <div class="question-text">1. Are there new tools, equipment or technology being introduced?</div>
+                    <div class="radio-group">
+                        <div class="radio-option">
+                            <input type="radio" name="hardware-q1" id="hardware-q1-yes" value="yes" checked onchange="updateSHELLStatus()">
+                            <label for="hardware-q1-yes">Yes</label>
+                        </div>
+                        <div class="radio-option">
+                            <input type="radio" name="hardware-q1" id="hardware-q1-no" value="no" onchange="updateSHELLStatus()">
+                            <label for="hardware-q1-no">No</label>
+                        </div>
+                    </div>
+                </div>
+                <div class="hazard-question">
+                    <div class="question-text">2. Is there any compatibility issue between new and existing equipment?</div>
+                    <div class="radio-group">
+                        <div class="radio-option">
+                            <input type="radio" name="hardware-q2" id="hardware-q2-yes" value="yes" onchange="updateSHELLStatus()">
+                            <label for="hardware-q2-yes">Yes</label>
+                        </div>
+                        <div class="radio-option">
+                            <input type="radio" name="hardware-q2" id="hardware-q2-no" value="no" checked onchange="updateSHELLStatus()">
+                            <label for="hardware-q2-no">No</label>
+                        </div>
+                    </div>
+                </div>
+                <div class="hazard-question">
+                    <div class="question-text">3. Are maintenance requirements for new equipment established?</div>
+                    <div class="radio-group">
+                        <div class="radio-option">
+                            <input type="radio" name="hardware-q3" id="hardware-q3-yes" value="yes" checked onchange="updateSHELLStatus()">
+                            <label for="hardware-q3-yes">Yes</label>
+                        </div>
+                        <div class="radio-option">
+                            <input type="radio" name="hardware-q3" id="hardware-q3-no" value="no" onchange="updateSHELLStatus()">
+                            <label for="hardware-q3-no">No</label>
+                        </div>
+                    </div>
+                </div>
+                <div class="hazard-question">
+                    <div class="question-text">4. Are spare parts and technical support unavailable?</div>
+                    <div class="radio-group">
+                        <div class="radio-option">
+                            <input type="radio" name="hardware-q4" id="hardware-q4-yes" value="yes" onchange="updateSHELLStatus()">
+                            <label for="hardware-q4-yes">Yes</label>
+                        </div>
+                        <div class="radio-option">
+                            <input type="radio" name="hardware-q4" id="hardware-q4-no" value="no" checked onchange="updateSHELLStatus()">
+                            <label for="hardware-q4-no">No</label>
+                        </div>
+                    </div>
+                </div>
+                <div class="hazard-question">
+                    <div class="question-text">5. Does new equipment require special handling or storage?</div>
+                    <div class="radio-group">
+                        <div class="radio-option">
+                            <input type="radio" name="hardware-q5" id="hardware-q5-yes" value="yes" onchange="updateSHELLStatus()">
+                            <label for="hardware-q5-yes">Yes</label>
+                        </div>
+                        <div class="radio-option">
+                            <input type="radio" name="hardware-q5" id="hardware-q5-no" value="no" checked onchange="updateSHELLStatus()">
+                            <label for="hardware-q5-no">No</label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Environment SHELL Element -->
+            <div class="shell-element">
+                <h4>Environment (E) - Physical and organizational context
+                    <span class="shell-status" id="environment-status"></span>
+                </h4>
+                <div class="hazard-question">
+                    <div class="question-text">1. Are there changes to the physical work environment?</div>
+                    <div class="radio-group">
+                        <div class="radio-option">
+                            <input type="radio" name="environment-q1" id="environment-q1-yes" value="yes" onchange="updateSHELLStatus()">
+                            <label for="environment-q1-yes">Yes</label>
+                        </div>
+                        <div class="radio-option">
+                            <input type="radio" name="environment-q1" id="environment-q1-no" value="no" checked onchange="updateSHELLStatus()">
+                            <label for="environment-q1-no">No</label>
+                        </div>
+                    </div>
+                </div>
+                <div class="hazard-question">
+                    <div class="question-text">2. Are there changes to organizational structure or reporting lines?</div>
+                    <div class="radio-group">
+                        <div class="radio-option">
+                            <input type="radio" name="environment-q2" id="environment-q2-yes" value="yes" onchange="updateSHELLStatus()">
+                            <label for="environment-q2-yes">Yes</label>
+                        </div>
+                        <div class="radio-option">
+                            <input type="radio" name="environment-q2" id="environment-q2-no" value="no" checked onchange="updateSHELLStatus()">
+                            <label for="environment-q2-no">No</label>
+                        </div>
+                    </div>
+                </div>
+                <div class="hazard-question">
+                    <div class="question-text">3. Are there changes to regulatory or compliance requirements?</div>
+                    <div class="radio-group">
+                        <div class="radio-option">
+                            <input type="radio" name="environment-q3" id="environment-q3-yes" value="yes" onchange="updateSHELLStatus()">
+                            <label for="environment-q3-yes">Yes</label>
+                        </div>
+                        <div class="radio-option">
+                            <input type="radio" name="environment-q3" id="environment-q3-no" value="no" checked onchange="updateSHELLStatus()">
+                            <label for="environment-q3-no">No</label>
+                        </div>
+                    </div>
+                </div>
+                <div class="hazard-question">
+                    <div class="question-text">4. Are there changes to work schedules or shift patterns?</div>
+                    <div class="radio-group">
+                        <div class="radio-option">
+                            <input type="radio" name="environment-q4" id="environment-q4-yes" value="yes" onchange="updateSHELLStatus()">
+                            <label for="environment-q4-yes">Yes</label>
+                        </div>
+                        <div class="radio-option">
+                            <input type="radio" name="environment-q4" id="environment-q4-no" value="no" checked onchange="updateSHELLStatus()">
+                            <label for="environment-q4-no">No</label>
+                        </div>
+                    </div>
+                </div>
+                <div class="hazard-question">
+                    <div class="question-text">5. Are environmental factors (noise, temperature, lighting) affected?</div>
+                    <div class="radio-group">
+                        <div class="radio-option">
+                            <input type="radio" name="environment-q5" id="environment-q5-yes" value="yes" onchange="updateSHELLStatus()">
+                            <label for="environment-q5-yes">Yes</label>
+                        </div>
+                        <div class="radio-option">
+                            <input type="radio" name="environment-q5" id="environment-q5-no" value="no" checked onchange="updateSHELLStatus()">
+                            <label for="environment-q5-no">No</label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Liveware SHELL Element -->
+            <div class="shell-element">
+                <h4>Liveware (L) - People, human factors
+                    <span class="shell-status" id="liveware-status"></span>
+                </h4>
+                <div class="hazard-question">
+                    <div class="question-text">1. Are there changes to staffing levels or skill requirements?</div>
+                    <div class="radio-group">
+                        <div class="radio-option">
+                            <input type="radio" name="liveware-q1" id="liveware-q1-yes" value="yes" onchange="updateSHELLStatus()">
+                            <label for="liveware-q1-yes">Yes</label>
+                        </div>
+                        <div class="radio-option">
+                            <input type="radio" name="liveware-q1" id="liveware-q1-no" value="no" checked onchange="updateSHELLStatus()">
+                            <label for="liveware-q1-no">No</label>
+                        </div>
+                    </div>
+                </div>
+                <div class="hazard-question">
+                    <div class="question-text">2. Are there  human-machine interface issues?</div>
+                    <div class="radio-group">
+                        <div class="radio-option">
+                            <input type="radio" name="liveware-q2" id="liveware-q2-yes" value="yes" onchange="updateSHELLStatus()">
+                            <label for="liveware-q2-yes">Yes</label>
+                        </div>
+                        <div class="radio-option">
+                            <input type="radio" name="liveware-q2" id="liveware-q2-no" value="no" checked onchange="updateSHELLStatus()">
+                            <label for="liveware-q2-no">No</label>
+                        </div>
+                    </div>
+                </div>
+                <div class="hazard-question">
+                    <div class="question-text">3. Are there changes to job roles or responsibilities?</div>
+                    <div class="radio-group">
+                        <div class="radio-option">
+                            <input type="radio" name="liveware-q3" id="liveware-q3-yes" value="yes" onchange="updateSHELLStatus()">
+                            <label for="liveware-q3-yes">Yes</label>
+                        </div>
+                        <div class="radio-option">
+                            <input type="radio" name="liveware-q3" id="liveware-q3-no" value="no" checked onchange="updateSHELLStatus()">
+                            <label for="liveware-q3-no">No</label>
+                        </div>
+                    </div>
+                </div>
+                <div class="hazard-question">
+                    <div class="question-text">4. Are there fatigue or stress factors to consider?</div>
+                    <div class="radio-group">
+                        <div class="radio-option">
+                            <input type="radio" name="liveware-q4" id="liveware-q4-yes" value="yes" onchange="updateSHELLStatus()">
+                            <label for="liveware-q4-yes">Yes</label>
+                        </div>
+                        <div class="radio-option">
+                            <input type="radio" name="liveware-q4" id="liveware-q4-no" value="no" checked onchange="updateSHELLStatus()">
+                            <label for="liveware-q4-no">No</label>
+                        </div>
+                    </div>
+                </div>
+                <div class="hazard-question">
+                    <div class="question-text">5. Is cultural diversity,organization culture and language issue?</div>
+                    <div class="radio-group">
+                        <div class="radio-option">
+                            <input type="radio" name="liveware-q5" id="liveware-q5-yes" value="yes" onchange="updateSHELLStatus()">
+                            <label for="liveware-q5-yes">Yes</label>
+                        </div>
+                        <div class="radio-option">
+                            <input type="radio" name="liveware-q5" id="liveware-q5-no" value="no" checked onchange="updateSHELLStatus()">
+                            <label for="liveware-q5-no">No</label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Liveware-Liveware SHELL Element -->
+            <div class="shell-element">
+                <h4>Liveware-Liveware (L-L) - Interactions between people
+                    <span class="shell-status" id="liveware-liveware-status"></span>
+                </h4>
+                <div class="hazard-question">
+                    <div class="question-text">1. Are there changes to team composition or communication patterns?</div>
+                    <div class="radio-group">
+                        <div class="radio-option">
+                            <input type="radio" name="liveware-liveware-q1" id="liveware-liveware-q1-yes" value="yes" onchange="updateSHELLStatus()">
+                            <label for="liveware-liveware-q1-yes">Yes</label>
+                        </div>
+                        <div class="radio-option">
+                            <input type="radio" name="liveware-liveware-q1" id="liveware-liveware-q1-no" value="no" checked onchange="updateSHELLStatus()">
+                            <label for="liveware-liveware-q1-no">No</label>
+                        </div>
+                    </div>
+                </div>
+                <div class="hazard-question">
+                    <div class="question-text">2. Are there potential conflicts between departments or teams?</div>
+                    <div class="radio-group">
+                        <div class="radio-option">
+                            <input type="radio" name="liveware-liveware-q2" id="liveware-liveware-q2-yes" value="yes" onchange="updateSHELLStatus()">
+                            <label for="liveware-liveware-q2-yes">Yes</label>
+                        </div>
+                        <div class="radio-option">
+                            <input type="radio" name="liveware-liveware-q2" id="liveware-liveware-q2-no" value="no" checked onchange="updateSHELLStatus()">
+                            <label for="liveware-liveware-q2-no">No</label>
+                        </div>
+                    </div>
+                </div>
+                <div class="hazard-question">
+                    <div class="question-text">3. Are handover procedures between shifts affected?</div>
+                    <div class="radio-group">
+                        <div class="radio-option">
+                            <input type="radio" name="liveware-liveware-q3" id="liveware-liveware-q3-yes" value="yes" onchange="updateSHELLStatus()">
+                            <label for="liveware-liveware-q3-yes">Yes</label>
+                        </div>
+                        <div class="radio-option">
+                            <input type="radio" name="liveware-liveware-q3" id="liveware-liveware-q3-no" value="no" checked onchange="updateSHELLStatus()">
+                            <label for="liveware-liveware-q3-no">No</label>
+                        </div>
+                    </div>
+                </div>
+                <div class="hazard-question">
+                    <div class="question-text">4. Is additional supervision and oversight required?</div>
+                    <div class="radio-group">
+                        <div class="radio-option">
+                            <input type="radio" name="liveware-liveware-q4" id="liveware-liveware-q4-yes" value="yes" onchange="updateSHELLStatus()">
+                            <label for="liveware-liveware-q4-yes">Yes</label>
+                        </div>
+                        <div class="radio-option">
+                            <input type="radio" name="liveware-liveware-q4" id="liveware-liveware-q4-no" value="no" checked onchange="updateSHELLStatus()">
+                            <label for="liveware-liveware-q4-no">No</label>
+                        </div>
+                    </div>
+                </div>
+                <div class="hazard-question">
+                    <div class="question-text">5. Are there changes to decision-making authority?</div>
+                    <div class="radio-group">
+                        <div class="radio-option">
+                            <input type="radio" name="liveware-liveware-q5" id="liveware-liveware-q5-yes" value="yes" onchange="updateSHELLStatus()">
+                            <label for="liveware-liveware-q5-yes">Yes</label>
+                        </div>
+                        <div class="radio-option">
+                            <input type="radio" name="liveware-liveware-q5" id="liveware-liveware-q5-no" value="no" checked onchange="updateSHELLStatus()">
+                            <label for="liveware-liveware-q5-no">No</label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="hazard-list-section">
+                <h3 class="section-title"><i class="fas fa-exclamation-triangle"></i> Hazard List</h3>
+                <table id="hazard-table">
+                    <thead>
+                        <tr>
+                            <th>Hazard ID</th>
+                            <th>Hazard Description</th>
+                            <th>Hazard Type</th>
+                            <th>Severity</th>
+                            <th>SRM Requirement</th>
+                            <th>Probability</th>
+                            <th>Risk Tolerance</th>
+                            <th>Existing Risk</th>
+                            <th>Future Risk</th>
+                            <th class="no-print">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="hazard-table-body">
+                        <!-- Hazard rows will be added here dynamically -->
+                    </tbody>
+                </table>
+                
+                <div class="no-print" style="margin-top: 20px; text-align: center;">
+                    <button class="btn btn-primary" onclick="addNewHazard()">
+                        <i class="fas fa-plus"></i> Add New Hazard
+                    </button>
+                </div>
+            </div>
+            
+            <div class="action-buttons">
+                <button class="btn btn-warning" onclick="goToSection(2)">
+                    <i class="fas fa-arrow-left"></i> Back
+                </button>
+                <button class="btn btn-success" onclick="goToSection(4)">
+                    Next: Mitigation Planning <i class="fas fa-arrow-right"></i>
+                </button>
+            </div>
+        </div>
+        
+        <!-- Section 4: Mitigation Planning -->
+        <div class="form-section" id="section4">
+            <h2 class="section-title"><i class="fas fa-tasks"></i> Mitigation Planning</h2>
+            
+            <div class="mitigation-section">
+                <table id="mitigation-table">
+                    <thead>
+                        <tr>
+                            <th>Hazard</th>
+                            <th>Mitigation Barrier</th>
+                            <th>Assigned Department(s)</th>
+                            <th>Responsible Person</th>
+                            <th>Deadline</th>
+                            <th>Status</th>
+                            <th class="no-print">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="mitigation-table-body">
+                        <!-- Mitigation rows will be added here dynamically -->
+                    </tbody>
+                </table>
+                
+                <div class="no-print" style="margin-top: 20px; text-align: center;">
+                    <button class="btn btn-primary" onclick="addNewMitigation()">
+                        <i class="fas fa-plus"></i> Add New Mitigation
+                    </button>
+                </div>
+            </div>
+            
+            <div class="action-buttons">
+                <button class="btn btn-warning" onclick="goToSection(3)">
+                    <i class="fas fa-arrow-left"></i> Back
+                </button>
+                <button class="btn btn-success" onclick="generateReport()">
+                    <i class="fas fa-file-pdf"></i> Generate Complete Report
+                </button>
+                <button class="btn btn-primary" onclick="saveMOC()">
+                    <i class="fas fa-save"></i> Save MOC
+                </button>
+            </div>
+        </div>
+        
+        <footer class="no-print">
+            <p>Enhanced Management of Change (MOC) System v4.0 | SRM Requirement & Hazard-Mitigation Linkage</p>
+            <p>© 2023 Aviation Safety Management System | For demonstration purposes only</p>
+        </footer>
+    </div>
+
+    <!-- Hidden printable report container -->
+    <div id="printable-report-container" style="display: none; position: absolute; left: -9999px; top: 0;">
+        <div id="printable-report" class="print-only">
+            <div class="print-header">
+                <h1>Management of Change (MOC) Report</h1>
+                <p>Generated on: <span id="report-date"></span></p>
+                <p>MOC Reference: <span id="report-ref"></span></p>
+                <p>Status: <span id="report-status"></span></p>
+            </div>
+            
+            <div class="page-break"></div>
+            
+            <h2>1. Change Information</h2>
+            <div id="print-change-info"></div>
+            
+            <div class="page-break"></div>
+            
+            <h2>2. Pre-MOC Analysis</h2>
+            <div id="print-pre-moc-analysis"></div>
+            
+            <div class="page-break"></div>
+            
+            <h2>3. SHELL Model Hazard Analysis - Detailed Questions</h2>
+            <div id="print-shell-analysis"></div>
+            
+            <div class="page-break"></div>
+            
+            <h2>4. Hazard List</h2>
+            <div id="print-hazard-list"></div>
+            
+            <div class="page-break"></div>
+            
+            <h2>5. Mitigation Barriers</h2>
+            <div id="print-mitigation-list"></div>
+            
+            <div class="page-break"></div>
+            
+            <h2>6. Approvals</h2>
+            <div id="print-approvals">
+                
+                <!-- Prepared by (Multiple stakeholders) -->
+                <h3 style="margin-top: 20px; margin-bottom: 15px;">Prepared by:</h3>
+                <table style="width: 100%; border-collapse: collapse; margin-bottom: 30px;">
+                    <thead>
+                        <tr style="background-color: #f5f5f5;">
+                            <th style="border: 1px solid #000; padding: 10px; text-align: left; width: 25%;">Name</th>
+                            <th style="border: 1px solid #000; padding: 10px; text-align: left; width: 25%;">Position</th>
+                            <th style="border: 1px solid #000; padding: 10px; text-align: left; width: 25%;">Department</th>
+                            <th style="border: 1px solid #000; padding: 10px; text-align: left; width: 25%;">Signature</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <!-- Row 1 -->
+                        <tr>
+                            <td style="border: 1px solid #000; padding: 15px; height: 50px; vertical-align: top;">
+                                <div style="margin-bottom: 5px;">_______________________</div>
+                                <div style="font-size: 9pt;">(Name)</div>
+                            </td>
+                            <td style="border: 1px solid #000; padding: 15px; height: 50px; vertical-align: top;">
+                                <div style="margin-bottom: 5px;">_______________________</div>
+                                <div style="font-size: 9pt;">(Position)</div>
+                            </td>
+                            <td style="border: 1px solid #000; padding: 15px; height: 50px; vertical-align: top;">
+                                <div style="margin-bottom: 5px;">_______________________</div>
+                                <div style="font-size: 9pt;">(Department)</div>
+                            </td>
+                            <td style="border: 1px solid #000; padding: 15px; height: 50px; vertical-align: top;">
+                                <div style="margin-bottom: 5px;">_______________________</div>
+                                <div style="font-size: 9pt;">(Signature)</div>
+                            </td>
+                        </tr>
+                        <!-- Row 2 -->
+                        <tr>
+                            <td style="border: 1px solid #000; padding: 15px; height: 50px; vertical-align: top;">
+                                <div style="margin-bottom: 5px;">_______________________</div>
+                                <div style="font-size: 9pt;">(Name)</div>
+                            </td>
+                            <td style="border: 1px solid #000; padding: 15px; height: 50px; vertical-align: top;">
+                                <div style="margin-bottom: 5px;">_______________________</div>
+                                <div style="font-size: 9pt;">(Position)</div>
+                            </td>
+                            <td style="border: 1px solid #000; padding: 15px; height: 50px; vertical-align: top;">
+                                <div style="margin-bottom: 5px;">_______________________</div>
+                                <div style="font-size: 9pt;">(Department)</div>
+                            </td>
+                            <td style="border: 1px solid #000; padding: 15px; height: 50px; vertical-align: top;">
+                                <div style="margin-bottom: 5px;">_______________________</div>
+                                <div style="font-size: 9pt;">(Signature)</div>
+                            </td>
+                        </tr>
+                        <!-- Row 3 -->
+                        <tr>
+                            <td style="border: 1px solid #000; padding: 15px; height: 50px; vertical-align: top;">
+                                <div style="margin-bottom: 5px;">_______________________</div>
+                                <div style="font-size: 9pt;">(Name)</div>
+                            </td>
+                            <td style="border: 1px solid #000; padding: 15px; height: 50px; vertical-align: top;">
+                                <div style="margin-bottom: 5px;">_______________________</div>
+                                <div style="font-size: 9pt;">(Position)</div>
+                            </td>
+                            <td style="border: 1px solid #000; padding: 15px; height: 50px; vertical-align: top;">
+                                <div style="margin-bottom: 5px;">_______________________</div>
+                                <div style="font-size: 9pt;">(Department)</div>
+                            </td>
+                            <td style="border: 1px solid #000; padding: 15px; height: 50px; vertical-align: top;">
+                                <div style="margin-bottom: 5px;">_______________________</div>
+                                <div style="font-size: 9pt;">(Signature)</div>
+                            </td>
+                        </tr>
+                        <!-- Row 4 -->
+                        <tr>
+                            <td style="border: 1px solid #000; padding: 15px; height: 50px; vertical-align: top;">
+                                <div style="margin-bottom: 5px;">_______________________</div>
+                                <div style="font-size: 9pt;">(Name)</div>
+                            </td>
+                            <td style="border: 1px solid #000; padding: 15px; height: 50px; vertical-align: top;">
+                                <div style="margin-bottom: 5px;">_______________________</div>
+                                <div style="font-size: 9pt;">(Position)</div>
+                            </td>
+                            <td style="border: 1px solid #000; padding: 15px; height: 50px; vertical-align: top;">
+                                <div style="margin-bottom: 5px;">_______________________</div>
+                                <div style="font-size: 9pt;">(Department)</div>
+                            </td>
+                            <td style="border: 1px solid #000; padding: 15px; height: 50px; vertical-align: top;">
+                                <div style="margin-bottom: 5px;">_______________________</div>
+                                <div style="font-size: 9pt;">(Signature)</div>
+                            </td>
+                        </tr>
+                        <!-- Row 5 -->
+                        <tr>
+                            <td style="border: 1px solid #000; padding: 15px; height: 50px; vertical-align: top;">
+                                <div style="margin-bottom: 5px;">_______________________</div>
+                                <div style="font-size: 9pt;">(Name)</div>
+                            </td>
+                            <td style="border: 1px solid #000; padding: 15px; height: 50px; vertical-align: top;">
+                                <div style="margin-bottom: 5px;">_______________________</div>
+                                <div style="font-size: 9pt;">(Position)</div>
+                            </td>
+                            <td style="border: 1px solid #000; padding: 15px; height: 50px; vertical-align: top;">
+                                <div style="margin-bottom: 5px;">_______________________</div>
+                                <div style="font-size: 9pt;">(Department)</div>
+                            </td>
+                            <td style="border: 1px solid #000; padding: 15px; height: 50px; vertical-align: top;">
+                                <div style="margin-bottom: 5px;">_______________________</div>
+                                <div style="font-size: 9pt;">(Signature)</div>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+                
+                <!-- Date section for Prepared by -->
+                <div style="margin-bottom: 30px;">
+                    <table style="width: 100%;">
+                        <tr>
+                            <td style="width: 50%;">
+                                <p><strong>Prepared Date:</strong> _______________________</p>
+                            </td>
+                            <td style="width: 50%;">
+                                <p><strong>MOC Reference:</strong> <span id="print-report-ref">MOC-2024-01-001</span></p>
+                            </td>
+                        </tr>
+                    </table>
+                </div>
+                
+                <!-- Reviewed by (Safety) -->
+                <div style="margin-bottom: 30px;">
+                    <h3>Reviewed by (Safety):</h3>
+                    <table style="width: 100%; border-collapse: collapse; margin-top: 10px;">
+                        <tr>
+                            <td style="width: 50%; padding: 10px; border-bottom: 1px solid #000;">
+                                <p><strong>Name:</strong> _______________________</p>
+                            </td>
+                            <td style="width: 50%; padding: 10px; border-bottom: 1px solid #000;">
+                                <p><strong>Position:</strong> _______________________</p>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td style="width: 50%; padding: 10px; border-bottom: 1px solid #000;">
+                                <p><strong>Department:</strong> _______________________</p>
+                            </td>
+                            <td style="width: 50%; padding: 10px; border-bottom: 1px solid #000;">
+                                <p><strong>Signature:</strong> _______________________</p>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td colspan="2" style="padding: 10px;">
+                                <p><strong>Review Date:</strong> _______________________</p>
+                            </td>
+                        </tr>
+                    </table>
+                </div>
+                
+                <!-- Approved by (Management) -->
+                <div style="margin-bottom: 30px;">
+                    <h3>Approved by (Management):</h3>
+                    <table style="width: 100%; border-collapse: collapse; margin-top: 10px;">
+                        <tr>
+                            <td style="width: 50%; padding: 10px; border-bottom: 1px solid #000;">
+                                <p><strong>Name:</strong> _______________________</p>
+                            </td>
+                            <td style="width: 50%; padding: 10px; border-bottom: 1px solid #000;">
+                                <p><strong>Position:</strong> _______________________</p>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td style="width: 50%; padding: 10px; border-bottom: 1px solid #000;">
+                                <p><strong>Department:</strong> _______________________</p>
+                            </td>
+                            <td style="width: 50%; padding: 10px; border-bottom: 1px solid #000;">
+                                <p><strong>Signature:</strong> _______________________</p>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td colspan="2" style="padding: 10px;">
+                                <p><strong>Approval Date:</strong> _______________________</p>
+                            </td>
+                        </tr>
+                    </table>
+                </div>
+                
+                <!-- Additional Stakeholders (Optional) -->
+                <div style="margin-bottom: 30px;">
+                    <h3>Additional Stakeholder Review:</h3>
+                    <table style="width: 100%; border-collapse: collapse; margin-top: 10px;">
+                        <tr style="background-color: #f5f5f5;">
+                            <th style="border: 1px solid #000; padding: 8px; text-align: left;">Department</th>
+                            <th style="border: 1px solid #000; padding: 8px; text-align: left;">Representative</th>
+                            <th style="border: 1px solid #000; padding: 8px; text-align: left;">Signature</th>
+                            <th style="border: 1px solid #000; padding: 8px; text-align: left;">Date</th>
+                        </tr>
+                        <tr>
+                            <td style="border: 1px solid #000; padding: 10px;">Quality</td>
+                            <td style="border: 1px solid #000; padding: 10px;">_______________________</td>
+                            <td style="border: 1px solid #000; padding: 10px;">_______________________</td>
+                            <td style="border: 1px solid #000; padding: 10px;">_______________________</td>
+                        </tr>
+                        <tr>
+                            <td style="border: 1px solid #000; padding: 10px;">Operations</td>
+                            <td style="border: 1px solid #000; padding: 10px;">_______________________</td>
+                            <td style="border: 1px solid #000; padding: 10px;">_______________________</td>
+                            <td style="border: 1px solid #000; padding: 10px;">_______________________</td>
+                        </tr>
+                        <tr>
+                            <td style="border: 1px solid #000; padding: 10px;">Maintenance</td>
+                            <td style="border: 1px solid #000; padding: 10px;">_______________________</td>
+                            <td style="border: 1px solid #000; padding: 10px;">_______________________</td>
+                            <td style="border: 1px solid #000; padding: 10px;">_______________________</td>
+                        </tr>
+                    </table>
+                </div>
+                
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Global variables
+        let hazardCounter = 1;
+        let mitigationCounter = 1;
+        let mocRequired = true;
+        let aiHazardMapping = {};
+        let hazardList = []; // Array to store hazard data for dropdown
+        
+        // Define AI hazard mapping for each SHELL question
+        function initializeAIHazardMapping() {
+            aiHazardMapping = {
+                // Software questions
+                'software-q1': {
+                    id: 'S1',
+                    description: 'Procedure changes may lead to confusion or non-compliance with established safety protocols',
+                    type: 'Procedure'
+                },
+                'software-q2': {
+                    id: 'S2',
+                    description: 'Inadequate training on new procedures may result in improper execution of maintenance tasks',
+                    type: 'Training'
+                },
+                'software-q3': {
+                    id: 'S3',
+                    description: 'Document version control issues may cause use of outdated maintenance procedures',
+                    type: 'Documentation'
+                },
+                'software-q4': {
+                    id: 'S4',
+                    description: 'Emergency procedures may not be properly updated or communicated during the transition',
+                    type: 'Emergency'
+                },
+                'software-q5': {
+                    id: 'S5',
+                    description: 'Language barriers in new documentation may cause misunderstanding of critical safety procedures',
+                    type: 'Communication'
+                },
+                
+                // Hardware questions
+                'hardware-q1': {
+                    id: 'H1',
+                    description: 'New equipment may have unfamiliar operation requirements leading to operator errors',
+                    type: 'Equipment'
+                },
+                'hardware-q2': {
+                    id: 'H2',
+                    description: 'Compatibility issues between new and existing equipment may cause system failures',
+                    type: 'Compatibility'
+                },
+                'hardware-q3': {
+                    id: 'H3',
+                    description: 'Unestablished maintenance procedures for new equipment may lead to improper maintenance',
+                    type: 'Maintenance'
+                },
+                'hardware-q4': {
+                    id: 'H4',
+                    description: 'Lack of spare parts or technical support may cause extended equipment downtime',
+                    type: 'Support'
+                },
+                'hardware-q5': {
+                    id: 'H5',
+                    description: 'Special handling requirements for new equipment not addressed may cause damage or injury',
+                    type: 'Handling'
+                },
+                
+                // Environment questions
+                'environment-q1': {
+                    id: 'E1',
+                    description: 'Physical environment changes may create new workplace hazards or ergonomic issues',
+                    type: 'Physical Environment'
+                },
+                'environment-q2': {
+                    id: 'E2',
+                    description: 'Organizational structure changes may affect communication flow and decision-making',
+                    type: 'Organizational'
+                },
+                'environment-q3': {
+                    id: 'E3',
+                    description: 'Regulatory compliance issues may arise from the change implementation',
+                    type: 'Compliance'
+                },
+                'environment-q4': {
+                    id: 'E4',
+                    description: 'Schedule changes may negatively impact fatigue management and work-life balance',
+                    type: 'Scheduling'
+                },
+                'environment-q5': {
+                    id: 'E5',
+                    description: 'Environmental factors changes may affect worker comfort and safety',
+                    type: 'Environmental'
+                },
+                
+                // Liveware questions
+                'liveware-q1': {
+                    id: 'L1',
+                    description: 'Staffing changes may increase workload or reduce expertise in critical areas',
+                    type: 'Staffing'
+                },
+                'liveware-q2': {
+                    id: 'L2',
+                    description: 'Poor human-machine interface design may increase operator error rates',
+                    type: 'Interface'
+                },
+                'liveware-q3': {
+                    id: 'L3',
+                    description: 'Role changes may cause confusion about responsibilities and authorities',
+                    type: 'Roles'
+                },
+                'liveware-q4': {
+                    id: 'L4',
+                    description: 'Change implementation may increase fatigue or stress levels among staff',
+                    type: 'Fatigue'
+                },
+                'liveware-q5': {
+                    id: 'L5',
+                    description: 'Cultural or language differences may affect understanding of new procedures',
+                    type: 'Culture'
+                },
+                
+                // Liveware-Liveware questions
+                'liveware-liveware-q1': {
+                    id: 'LL1',
+                    description: 'Team composition changes may negatively affect coordination and communication',
+                    type: 'Team Dynamics'
+                },
+                'liveware-liveware-q2': {
+                    id: 'LL2',
+                    description: 'Inter-departmental conflicts may arise due to changes in responsibilities',
+                    type: 'Conflict'
+                },
+                'liveware-liveware-q3': {
+                    id: 'LL3',
+                    description: 'Inadequate shift handover procedures may cause information loss between teams',
+                    type: 'Handover'
+                },
+                'liveware-liveware-q4': {
+                    id: 'LL4',
+                    description: 'Inadequate supervision during change implementation may lead to safety violations',
+                    type: 'Supervision'
+                },
+                'liveware-liveware-q5': {
+                    id: 'LL5',
+                    description: 'Decision-making authority changes may cause confusion in emergency situations',
+                    type: 'Authority'
+                }
+            };
+        }
+        
+        // Multi-select component functions
+        function createMultiSelect(selectedValues = [], options = [], containerId) {
+            const container = document.createElement('div');
+            container.className = 'multi-select-container';
+            container.id = containerId;
+            
+            const display = document.createElement('div');
+            display.className = 'multi-select-display';
+            
+            const selectedContainer = document.createElement('div');
+            selectedContainer.className = 'selected-values';
+            
+            // Create selected tags
+            selectedValues.forEach(value => {
+                const option = options.find(opt => opt.value === value);
+                if (option) {
+                    const tag = document.createElement('span');
+                    tag.className = 'selected-tag';
+                    tag.innerHTML = `
+                        ${option.text}
+                        <span class="remove-tag" onclick="removeMultiSelectTag('${containerId}', '${value}')">&times;</span>
+                    `;
+                    selectedContainer.appendChild(tag);
+                }
+            });
+            
+            if (selectedValues.length === 0) {
+                selectedContainer.textContent = 'Select departments...';
+                selectedContainer.style.color = '#999';
+            }
+            
+            const arrow = document.createElement('span');
+            arrow.innerHTML = '▼';
+            
+            display.appendChild(selectedContainer);
+            display.appendChild(arrow);
+            
+            const optionsContainer = document.createElement('div');
+            optionsContainer.className = 'multi-select-options';
+            
+            options.forEach(option => {
+                const optionElement = document.createElement('div');
+                optionElement.className = `multi-select-option ${selectedValues.includes(option.value) ? 'selected' : ''}`;
+                optionElement.innerHTML = `
+                    <input type="checkbox" ${selectedValues.includes(option.value) ? 'checked' : ''} 
+                           value="${option.value}" onchange="toggleMultiSelectOption('${containerId}', '${option.value}')">
+                    <span>${option.text}</span>
+                `;
+                optionsContainer.appendChild(optionElement);
+            });
+            
+            // Toggle options on click
+            display.addEventListener('click', function(e) {
+                e.stopPropagation();
+                optionsContainer.classList.toggle('show');
+            });
+            
+            // Close options when clicking outside
+            document.addEventListener('click', function(e) {
+                if (!container.contains(e.target)) {
+                    optionsContainer.classList.remove('show');
+                }
+            });
+            
+            container.appendChild(display);
+            container.appendChild(optionsContainer);
+            
+            // Store selected values as data attribute
+            container.setAttribute('data-selected-values', JSON.stringify(selectedValues));
+            
+            return container;
+        }
+        
+        function toggleMultiSelectOption(containerId, value) {
+            const container = document.getElementById(containerId);
+            const selectedValues = JSON.parse(container.getAttribute('data-selected-values') || '[]');
+            
+            if (selectedValues.includes(value)) {
+                // Remove value
+                const index = selectedValues.indexOf(value);
+                selectedValues.splice(index, 1);
+            } else {
+                // Add value
+                selectedValues.push(value);
+            }
+            
+            // Update data attribute
+            container.setAttribute('data-selected-values', JSON.stringify(selectedValues));
+            
+            // Update display
+            updateMultiSelectDisplay(containerId, selectedValues);
+        }
+        
+        function removeMultiSelectTag(containerId, value) {
+            event.stopPropagation();
+            toggleMultiSelectOption(containerId, value);
+        }
+        
+        function updateMultiSelectDisplay(containerId, selectedValues) {
+            const container = document.getElementById(containerId);
+            const display = container.querySelector('.multi-select-display .selected-values');
+            const options = container.querySelectorAll('.multi-select-option');
+            
+            // Clear display
+            display.innerHTML = '';
+            display.style.color = '';
+            
+            // Update selected tags
+            const departmentOptions = [
+                { value: 'Operation', text: 'Operation' },
+                { value: 'AMO', text: 'AMO' },
+                { value: 'CAMO', text: 'CAMO' },
+                { value: 'Safety', text: 'Safety' },
+                { value: 'Quality', text: 'Quality' },
+                { value: 'Finance', text: 'Finance' }
+            ];
+            
+            selectedValues.forEach(value => {
+                const option = departmentOptions.find(opt => opt.value === value);
+                if (option) {
+                    const tag = document.createElement('span');
+                    tag.className = 'selected-tag';
+                    tag.innerHTML = `
+                        ${option.text}
+                        <span class="remove-tag" onclick="removeMultiSelectTag('${containerId}', '${value}')">&times;</span>
+                    `;
+                    display.appendChild(tag);
+                }
+            });
+            
+            if (selectedValues.length === 0) {
+                display.textContent = 'Select departments...';
+                display.style.color = '#999';
+            }
+            
+            // Update option checkboxes
+            options.forEach(option => {
+                const checkbox = option.querySelector('input');
+                const optionValue = checkbox.value;
+                checkbox.checked = selectedValues.includes(optionValue);
+                if (selectedValues.includes(optionValue)) {
+                    option.classList.add('selected');
+                } else {
+                    option.classList.remove('selected');
+                }
+            });
+        }
+        
+        function getMultiSelectValues(containerId) {
+            const container = document.getElementById(containerId);
+            return JSON.parse(container.getAttribute('data-selected-values') || '[]');
+        }
+        
+        function setMultiSelectValues(containerId, values) {
+            const container = document.getElementById(containerId);
+            container.setAttribute('data-selected-values', JSON.stringify(values));
+            updateMultiSelectDisplay(containerId, values);
+        }
+        
+        // Initialize the form with sample data
+        document.addEventListener('DOMContentLoaded', function() {
+            // Set current date for reports
+            const now = new Date();
+            document.getElementById('report-date').textContent = now.toLocaleDateString('en-US', {
+                year: 'numeric', month: 'long', day: 'numeric'
+            }) + ' ' + now.toLocaleTimeString();
+            
+            // Generate a reference number
+            const refNum = `MOC-${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(Math.floor(Math.random()*1000)).padStart(3,'0')}`;
+            document.getElementById('report-ref').textContent = refNum;
+            document.getElementById('print-report-ref').textContent = refNum;
+            
+            // Initialize checkboxes to selected state
+            document.querySelectorAll('.criteria-option').forEach(option => {
+                const checkbox = option.querySelector('input');
+                if (checkbox && checkbox.checked) {
+                    option.classList.add('selected');
+                }
+            });
+            
+            document.querySelectorAll('.department-option').forEach((option) => {
+                const checkbox = option.querySelector('input');
+                if (checkbox && checkbox.checked) {
+                    option.classList.add('selected');
+                }
+            });
+            
+            // Check Pre-MOC analysis on load
+            checkPreMOC();
+            
+            // Initialize AI hazard mapping
+            initializeAIHazardMapping();
+            
+            // Add sample hazards with new severity and probability types
+            addHazardRow('S1', 'Procedure changes may lead to confusion or non-compliance with established safety protocols', 'Procedure', 'Major', 'Yes', 'Occasional', 'ALARP', 'Major', 'Minor');
+            addHazardRow('H1', 'New equipment may have unfamiliar operation requirements leading to operator errors', 'Equipment', 'Hazardous', 'Yes', 'Remote', 'ALARP', 'Hazardous', 'Major');
+            addHazardRow('E1', 'Physical environment changes may create new workplace hazards', 'Physical Environment', 'Minor', 'No', '', '', '', '');
+            
+            // Add sample mitigations with multiple departments
+            addMitigationRow('S1', 'Develop and implement comprehensive training program for all affected staff', ['Operation', 'Safety'], 'John Smith', getDateString(30), 'Pending');
+            addMitigationRow('H1', 'Update maintenance manual to include new software procedures', ['AMO', 'CAMO', 'Quality'], 'Sarah Johnson', getDateString(45), 'In Progress');
+            addMitigationRow('E1', 'Conduct compatibility testing of new software with existing systems', ['CAMO', 'Safety'], 'Mike Wilson', getDateString(15), 'Completed');
+            
+            // Update SHELL element status indicators
+            updateSHELLStatus();
+        });
+        
+        // Helper function to get date string
+        function getDateString(daysFromNow) {
+            const date = new Date();
+            date.setDate(date.getDate() + daysFromNow);
+            return date.toISOString().split('T')[0];
+        }
+        
+        // Navigation functions
+        function goToSection(sectionNum) {
+            // Hide current section
+            document.querySelectorAll('.form-section').forEach(section => {
+                section.classList.remove('active');
+            });
+            
+            // Remove active from all steps
+            document.querySelectorAll('.step').forEach(step => {
+                step.classList.remove('active');
+                step.classList.remove('completed');
+            });
+            
+            // Update current section
+            document.getElementById(`section${sectionNum}`).classList.add('active');
+            
+            // Update steps
+            for (let i = 1; i <= sectionNum; i++) {
+                const step = document.getElementById(`step${i}`);
+                if (i === sectionNum) {
+                    step.classList.add('active');
+                } else {
+                    step.classList.add('completed');
+                }
+            }
+            
+            // When going to Section 4, refresh the hazard dropdown options
+            if (sectionNum === 4) {
+                refreshHazardDropdown();
+            }
+        }
+        
+        // Function to select criteria
+        function selectCriteria(criteriaId) {
+            const checkbox = document.getElementById(criteriaId);
+            const optionDiv = checkbox.closest('.criteria-option');
+            
+            checkbox.checked = !checkbox.checked;
+            
+            if (checkbox.checked) {
+                optionDiv.classList.add('selected');
+            } else {
+                optionDiv.classList.remove('selected');
+            }
+        }
+        
+        // Function to select department
+        function selectDepartment(departmentId) {
+            const checkbox = document.getElementById(departmentId);
+            const optionDiv = checkbox.closest('.department-option');
+            
+            checkbox.checked = !checkbox.checked;
+            
+            if (checkbox.checked) {
+                optionDiv.classList.add('selected');
+            } else {
+                optionDiv.classList.remove('selected');
+            }
+        }
+        
+        // Function to check Pre-MOC analysis
+        function checkPreMOC() {
+            // Check if any "Yes" is selected in Pre-MOC questions
+            const yesAnswers = document.querySelectorAll('.pre-moc-question input[type="radio"][value="yes"]:checked');
+            
+            if (yesAnswers.length > 0) {
+                mocRequired = true;
+                document.getElementById('moc-required-box').style.display = 'block';
+                document.getElementById('moc-not-required-box').style.display = 'none';
+            } else {
+                mocRequired = false;
+                document.getElementById('moc-required-box').style.display = 'none';
+                document.getElementById('moc-not-required-box').style.display = 'block';
+            }
+            
+            // Update report status
+            document.getElementById('report-status').textContent = mocRequired ? "MOC REQUIRED" : "MOC NOT REQUIRED";
+        }
+        
+        // Function to proceed to MOC after Pre-MOC analysis
+        function proceedToMOC() {
+            goToSection(3);
+        }
+        
+        // Function to handle SRM Requirement change
+        function handleSRMRequirementChange(selectElement) {
+            const row = selectElement.closest('tr');
+            const srmValue = selectElement.value;
+            
+            // Get the risk assessment fields
+            const probabilitySelect = row.querySelector('.risk-cell:nth-of-type(1) select');
+            const toleranceSelect = row.querySelector('.risk-cell:nth-of-type(2) select');
+            const existingRiskSelect = row.querySelector('.risk-cell:nth-of-type(3) select');
+            const futureRiskSelect = row.querySelector('.risk-cell:nth-of-type(4) select');
+            
+            if (srmValue === 'No') {
+                // Clear all risk assessment fields
+                probabilitySelect.value = '';
+                toleranceSelect.value = '';
+                existingRiskSelect.value = '';
+                futureRiskSelect.value = '';
+                
+                // Disable the fields
+                probabilitySelect.disabled = true;
+                toleranceSelect.disabled = true;
+                existingRiskSelect.disabled = true;
+                futureRiskSelect.disabled = true;
+                
+                // Add disabled styling
+                probabilitySelect.classList.add('disabled-field');
+                toleranceSelect.classList.add('disabled-field');
+                existingRiskSelect.classList.add('disabled-field');
+                futureRiskSelect.classList.add('disabled-field');
+            } else {
+                // Enable the fields
+                probabilitySelect.disabled = false;
+                toleranceSelect.disabled = false;
+                existingRiskSelect.disabled = false;
+                futureRiskSelect.disabled = false;
+                
+                // Remove disabled styling
+                probabilitySelect.classList.remove('disabled-field');
+                toleranceSelect.classList.remove('disabled-field');
+                existingRiskSelect.classList.remove('disabled-field');
+                futureRiskSelect.classList.remove('disabled-field');
+                
+                // Set default values if empty
+                if (!probabilitySelect.value) probabilitySelect.value = 'Occasional';
+                if (!toleranceSelect.value) toleranceSelect.value = 'ALARP';
+                if (!existingRiskSelect.value) existingRiskSelect.value = 'Major';
+                if (!futureRiskSelect.value) futureRiskSelect.value = 'Minor';
+            }
+        }
+        
+        // Function to add a hazard row to the table
+        function addHazardRow(id, description, type, severity, srmRequirement, probability, tolerance, existingRisk, futureRisk) {
+            // Check if this hazard already exists
+            const existingHazard = document.querySelector(`[data-hazard-id="${id}"]`);
+            if (existingHazard) {
+                // Update existing hazard
+                existingHazard.querySelector('td:nth-child(2) input').value = description;
+                existingHazard.querySelector('td:nth-child(3) input').value = type;
+                existingHazard.querySelector('td:nth-child(4) select').value = severity;
+                existingHazard.querySelector('td:nth-child(5) select').value = srmRequirement;
+                
+                // Handle SRM requirement logic
+                const srmSelect = existingHazard.querySelector('td:nth-child(5) select');
+                const probabilitySelect = existingHazard.querySelector('td:nth-child(6) select');
+                const toleranceSelect = existingHazard.querySelector('td:nth-child(7) select');
+                const existingRiskSelect = existingHazard.querySelector('td:nth-child(8) select');
+                const futureRiskSelect = existingHazard.querySelector('td:nth-child(9) select');
+                
+                if (srmRequirement === 'No') {
+                    probabilitySelect.value = '';
+                    toleranceSelect.value = '';
+                    existingRiskSelect.value = '';
+                    futureRiskSelect.value = '';
+                    
+                    probabilitySelect.disabled = true;
+                    toleranceSelect.disabled = true;
+                    existingRiskSelect.disabled = true;
+                    futureRiskSelect.disabled = true;
+                    
+                    probabilitySelect.classList.add('disabled-field');
+                    toleranceSelect.classList.add('disabled-field');
+                    existingRiskSelect.classList.add('disabled-field');
+                    futureRiskSelect.classList.add('disabled-field');
+                } else {
+                    probabilitySelect.value = probability || 'Occasional';
+                    toleranceSelect.value = tolerance || 'ALARP';
+                    existingRiskSelect.value = existingRisk || 'Major';
+                    futureRiskSelect.value = futureRisk || 'Minor';
+                    
+                    probabilitySelect.disabled = false;
+                    toleranceSelect.disabled = false;
+                    existingRiskSelect.disabled = false;
+                    futureRiskSelect.disabled = false;
+                    
+                    probabilitySelect.classList.remove('disabled-field');
+                    toleranceSelect.classList.remove('disabled-field');
+                    existingRiskSelect.classList.remove('disabled-field');
+                    futureRiskSelect.classList.remove('disabled-field');
+                }
+                
+                // Highlight the updated row
+                existingHazard.classList.add('highlight');
+                setTimeout(() => {
+                    existingHazard.classList.remove('highlight');
+                }, 2000);
+                
+                return;
+            }
+            
+            const tableBody = document.getElementById('hazard-table-body');
+            const row = document.createElement('tr');
+            row.setAttribute('data-hazard-id', id);
+            row.className = 'hazard-row highlight';
+            
+            // Determine if fields should be disabled based on SRM requirement
+            const isSRMNo = srmRequirement === 'No';
+            const disabledAttr = isSRMNo ? 'disabled' : '';
+            const disabledClass = isSRMNo ? 'disabled-field' : '';
+            
+            row.innerHTML = `
+                <td>${id}</td>
+                <td><input type="text" value="${description}" onchange="updateHazardField(this, 'description')"></td>
+                <td><input type="text" value="${type}" onchange="updateHazardField(this, 'type')"></td>
+                <td class="risk-cell">
+                    <select onchange="updateHazardField(this, 'severity')">
+                        <option value="Negligible" ${severity === 'Negligible' ? 'selected' : ''}>Negligible</option>
+                        <option value="Minor" ${severity === 'Minor' ? 'selected' : ''}>Minor</option>
+                        <option value="Major" ${severity === 'Major' ? 'selected' : ''}>Major</option>
+                        <option value="Hazardous" ${severity === 'Hazardous' ? 'selected' : ''}>Hazardous</option>
+                        <option value="Catastrophic" ${severity === 'Catastrophic' ? 'selected' : ''}>Catastrophic</option>
+                    </select>
+                </td>
+                <td class="srm-cell">
+                    <select onchange="handleSRMRequirementChange(this); updateHazardField(this, 'srmRequirement')">
+                        <option value="Yes" ${srmRequirement === 'Yes' ? 'selected' : ''}>Yes</option>
+                        <option value="No" ${srmRequirement === 'No' ? 'selected' : ''}>No</option>
+                    </select>
+                </td>
+                <td class="risk-cell">
+                    <select onchange="updateHazardField(this, 'probability')" ${disabledAttr} class="${disabledClass}">
+                        <option value="">Select</option>
+                        <option value="Extreme Improbable" ${probability === 'Extreme Improbable' ? 'selected' : ''}>Extreme Improbable</option>
+                        <option value="Improbable" ${probability === 'Improbable' ? 'selected' : ''}>Improbable</option>
+                        <option value="Remote" ${probability === 'Remote' ? 'selected' : ''}>Remote</option>
+                        <option value="Occasional" ${probability === 'Occasional' ? 'selected' : ''}>Occasional</option>
+                        <option value="Frequent" ${probability === 'Frequent' ? 'selected' : ''}>Frequent</option>
+                    </select>
+                </td>
+                <td class="risk-cell">
+                    <select onchange="updateHazardField(this, 'tolerance')" ${disabledAttr} class="${disabledClass}">
+                        <option value="">Select</option>
+                        <option value="Acceptable" ${tolerance === 'Acceptable' ? 'selected' : ''}>Acceptable</option>
+                        <option value="ALARP" ${tolerance === 'ALARP' ? 'selected' : ''}>ALARP</option>
+                        <option value="Unacceptable" ${tolerance === 'Unacceptable' ? 'selected' : ''}>Unacceptable</option>
+                    </select>
+                </td>
+                <td class="risk-cell">
+                    <select onchange="updateHazardField(this, 'existingRisk')" ${disabledAttr} class="${disabledClass}">
+                        <option value="">Select</option>
+                        <option value="Negligible" ${existingRisk === 'Negligible' ? 'selected' : ''}>Negligible</option>
+                        <option value="Minor" ${existingRisk === 'Minor' ? 'selected' : ''}>Minor</option>
+                        <option value="Major" ${existingRisk === 'Major' ? 'selected' : ''}>Major</option>
+                        <option value="Hazardous" ${existingRisk === 'Hazardous' ? 'selected' : ''}>Hazardous</option>
+                        <option value="Catastrophic" ${existingRisk === 'Catastrophic' ? 'selected' : ''}>Catastrophic</option>
+                    </select>
+                </td>
+                <td class="risk-cell">
+                    <select onchange="updateHazardField(this, 'futureRisk')" ${disabledAttr} class="${disabledClass}">
+                        <option value="">Select</option>
+                        <option value="Negligible" ${futureRisk === 'Negligible' ? 'selected' : ''}>Negligible</option>
+                        <option value="Minor" ${futureRisk === 'Minor' ? 'selected' : ''}>Minor</option>
+                        <option value="Major" ${futureRisk === 'Major' ? 'selected' : ''}>Major</option>
+                        <option value="Hazardous" ${futureRisk === 'Hazardous' ? 'selected' : ''}>Hazardous</option>
+                        <option value="Catastrophic" ${futureRisk === 'Catastrophic' ? 'selected' : ''}>Catastrophic</option>
+                    </select>
+                </td>
+                <td class="no-print">
+                    <button class="btn btn-danger" style="padding: 5px 10px; font-size: 0.8rem;" onclick="deleteHazard('${id}')">
+                        <i class="fas fa-trash"></i>
+                    </button>
+                </td>
+            `;
+            
+            tableBody.appendChild(row);
+            
+            // Add to hazard list array for dropdown
+            hazardList.push({
+                id: id,
+                description: description,
+                type: type
+            });
+            
+            hazardCounter++;
+            
+            // Remove highlight after 2 seconds
+            setTimeout(() => {
+                row.classList.remove('highlight');
+            }, 2000);
+            
+            // Update hazard dropdown in mitigation section
+            refreshHazardDropdown();
+        }
+        
+        // Function to update a hazard field
+        function updateHazardField(element, field) {
+            const row = element.closest('tr');
+            const hazardId = row.getAttribute('data-hazard-id');
+            console.log(`Updated ${field} for hazard ${hazardId}: ${element.value}`);
+            
+            // Update hazard list for dropdown
+            const hazardIndex = hazardList.findIndex(h => h.id === hazardId);
+            if (hazardIndex !== -1) {
+                if (field === 'type') {
+                    hazardList[hazardIndex].type = element.value;
+                } else if (field === 'description') {
+                    hazardList[hazardIndex].description = element.value;
+                }
+                refreshHazardDropdown();
+            }
+        }
+        
+        // Function to delete a hazard
+        function deleteHazard(hazardId) {
+            const row = document.querySelector(`[data-hazard-id="${hazardId}"]`);
+            if (row && confirm('Are you sure you want to delete this hazard?')) {
+                row.remove();
+                
+                // Remove from hazard list array
+                const hazardIndex = hazardList.findIndex(h => h.id === hazardId);
+                if (hazardIndex !== -1) {
+                    hazardList.splice(hazardIndex, 1);
+                }
+                
+                // Refresh hazard dropdown
+                refreshHazardDropdown();
+                updateSHELLStatus();
+            }
+        }
+        
+        // Function to add a new hazard manually
+        function addNewHazard() {
+            const newId = `HZD-${hazardCounter}`;
+            addHazardRow(newId, 'New hazard identified', 'General', 'Major', 'Yes', 'Occasional', 'ALARP', 'Major', 'Minor');
+        }
+        
+        // Function to refresh the hazard dropdown in mitigation section
+        function refreshHazardDropdown() {
+            const hazardDropdowns = document.querySelectorAll('.hazard-select');
+            hazardDropdowns.forEach(dropdown => {
+                const currentValue = dropdown.value;
+                dropdown.innerHTML = '<option value="">Select Hazard</option>';
+                
+                hazardList.forEach(hazard => {
+                    const option = document.createElement('option');
+                    option.value = hazard.id;
+                    option.textContent = `${hazard.id} - ${hazard.description.substring(0, 50)}${hazard.description.length > 50 ? '...' : ''}`;
+                    option.setAttribute('title', `${hazard.id}: ${hazard.description}`);
+                    
+                    // Preserve current selection if it exists
+                    if (hazard.id === currentValue) {
+                        option.selected = true;
+                    }
+                    
+                    dropdown.appendChild(option);
+                });
+                
+                // If no hazards exist, add a placeholder option
+                if (hazardList.length === 0) {
+                    const option = document.createElement('option');
+                    option.value = "";
+                    option.textContent = "No hazards defined. Add hazards in Section 3 first.";
+                    option.disabled = true;
+                    dropdown.appendChild(option);
+                }
+            });
+        }
+        
+        // Function to add a mitigation row to the table
+        function addMitigationRow(hazardId, barrier, departments, responsible, deadline, status) {
+            const tableBody = document.getElementById('mitigation-table-body');
+            const row = document.createElement('tr');
+            row.setAttribute('data-mitigation-id', `MIT-${mitigationCounter}`);
+            
+            // Create hazard dropdown options
+            let hazardOptions = '<option value="">Select Hazard</option>';
+            hazardList.forEach(hazard => {
+                const selected = hazard.id === hazardId ? 'selected' : '';
+                hazardOptions += `<option value="${hazard.id}" ${selected} title="${hazard.id}: ${hazard.description}">${hazard.id} - ${hazard.description.substring(0, 50)}${hazard.description.length > 50 ? '...' : ''}</option>`;
+            });
+            
+            // Create multi-select container ID
+            const multiSelectId = `multi-select-${mitigationCounter}`;
+            
+            row.innerHTML = `
+                <td>
+                    <select class="hazard-select" onchange="updateMitigationField(this, 'hazard')">
+                        ${hazardOptions}
+                    </select>
+                </td>
+                <td><input type="text" value="${barrier}" onchange="updateMitigationField(this, 'barrier')"></td>
+                <td id="${multiSelectId}-cell"></td>
+                <td><input type="text" value="${responsible}" onchange="updateMitigationField(this, 'responsible')"></td>
+                <td><input type="date" value="${deadline}" onchange="updateMitigationField(this, 'deadline')"></td>
+                <td>
+                    <select onchange="updateMitigationField(this, 'status')">
+                        <option value="Pending" ${status === 'Pending' ? 'selected' : ''}>Pending</option>
+                        <option value="In Progress" ${status === 'In Progress' ? 'selected' : ''}>In Progress</option>
+                        <option value="Completed" ${status === 'Completed' ? 'selected' : ''}>Completed</option>
+                        <option value="Delayed" ${status === 'Delayed' ? 'selected' : ''}>Delayed</option>
+                    </select>
+                </td>
+                <td class="no-print">
+                    <button class="btn btn-danger" style="padding: 5px 10px; font-size: 0.8rem;" onclick="deleteMitigation('MIT-${mitigationCounter}')">
+                        <i class="fas fa-trash"></i>
+                    </button>
+                </td>
+            `;
+            
+            tableBody.appendChild(row);
+            
+            // Create multi-select for departments
+            const departmentOptions = [
+                { value: 'Operation', text: 'Operation' },
+                { value: 'AMO', text: 'AMO' },
+                { value: 'CAMO', text: 'CAMO' },
+                { value: 'Safety', text: 'Safety' },
+                { value: 'Quality', text: 'Quality' },
+                { value: 'Finance', text: 'Finance' }
+            ];
+            
+            const multiSelectContainer = createMultiSelect(departments, departmentOptions, multiSelectId);
+            document.getElementById(`${multiSelectId}-cell`).appendChild(multiSelectContainer);
+            
+            mitigationCounter++;
+        }
+        
+        // Function to update a mitigation field
+        function updateMitigationField(element, field) {
+            const row = element.closest('tr');
+            const mitigationId = row.getAttribute('data-mitigation-id');
+            console.log(`Updated ${field} for mitigation ${mitigationId}: ${element.value}`);
+        }
+        
+        // Function to delete a mitigation
+        function deleteMitigation(mitigationId) {
+            const row = document.querySelector(`[data-mitigation-id="${mitigationId}"]`);
+            if (row && confirm('Are you sure you want to delete this mitigation?')) {
+                row.remove();
+            }
+        }
+        
+        // Function to add a new mitigation manually
+        function addNewMitigation() {
+            // Select first hazard by default if available
+            const defaultHazard = hazardList.length > 0 ? hazardList[0].id : "";
+            addMitigationRow(defaultHazard, 'New mitigation barrier', ['Operation'], 'Responsible Person', getDateString(30), 'Pending');
+        }
+        
+        // Function to update SHELL element status based on answered questions
+        function updateSHELLStatus() {
+            const elements = [
+                { id: 'software', name: 'Software' },
+                { id: 'hardware', name: 'Hardware' },
+                { id: 'environment', name: 'Environment' },
+                { id: 'liveware', name: 'Liveware' },
+                { id: 'liveware-liveware', name: 'Liveware-Liveware' }
+            ];
+            
+            elements.forEach(element => {
+                const statusElement = document.getElementById(`${element.id}-status`);
+                if (statusElement) {
+                    // Count "Yes" answers for this element
+                    const yesAnswers = document.querySelectorAll(`input[name^="${element.id}"]:checked[value="yes"]`).length;
+                    
+                    // Count hazards already in the table for this element
+                    const elementPrefix = element.name === 'Software' ? 'S' : 
+                                          element.name === 'Hardware' ? 'H' : 
+                                          element.name === 'Environment' ? 'E' : 
+                                          element.name === 'Liveware' ? 'L' : 'LL';
+                    
+                    const hazardCount = document.querySelectorAll(`[data-hazard-id^="${elementPrefix}"]`).length;
+                    
+                    statusElement.textContent = `(${yesAnswers} Yes / ${hazardCount} Hazards)`;
+                    
+                    if (yesAnswers > 0) {
+                        statusElement.style.color = 'var(--warning-color)';
+                        statusElement.style.backgroundColor = '#fff3cd';
+                    } else {
+                        statusElement.style.color = 'var(--success-color)';
+                        statusElement.style.backgroundColor = '#d4edda';
+                    }
+                }
+            });
+        }
+        
+        // Function to run AI hazard analysis based on SHELL questions
+        function runAIHazardAnalysis() {
+            // Simulate AI processing
+            const aiButton = document.querySelector('.ai-integration button');
+            const originalText = aiButton.innerHTML;
+            aiButton.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Analyzing SHELL Questions...';
+            aiButton.disabled = true;
+            
+            // Clear the hazard log
+            const hazardLog = document.getElementById('ai-hazard-log');
+            hazardLog.style.display = 'none';
+            
+            // Show the AI hazard log
+            setTimeout(() => {
+                // Get all "Yes" answers in the SHELL Hazard Analysis section
+                const yesRadios = document.querySelectorAll('#section3 input[type="radio"][value="yes"]:checked');
+                
+                if (yesRadios.length === 0) {
+                    // If no "Yes" answers, analyze based on change description
+                    analyzeBasedOnDescription();
+                } else {
+                    // Generate specific hazards for each "Yes" answer
+                    const hazardsGenerated = [];
+                    const hazardLogList = document.getElementById('ai-hazard-list');
+                    hazardLogList.innerHTML = '<ul></ul>';
+                    
+                    yesRadios.forEach(radio => {
+                        const questionId = radio.name;
+                        const hazardInfo = aiHazardMapping[questionId];
+                        
+                        if (hazardInfo) {
+                            // Determine severity and probability based on question
+                            let severity = 'Major';
+                            let srmRequirement = 'Yes';
+                            let probability = 'Occasional';
+                            let existingRisk = 'Major';
+                            let futureRisk = 'Minor';
+                            
+                            // Adjust based on question type
+                            if (questionId.includes('software-q4') || questionId.includes('emergency')) {
+                                severity = 'Hazardous';
+                                probability = 'Remote';
+                            } else if (questionId.includes('hardware-q1') || questionId.includes('equipment')) {
+                                severity = 'Major';
+                                probability = 'Occasional';
+                            } else if (questionId.includes('environment-q5') || questionId.includes('environmental')) {
+                                severity = 'Minor';
+                                probability = 'Frequent';
+                            }
+                            
+                            // Add hazard to the table
+                            addHazardRow(
+                                hazardInfo.id,
+                                hazardInfo.description,
+                                hazardInfo.type,
+                                severity,
+                                srmRequirement,
+                                probability,
+                                'ALARP',
+                                existingRisk,
+                                futureRisk
+                            );
+                            
+                            // Add to hazard log
+                            hazardsGenerated.push({
+                                id: hazardInfo.id,
+                                description: hazardInfo.description,
+                                type: hazardInfo.type
+                            });
+                        }
+                    });
+                    
+                    // Update the hazard log display
+                    if (hazardsGenerated.length > 0) {
+                        let logHTML = '<ul>';
+                        hazardsGenerated.forEach(hazard => {
+                            logHTML += `<li><strong>${hazard.id} (${hazard.type}):</strong> ${hazard.description}</li>`;
+                        });
+                        logHTML += '</ul>';
+                        hazardLogList.innerHTML = logHTML;
+                        
+                        // Show the hazard log
+                        hazardLog.style.display = 'block';
+                        
+                        // Show completion message
+                        aiButton.innerHTML = '<i class="fas fa-check"></i> Analysis Complete';
+                        aiButton.style.backgroundColor = 'var(--success-color)';
+                        
+                        // Update SHELL status
+                        updateSHELLStatus();
+                        
+                        alert(`AI analysis complete! Generated ${hazardsGenerated.length} specific hazards based on your SHELL analysis.`);
+                    } else {
+                        analyzeBasedOnDescription();
+                    }
+                }
+                
+                // Revert button after 3 seconds
+                setTimeout(() => {
+                    aiButton.innerHTML = originalText;
+                    aiButton.style.backgroundColor = '';
+                    aiButton.disabled = false;
+                }, 3000);
+            }, 2000);
+        }
+        
+        // Function to analyze based on change description if no SHELL questions answered
+        function analyzeBasedOnDescription() {
+            const changeDescription = document.getElementById('change-description').value.toLowerCase();
+            const hazardLog = document.getElementById('ai-hazard-log');
+            const hazardLogList = document.getElementById('ai-hazard-list');
+            
+            hazardLogList.innerHTML = '<ul></ul>';
+            const hazardsGenerated = [];
+            
+            // Analyze based on keywords in change description
+            if (changeDescription.includes('software') || changeDescription.includes('system')) {
+                addHazardRow('AI-S1', 'Software system implementation may introduce bugs or compatibility issues', 'Software', 'Hazardous', 'Yes', 'Occasional', 'ALARP', 'Major', 'Minor');
+                addHazardRow('AI-S2', 'Data migration from old system to new system may cause data loss or corruption', 'Data', 'Catastrophic', 'Yes', 'Remote', 'Unacceptable', 'Hazardous', 'Major');
+                hazardsGenerated.push({id: 'AI-S1', type: 'Software', description: 'Software implementation risks'});
+                hazardsGenerated.push({id: 'AI-S2', type: 'Data', description: 'Data migration risks'});
+            }
+            
+            if (changeDescription.includes('training') || changeDescription.includes('personnel')) {
+                addHazardRow('AI-L1', 'Personnel may not be adequately trained for the new system or procedures', 'Training', 'Major', 'Yes', 'Frequent', 'ALARP', 'Major', 'Minor');
+                addHazardRow('AI-L2', 'Resistance to change from experienced staff may affect implementation success', 'Human Factors', 'Major', 'No', '', '', '', '');
+                hazardsGenerated.push({id: 'AI-L1', type: 'Training', description: 'Training adequacy risks'});
+                hazardsGenerated.push({id: 'AI-L2', type: 'Human Factors', description: 'Change resistance risks'});
+            }
+            
+            if (changeDescription.includes('equipment') || changeDescription.includes('technology')) {
+                addHazardRow('AI-H1', 'New equipment may require different maintenance procedures than established', 'Maintenance', 'Hazardous', 'Yes', 'Occasional', 'ALARP', 'Hazardous', 'Major');
+                addHazardRow('AI-H2', 'Equipment downtime during transition period may affect operations', 'Operational', 'Hazardous', 'Yes', 'Frequent', 'ALARP', 'Hazardous', 'Major');
+                hazardsGenerated.push({id: 'AI-H1', type: 'Maintenance', description: 'Maintenance procedure risks'});
+                hazardsGenerated.push({id: 'AI-H2', type: 'Operational', description: 'Operational downtime risks'});
+            }
+            
+            if (changeDescription.includes('procedure') || changeDescription.includes('document')) {
+                addHazardRow('AI-P1', 'Procedure changes may not be properly communicated to all affected personnel', 'Communication', 'Major', 'Yes', 'Frequent', 'ALARP', 'Major', 'Minor');
+                hazardsGenerated.push({id: 'AI-P1', type: 'Communication', description: 'Procedure communication risks'});
+            }
+            
+            // Update the hazard log display
+            if (hazardsGenerated.length > 0) {
+                let logHTML = '<ul>';
+                logHTML += '<li><strong>Note:</strong> No SHELL questions were marked "Yes". Hazards were generated based on change description analysis.</li>';
+                hazardsGenerated.forEach(hazard => {
+                    logHTML += `<li><strong>${hazard.id} (${hazard.type}):</strong> ${hazard.description}</li>`;
+                });
+                logHTML += '</ul>';
+                hazardLogList.innerHTML = logHTML;
+                
+                // Show the hazard log
+                hazardLog.style.display = 'block';
+                
+                // Update SHELL status
+                updateSHELLStatus();
+                
+                alert(`AI analysis complete! Generated ${hazardsGenerated.length} hazards based on your change description.`);
+            } else {
+                alert('AI analysis complete! No specific hazards identified. Consider reviewing your SHELL analysis or change description for more detail.');
+            }
+        }
+        
+        // Function to generate the printable report
+        function generateReport() {
+            console.log("Generating report...");
+            
+            // Show loading message
+            alert("Generating report... Please wait.");
+            
+            try {
+                // Collect change information
+                const selectedCriteria = Array.from(document.querySelectorAll('input[name="criteria"]:checked'))
+                    .map(cb => {
+                        const labels = {
+                            'procedure': 'Procedure',
+                            'technology': 'Technology',
+                            'human': 'Human Factors',
+                            'environment': 'Environment'
+                        };
+                        return labels[cb.value] || cb.value;
+                    })
+                    .join(', ');
+                
+                const changeDescription = document.getElementById('change-description').value || 'Not specified';
+                
+                const selectedDepartments = Array.from(document.querySelectorAll('input[name="department"]:checked'))
+                    .map(cb => {
+                        const labels = {
+                            'operation': 'Operation',
+                            'amo': 'AMO',
+                            'camo': 'CAMO',
+                            'safety': 'Safety',
+                            'quality': 'Quality',
+                            'finance': 'Finance'
+                        };
+                        return labels[cb.value] || cb.value;
+                    })
+                    .join(', ');
+                
+                // Update print section with change info
+                document.getElementById('print-change-info').innerHTML = `
+                    <p><strong>Change Type:</strong> ${selectedCriteria || 'None selected'}</p>
+                    <p><strong>Change Description:</strong></p>
+                    <div style="border: 1px solid #ddd; padding: 10px; margin: 8px 0; border-radius: 4px; background-color: #f9f9f9; font-size: 10pt;">
+                        ${changeDescription.replace(/\n/g, '<br>')}
+                    </div>
+                    <p><strong>Affected Departments:</strong> ${selectedDepartments || 'None selected'}</p>
+                `;
+                
+                // Collect Pre-MOC analysis results
+                const preMOCQuestions = [
+                    { name: 'pre-s1', text: '1. Does the change involve new or modified procedures, manuals, or documentation?' },
+                    { name: 'pre-s2', text: '2. Does the change require additional training or competency development?' },
+                    { name: 'pre-h1', text: '3. Does the change require procurement of new technology, equipment or tools?' },
+                    { name: 'pre-e1', text: '4. Does the change affect organizational structure or reporting lines?' },
+                    { name: 'pre-e2', text: '5. Does the change affect communication channels or information flow?' },
+                    { name: 'pre-ll1', text: '6. Does the change affect coordination between departments or teams?' }
+                ];
+                
+                let preMOCAnswers = '<table style="width: 100%; font-size: 10pt; margin-top: 10px;">';
+                preMOCQuestions.forEach((question, index) => {
+                    const checkedRadio = document.querySelector(`input[name="${question.name}"]:checked`);
+                    const answer = checkedRadio ? checkedRadio.value === 'yes' ? 'Yes' : 'No' : 'Not answered';
+                    
+                    preMOCAnswers += `
+                        <tr>
+                            <td style="padding: 6px 8px; border-bottom: 1px solid #eee;"><strong>${question.text}</strong></td>
+                            <td style="padding: 6px 8px; border-bottom: 1px solid #eee; color: ${answer === 'Yes' ? 'red' : 'green'}">${answer}</td>
+                        </tr>
+                    `;
+                });
+                preMOCAnswers += '</table>';
+                
+                document.getElementById('print-pre-moc-analysis').innerHTML = `
+                    <div style="background-color: ${mocRequired ? '#ffebee' : '#e8f5e8'}; padding: 10px; border-radius: 4px; margin-bottom: 15px; font-size: 10pt;">
+                        <h3 style="margin: 0 0 8px 0;">MOC Requirement Decision</h3>
+                        <p><strong>MOC Required:</strong> <span style="color: ${mocRequired ? 'red' : 'green'}; font-weight: bold;">${mocRequired ? 'YES' : 'NO'}</span></p>
+                        <p>${mocRequired ? 'Based on the Pre-MOC analysis, a formal Management of Change process is required.' : 'Based on the Pre-MOC analysis, a formal Management of Change process is NOT required.'}</p>
+                    </div>
+                    <h3>Pre-MOC Questions and Answers</h3>
+                    ${preMOCAnswers}
+                `;
+                
+                // Collect SHELL hazard analysis results for print
+                if (mocRequired) {
+                    // Define ALL SHELL elements with their questions
+                    const shellElements = [
+                        { 
+                            name: 'Software (S) - Procedures, manuals, instructions', 
+                            id: 'software',
+                            questions: [
+                                { name: 'software-q1', text: '1. Are there changes to procedures, manuals, or documentation systems?' },
+                                { name: 'software-q2', text: '2. Is there adequate training for new or modified procedures?' },
+                                { name: 'software-q3', text: '3. Are documentation controls and versioning maintained?' },
+                                { name: 'software-q4', text: '4. Are emergency procedures affected by the change?' },
+                                { name: 'software-q5', text: '5. Are there language or comprehension barriers in new procedures?' }
+                            ]
+                        },
+                        { 
+                            name: 'Hardware (H) - Equipment, tools, machinery', 
+                            id: 'hardware',
+                            questions: [
+                                { name: 'hardware-q1', text: '1. Are there new tools, equipment or technology being introduced?' },
+                                { name: 'hardware-q2', text: '2. Is there compatibility between new and existing equipment?' },
+                                { name: 'hardware-q3', text: '3. Are maintenance requirements for new equipment established?' },
+                                { name: 'hardware-q4', text: '4. Are spare parts and technical support available?' },
+                                { name: 'hardware-q5', text: '5. Does new equipment require special handling or storage?' }
+                            ]
+                        },
+                        { 
+                            name: 'Environment (E) - Physical and organizational context', 
+                            id: 'environment',
+                            questions: [
+                                { name: 'environment-q1', text: '1. Are there changes to the physical work environment?' },
+                                { name: 'environment-q2', text: '2. Are there changes to organizational structure or reporting lines?' },
+                                { name: 'environment-q3', text: '3. Are there changes to regulatory or compliance requirements?' },
+                                { name: 'environment-q4', text: '4. Are there changes to work schedules or shift patterns?' },
+                                { name: 'environment-q5', text: '5. Are environmental factors (noise, temperature, lighting) affected?' }
+                            ]
+                        },
+                        { 
+                            name: 'Liveware (L) - People, human factors', 
+                            id: 'liveware',
+                            questions: [
+                                { name: 'liveware-q1', text: '1. Are there changes to staffing levels or skill requirements?' },
+                                { name: 'liveware-q2', text: '2. Is there adequate human-machine interface consideration?' },
+                                { name: 'liveware-q3', text: '3. Are there changes to job roles or responsibilities?' },
+                                { name: 'liveware-q4', text: '4. Are there fatigue or stress factors to consider?' },
+                                { name: 'liveware-q5', text: '5. Is cultural diversity and language considered?' }
+                            ]
+                        },
+                        { 
+                            name: 'Liveware-Liveware (L-L) - Interactions between people', 
+                            id: 'liveware-liveware',
+                            questions: [
+                                { name: 'liveware-liveware-q1', text: '1. Are there changes to team composition or communication patterns?' },
+                                { name: 'liveware-liveware-q2', text: '2. Are there potential conflicts between departments or teams?' },
+                                { name: 'liveware-liveware-q3', text: '3. Are handover procedures between shifts affected?' },
+                                { name: 'liveware-liveware-q4', text: '4. Is supervision and oversight adequate?' },
+                                { name: 'liveware-liveware-q5', text: '5. Are there changes to decision-making authority?' }
+                            ]
+                        }
+                    ];
+                    
+                    let shellAnalysisHTML = '<div style="margin-bottom: 20px;">';
+                    shellAnalysisHTML += '<p style="font-size: 10pt; margin-bottom: 15px;">Hazard analysis performed using SHELL model with AI integration.</p>';
+                    
+                    shellElements.forEach(element => {
+                        shellAnalysisHTML += `<h3 style="background-color: #f5f5f5; padding: 8px 10px; margin: 15px 0 10px 0; border-left: 4px solid #1a5f7a;">${element.name}</h3>`;
+                        shellAnalysisHTML += '<table style="width: 100%; font-size: 9pt; margin-bottom: 20px; border-collapse: collapse;">';
+                        shellAnalysisHTML += '<thead><tr><th style="padding: 6px 8px; border: 1px solid #ddd; background-color: #f9f9f9; width: 80%;">Question</th><th style="padding: 6px 8px; border: 1px solid #ddd; background-color: #f9f9f9; width: 20%; text-align: center;">Answer</th></tr></thead><tbody>';
+                        
+                        element.questions.forEach(question => {
+                            const checkedRadio = document.querySelector(`input[name="${question.name}"]:checked`);
+                            const answer = checkedRadio ? checkedRadio.value === 'yes' ? 'Yes' : 'No' : 'Not answered';
+                            const color = answer === 'Yes' ? '#d32f2f' : '#388e3c';
+                            
+                            shellAnalysisHTML += `
+                                <tr>
+                                    <td style="padding: 6px 8px; border: 1px solid #eee; vertical-align: top;">${question.text}</td>
+                                    <td style="padding: 6px 8px; border: 1px solid #eee; text-align: center; color: ${color}; font-weight: bold;">${answer}</td>
+                                </tr>
+                            `;
+                        });
+                        
+                        shellAnalysisHTML += '</tbody></table>';
+                    });
+                    
+                    shellAnalysisHTML += '</div>';
+                    
+                    document.getElementById('print-shell-analysis').innerHTML = `
+                        <h3>SHELL Model Hazard Analysis Results</h3>
+                        ${shellAnalysisHTML}
+                    `;
+                    
+                    // Collect hazard list for print
+                    const hazardRows = document.querySelectorAll('#hazard-table-body tr');
+                    let hazardHTML = '';
+                    
+                    if (hazardRows.length > 0) {
+                        hazardHTML = '<table style="width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 8pt;">';
+                        hazardHTML += `
+                            <thead>
+                                <tr style="background-color: #f5f5f5; color: black;">
+                                    <th style="padding: 5px 6px; border: 1px solid #ddd; width: 8%;">ID</th>
+                                    <th style="padding: 5px 6px; border: 1px solid #ddd; width: 25%;">Description</th>
+                                    <th style="padding: 5px 6px; border: 1px solid #ddd; width: 10%;">Type</th>
+                                    <th style="padding: 5px 6px; border: 1px solid #ddd; width: 8%;">Severity</th>
+                                    <th style="padding: 5px 6px; border: 1px solid #ddd; width: 8%;">SRM</th>
+                                    <th style="padding: 5px 6px; border: 1px solid #ddd; width: 10%;">Probability</th>
+                                    <th style="padding: 5px 6px; border: 1px solid #ddd; width: 10%;">Tolerance</th>
+                                    <th style="padding: 5px 6px; border: 1px solid #ddd; width: 10%;">Existing</th>
+                                    <th style="padding: 5px 6px; border: 1px solid #ddd; width: 11%;">Future</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                        `;
+                        
+                        hazardRows.forEach(row => {
+                            const cells = row.querySelectorAll('td');
+                            if (cells.length >= 10) {
+                                const id = cells[0].textContent;
+                                const desc = cells[1].querySelector('input')?.value || '';
+                                const type = cells[2].querySelector('input')?.value || '';
+                                const severity = cells[3].querySelector('select')?.value || '';
+                                const srmRequirement = cells[4].querySelector('select')?.value || '';
+                                const probability = cells[5].querySelector('select')?.value || '';
+                                const tolerance = cells[6].querySelector('select')?.value || '';
+                                const existingRisk = cells[7].querySelector('select')?.value || '';
+                                const futureRisk = cells[8].querySelector('select')?.value || '';
+                                
+                                hazardHTML += `
+                                    <tr>
+                                        <td style="padding: 5px 6px; border: 1px solid #ddd;">${id}</td>
+                                        <td style="padding: 5px 6px; border: 1px solid #ddd; font-size: 8pt;">${desc}</td>
+                                        <td style="padding: 5px 6px; border: 1px solid #ddd;">${type}</td>
+                                        <td style="padding: 5px 6px; border: 1px solid #ddd; text-align: center;">${severity}</td>
+                                        <td style="padding: 5px 6px; border: 1px solid #ddd; text-align: center;">${srmRequirement}</td>
+                                        <td style="padding: 5px 6px; border: 1px solid #ddd; text-align: center;">${probability}</td>
+                                        <td style="padding: 5px 6px; border: 1px solid #ddd; text-align: center;">${tolerance}</td>
+                                        <td style="padding: 5px 6px; border: 1px solid #ddd; text-align: center;">${existingRisk}</td>
+                                        <td style="padding: 5px 6px; border: 1px solid #ddd; text-align: center;">${futureRisk}</td>
+                                    </tr>
+                                `;
+                            }
+                        });
+                        
+                        hazardHTML += '</tbody></table>';
+                        hazardHTML += `<p style="margin-top: 8px; font-size: 9pt;"><strong>Total Hazards Identified:</strong> ${hazardRows.length}</p>`;
+                        
+                        // Count SRM requirements
+                        const srmYesCount = document.querySelectorAll('#hazard-table-body select:nth-child(5)[value="Yes"]').length;
+                        const srmNoCount = document.querySelectorAll('#hazard-table-body select:nth-child(5)[value="No"]').length;
+                        hazardHTML += `<p style="font-size: 9pt;"><strong>SRM Required:</strong> ${srmYesCount} hazards | <strong>No SRM Required:</strong> ${srmNoCount} hazards</p>`;
+                    } else {
+                        hazardHTML = '<p style="font-size: 10pt;">No hazards identified.</p>';
+                    }
+                    
+                    document.getElementById('print-hazard-list').innerHTML = `
+                        <h3>Identified Hazards</h3>
+                        ${hazardHTML}
+                    `;
+                    
+                    // Collect mitigation list for print
+                    const mitigationRows = document.querySelectorAll('#mitigation-table-body tr');
+                    let mitigationHTML = '';
+                    
+                    if (mitigationRows.length > 0) {
+                        mitigationHTML = '<table style="width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 8pt;">';
+                        mitigationHTML += `
+                            <thead>
+                                <tr style="background-color: #f5f5f5; color: black;">
+                                    <th style="padding: 5px 6px; border: 1px solid #ddd; width: 15%;">Hazard</th>
+                                    <th style="padding: 5px 6px; border: 1px solid #ddd; width: 30%;">Mitigation Barrier</th>
+                                    <th style="padding: 5px 6px; border: 1px solid #ddd; width: 20%;">Assigned Department(s)</th>
+                                    <th style="padding: 5px 6px; border: 1px solid #ddd; width: 15%;">Responsible</th>
+                                    <th style="padding: 5px 6px; border: 1px solid #ddd; width: 15%;">Deadline</th>
+                                    <th style="padding: 5px 6px; border: 1px solid #ddd; width: 10%;">Status</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                        `;
+                        
+                        mitigationRows.forEach(row => {
+                            const cells = row.querySelectorAll('td');
+                            if (cells.length >= 6) {
+                                const hazard = cells[0].querySelector('select')?.value || '';
+                                const barrier = cells[1].querySelector('input')?.value || '';
+                                
+                                // Get multi-select values
+                                const multiSelectContainer = cells[2].querySelector('.multi-select-container');
+                                let departments = [];
+                                if (multiSelectContainer) {
+                                    departments = JSON.parse(multiSelectContainer.getAttribute('data-selected-values') || '[]');
+                                }
+                                
+                                const responsible = cells[3].querySelector('input')?.value || '';
+                                const deadline = cells[4].querySelector('input')?.value || '';
+                                const status = cells[5].querySelector('select')?.value || '';
+                                
+                                // Get hazard description for display
+                                let hazardDisplay = hazard;
+                                const hazardInfo = hazardList.find(h => h.id === hazard);
+                                if (hazardInfo) {
+                                    hazardDisplay = `${hazard} - ${hazardInfo.description.substring(0, 20)}${hazardInfo.description.length > 20 ? '...' : ''}`;
+                                }
+                                
+                                mitigationHTML += `
+                                    <tr>
+                                        <td style="padding: 5px 6px; border: 1px solid #ddd; font-size: 8pt;">${hazardDisplay}</td>
+                                        <td style="padding: 5px 6px; border: 1px solid #ddd; font-size: 8pt;">${barrier}</td>
+                                        <td style="padding: 5px 6px; border: 1px solid #ddd; font-size: 8pt;">${departments.join(', ')}</td>
+                                        <td style="padding: 5px 6px; border: 1px solid #ddd; font-size: 8pt;">${responsible}</td>
+                                        <td style="padding: 5px 6px; border: 1px solid #ddd;">${deadline}</td>
+                                        <td style="padding: 5px 6px; border: 1px solid #ddd; text-align: center;">${status}</td>
+                                    </tr>
+                                `;
+                            }
+                        });
+                        
+                        mitigationHTML += '</tbody></table>';
+                        mitigationHTML += `<p style="margin-top: 8px; font-size: 9pt;"><strong>Total Mitigations Planned:</strong> ${mitigationRows.length}</p>`;
+                    } else {
+                        mitigationHTML = '<p style="font-size: 10pt;">No mitigation barriers defined.</p>';
+                    }
+                    
+                    document.getElementById('print-mitigation-list').innerHTML = `
+                        <h3>Mitigation Barriers and Action Plan</h3>
+                        ${mitigationHTML}
+                    `;
+                } else {
+                    // If MOC not required, show simplified report
+                    document.getElementById('print-shell-analysis').innerHTML = '<p><em>Not applicable - MOC not required.</em></p>';
+                    document.getElementById('print-hazard-list').innerHTML = '<p><em>Not applicable - MOC not required.</em></p>';
+                    document.getElementById('print-mitigation-list').innerHTML = '<p><em>Not applicable - MOC not required.</em></p>';
+                }
+                
+                // Show the print section and trigger print dialog
+                console.log("Report generated successfully. Opening print dialog...");
+                
+                // Get the printable report HTML
+                const printableReportHTML = document.getElementById('printable-report').outerHTML;
+                
+                // Create a new window for printing
+                const printWindow = window.open('', '_blank');
+                printWindow.document.write(`
+                    <!DOCTYPE html>
+                    <html>
+                    <head>
+                        <title>MOC Report</title>
+                        <style>
+                            body { font-family: Arial, sans-serif; margin: 10mm; font-size: 11pt; line-height: 1.4; }
+                            h1 { color: #1a5f7a; font-size: 16pt; margin: 0 0 15px 0; }
+                            h2 { color: #1a5f7a; border-bottom: 1px solid #57c5b6; padding-bottom: 4px; margin-top: 20px; font-size: 14pt; }
+                            h3 { color: #1a5f7a; margin-top: 15px; font-size: 12pt; }
+                            h4 { color: #1a5f7a; margin-top: 12px; font-size: 11pt; }
+                            table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 9pt; }
+                            th, td { padding: 6px 8px; border: 1px solid #ddd; text-align: left; }
+                            th { background-color: #f5f5f5; color: black; font-weight: bold; }
+                            .page-break { page-break-before: always; }
+                            .print-header { text-align: center; margin-bottom: 20px; border-bottom: 1px solid #333; padding-bottom: 10px; }
+                            @media print {
+                                body { font-size: 11pt; margin: 5mm; }
+                                table { font-size: 8pt; }
+                                .page-break { page-break-before: always; }
+                                h1 { font-size: 16pt; }
+                                h2 { font-size: 14pt; }
+                                h3 { font-size: 12pt; }
+                                h4 { font-size: 11pt; }
+                            }
+                        </style>
+                    </head>
+                    <body>
+                        ${printableReportHTML}
+                        <script>
+                            // Auto-print when loaded
+                            window.onload = function() {
+                                window.print();
+                                setTimeout(function() {
+                                    window.close();
+                                }, 1000);
+                            };
+                        <\/script>
+                    </body>
+                    </html>
+                `);
+                printWindow.document.close();
+                
+            } catch (error) {
+                console.error("Error generating report:", error);
+                alert("Error generating report: " + error.message);
+            }
+        }
+        
+        // Function to save the MOC (simulated)
+        function saveMOC() {
+            alert('MOC saved successfully! In a real application, this data would be sent to a database.');
+        }
+    </script>
+</body>
+</html>

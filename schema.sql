@@ -66,3 +66,42 @@ CREATE TABLE IF NOT EXISTS live_cameras (
     is_active   INTEGER DEFAULT 1,
     created_at  DATETIME DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS v2track_cursors (
+    server_host        TEXT PRIMARY KEY,
+    last_data_ctr_time TEXT,
+    last_polled_at     INTEGER DEFAULT 0,
+    last_error         TEXT
+);
+
+CREATE TABLE IF NOT EXISTS v2track_positions (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    esn               TEXT NOT NULL,
+    unit_id           TEXT NOT NULL,
+    v2_trip_id        INTEGER NOT NULL DEFAULT 0,
+    v2_sequence       INTEGER NOT NULL DEFAULT 0,
+    pos_time          TEXT NOT NULL,
+    data_ctr_time     TEXT NOT NULL,
+    lat               REAL NOT NULL,
+    lng               REAL NOT NULL,
+    alt               REAL,
+    spd               REAL,
+    cog               REAL,
+    rpt               TEXT,
+    src               TEXT,
+    fix               TEXT,
+    v2_event_code     INTEGER,
+    v2_tx_method      TEXT,
+    v2_near_name      TEXT,
+    v2_near_distance  TEXT,
+    v2_near_bearing   TEXT,
+    v2_dist_travelled TEXT,
+    v2_pilot_name     TEXT,
+    created_at        DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_v2track_dedup
+    ON v2track_positions (esn, v2_trip_id, v2_sequence, pos_time);
+
+CREATE INDEX IF NOT EXISTS idx_v2track_unit_time
+    ON v2track_positions (esn, pos_time DESC);

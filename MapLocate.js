@@ -120,6 +120,7 @@
     map.once('idle', () => {
       reapplyHtLayers();
       if (typeof reapplyKmzLayers === 'function') reapplyKmzLayers();
+      if (typeof reapplyAircraftLayers === 'function') reapplyAircraftLayers();
     });
   });
 
@@ -130,6 +131,7 @@
     map.once('idle', () => {
       reapplyHtLayers();
       if (typeof reapplyKmzLayers === 'function') reapplyKmzLayers();
+      if (typeof reapplyAircraftLayers === 'function') reapplyAircraftLayers();
     });
   });
 
@@ -1276,12 +1278,324 @@
     });
   }
 
+  // ── LIVE FLEET (v2track AFF JSON) ────────────────────────────────────────
+  const fleetToggleBtn = document.getElementById('fleetToggleBtn');
+  const fleetCountEl = document.getElementById('fleetCount');
+  const fleetPanel = document.getElementById('fleetPanel');
+  const fleetListEl = document.getElementById('fleetList');
+  const fleetRefreshBtn = document.getElementById('fleetRefreshBtn');
+
+  const FLEET_POLL_INTERVAL_MS = 15000;
+  let fleetVisible = true;
+  let fleetPollTimer = null;
+  let latestFleetTrails = {};
+  const aircraftMarkers = {}; // esn -> { marker, el, svg, popup, data, isOpen }
+
+  function formatRelativeAge(isoTime) {
+    if (!isoTime) return 'unknown';
+    const diffMs = Date.now() - Date.parse(isoTime);
+    if (isNaN(diffMs) || diffMs < 0) return 'just now';
+    const sec = Math.floor(diffMs / 1000);
+    if (sec < 60) return sec + 's ago';
+    const min = Math.floor(sec / 60);
+    if (min < 60) return min + 'm ago';
+    const hr = Math.floor(min / 60);
+    if (hr < 24) return hr + 'h ago';
+    return Math.floor(hr / 24) + 'd ago';
+  }
+
+  function getAircraftStatus(ac) {
+    if (ac.isHeartbeat) return { key: 'heartbeat', label: 'Heartbeat', cls: 'is-heartbeat' };
+    const ageMs = Date.now() - Date.parse(ac.posTime || '');
+    if (!isNaN(ageMs) && ageMs <= 10 * 60 * 1000) return { key: 'live', label: 'Live', cls: 'is-live' };
+    if (!isNaN(ageMs) && ageMs <= 60 * 60 * 1000) return { key: 'recent', label: 'Recent', cls: 'is-recent' };
+    return { key: 'stale', label: 'Stale', cls: 'is-stale' };
+  }
+
+  function aircraftPopupHtml(ac) {
+    const status = getAircraftStatus(ac);
+    const altM = ac.alt != null ? Math.round(Number(ac.alt)) : null;
+    const altFt = altM != null ? Math.round(altM * 3.28084) : null;
+    const spdKt = ac.spd != null ? Math.round(Number(ac.spd)) : null;
+    const spdKmh = spdKt != null ? Math.round(spdKt * 1.852) : null;
+    const cog = ac.cog != null ? Math.round(Number(ac.cog)) : null;
+    const age = formatRelativeAge(ac.posTime);
+    const localTime = ac.posTime ? new Date(ac.posTime).toLocaleString() : '—';
+    const nearText = ac.v2NearName
+      ? `${escapeHtml(ac.v2NearName)}${ac.v2NearDistance ? ` (${escapeHtml(ac.v2NearDistance)} km @ ${escapeHtml(ac.v2NearBearing || '—')}°)` : ''}`
+      : '—';
+
+    return `
+      <div class="pop-wrap">
+        <button type="button" class="pop-close" onclick="this.closest('.maplibregl-popup').remove()" title="Close">✕</button>
+        <p class="pop-title" style="font-size:15px; margin-bottom:2px;">
+          ${escapeHtml(ac.unitId || ac.esn)}
+          <span class="aircraft-status-badge ${status.key}">${status.label}</span>
+        </p>
+        <p class="pop-coords-inline">${Number(ac.lat).toFixed(5)}, ${Number(ac.lng).toFixed(5)} · ESN ${escapeHtml(ac.esn)}</p>
+        <div class="pop-row"><span class="pop-label">Last fix</span><span class="pop-val">${escapeHtml(age)} (${escapeHtml(localTime)})</span></div>
+        <div class="pop-row"><span class="pop-label">Altitude</span><span class="pop-val">${altM != null ? `${altM.toLocaleString()} m (${altFt.toLocaleString()} ft)` : '—'}</span></div>
+        <div class="pop-row"><span class="pop-label">Speed</span><span class="pop-val">${spdKt != null ? `${spdKt} kt (${spdKmh} km/h)` : '—'}</span></div>
+        <div class="pop-row"><span class="pop-label">Heading</span><span class="pop-val">${cog != null ? `${cog}°` : '—'}</span></div>
+        ${ac.v2PilotName ? `<div class="pop-row"><span class="pop-label">Pilot</span><span class="pop-val">${escapeHtml(ac.v2PilotName)}</span></div>` : ''}
+        <div class="pop-row"><span class="pop-label">Nearest</span><span class="pop-val">${nearText}</span></div>
+        ${ac.v2TxMethod ? `<div class="pop-row"><span class="pop-label">Link</span><span class="pop-val">${escapeHtml(ac.v2TxMethod)}</span></div>` : ''}
+      </div>
+    `;
+  }
+
+  function ensureAircraftTrailLayers() {
+    if (!map.getSource('aircraft-trails-source')) {
+      map.addSource('aircraft-trails-source', {
+        type: 'geojson',
+        data: { type: 'FeatureCollection', features: [] }
+      });
+    }
+    if (!map.getLayer('aircraft-trails-layer')) {
+      map.addLayer({
+        id: 'aircraft-trails-layer',
+        type: 'line',
+        source: 'aircraft-trails-source',
+        layout: {
+          'line-join': 'round',
+          'line-cap': 'round',
+          'visibility': fleetVisible ? 'visible' : 'none'
+        },
+        paint: {
+          'line-color': '#0D9488',
+          'line-width': 2.5,
+          'line-opacity': 0.85,
+          'line-dasharray': [2, 1.5]
+        }
+      });
+    }
+    redrawAircraftTrails();
+  }
+
+  function redrawAircraftTrails() {
+    const src = map.getSource('aircraft-trails-source');
+    if (!src) return;
+    const features = Object.keys(latestFleetTrails)
+      .filter(esn => Array.isArray(latestFleetTrails[esn]) && latestFleetTrails[esn].length >= 2)
+      .map(esn => ({
+        type: 'Feature',
+        properties: { esn },
+        geometry: { type: 'LineString', coordinates: latestFleetTrails[esn] }
+      }));
+    src.setData({ type: 'FeatureCollection', features });
+  }
+
+  function reapplyAircraftLayers() {
+    ensureAircraftTrailLayers();
+  }
+
+  map.on('styledata', function () {
+    if (!map.isStyleLoaded()) return;
+    if (!map.getSource('aircraft-trails-source')) reapplyAircraftLayers();
+  });
+
+  function upsertAircraftMarker(ac) {
+    const status = getAircraftStatus(ac);
+    const heading = ac.cog != null && !isNaN(Number(ac.cog)) ? Number(ac.cog) : 0;
+    const existing = aircraftMarkers[ac.esn];
+
+    if (existing) {
+      existing.data = ac;
+      existing.el.className = `maplibregl-marker aircraft-pin ${status.cls}`;
+      existing.el.style.display = fleetVisible ? 'flex' : 'none';
+      existing.svg.style.transform = `rotate(${heading}deg)`;
+      existing.label.textContent = ac.unitId || ac.esn;
+      existing.marker.setLngLat([ac.lng, ac.lat]);
+      existing.popup.setLngLat([ac.lng, ac.lat]);
+      if (existing.popup.isOpen()) {
+        existing.popup.setHTML(aircraftPopupHtml(ac));
+      }
+      return;
+    }
+
+    const el = document.createElement('div');
+    el.className = `maplibregl-marker aircraft-pin ${status.cls}`;
+    el.style.display = fleetVisible ? 'flex' : 'none';
+    el.title = `${ac.unitId || ac.esn} (${status.label})`;
+    el.innerHTML = `
+      <div class="aircraft-pin-inner">
+        <svg class="aircraft-icon-svg" viewBox="0 0 24 24" fill="#ffffff" aria-hidden="true">
+          <path d="M12 2L14.8 9.2L21 12.5V14.3L14.8 12.6V17.5L17.5 19.5V21L12 19.6L6.5 21V19.5L9.2 17.5V12.6L3 14.3V12.5L9.2 9.2L12 2Z"/>
+        </svg>
+      </div>
+      <span class="aircraft-label">${escapeHtml(ac.unitId || ac.esn)}</span>
+    `;
+
+    const svg = el.querySelector('.aircraft-icon-svg');
+    const label = el.querySelector('.aircraft-label');
+    svg.style.transform = `rotate(${heading}deg)`;
+
+    const popup = new maplibregl.Popup({
+      offset: 20,
+      closeButton: false,
+      maxWidth: '300px'
+    }).setLngLat([ac.lng, ac.lat]);
+
+    const marker = new maplibregl.Marker({ element: el, anchor: 'center' })
+      .setLngLat([ac.lng, ac.lat])
+      .addTo(map);
+
+    const record = { marker, el, svg, label, popup, data: ac };
+    aircraftMarkers[ac.esn] = record;
+
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (activePinnedPopup && activePinnedPopup !== popup) {
+        activePinnedPopup.remove();
+      }
+      if (popup.isOpen()) {
+        popup.remove();
+        if (activePinnedPopup === popup) activePinnedPopup = null;
+      } else {
+        activePinnedPopup = popup;
+        popup.setHTML(aircraftPopupHtml(record.data));
+        popup.addTo(map);
+      }
+    });
+
+    popup.on('close', () => {
+      if (activePinnedPopup === popup) activePinnedPopup = null;
+    });
+  }
+
+  function renderFleetList(payload) {
+    if (!fleetListEl) return;
+
+    if (payload && payload.configured === false) {
+      fleetListEl.innerHTML = `<span class="fleet-empty">Configure <code>V2TRACK_USER</code> and <code>V2TRACK_PW</code> secrets in Cloudflare Pages to stream live helicopters.</span>`;
+      if (fleetCountEl) fleetCountEl.textContent = 'Fleet not configured';
+      return;
+    }
+
+    const list = (payload && Array.isArray(payload.aircraft)) ? payload.aircraft : [];
+    if (fleetCountEl) {
+      fleetCountEl.textContent = list.length === 1 ? '1 unit tracked' : `${list.length} units tracked`;
+    }
+
+    if (list.length === 0) {
+      fleetListEl.innerHTML = '<span class="fleet-empty">No recent v2track positions yet.</span>';
+      return;
+    }
+
+    fleetListEl.innerHTML = '';
+    for (const ac of list) {
+      const status = getAircraftStatus(ac);
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'fleet-chip';
+      const spdText = ac.spd != null ? `${Math.round(Number(ac.spd))} kt` : '';
+      const altText = ac.alt != null ? `${Math.round(Number(ac.alt))} m` : '';
+      const metaParts = [spdText, altText, formatRelativeAge(ac.posTime)].filter(Boolean);
+      chip.innerHTML = `
+        <span class="fleet-chip-dot ${status.key}"></span>
+        <span class="fleet-chip-name">${escapeHtml(ac.unitId || ac.esn)}</span>
+        <span class="fleet-chip-meta">${escapeHtml(metaParts.join(' · '))}</span>
+      `;
+      chip.addEventListener('click', () => {
+        if (!fleetVisible) setFleetVisibility(true);
+        map.flyTo({ center: [ac.lng, ac.lat], zoom: Math.max(map.getZoom(), 12), duration: 1000 });
+        const rec = aircraftMarkers[ac.esn];
+        if (rec) {
+          if (activePinnedPopup && activePinnedPopup !== rec.popup) {
+            activePinnedPopup.remove();
+          }
+          activePinnedPopup = rec.popup;
+          rec.popup.setHTML(aircraftPopupHtml(rec.data));
+          rec.popup.addTo(map);
+        }
+      });
+      fleetListEl.appendChild(chip);
+    }
+  }
+
+  function setFleetVisibility(visible) {
+    fleetVisible = visible;
+    if (fleetToggleBtn) fleetToggleBtn.classList.toggle('active', visible);
+    if (fleetPanel) fleetPanel.classList.toggle('hidden', !visible);
+
+    for (const esn of Object.keys(aircraftMarkers)) {
+      const rec = aircraftMarkers[esn];
+      rec.el.style.display = visible ? 'flex' : 'none';
+      if (!visible && rec.popup.isOpen()) rec.popup.remove();
+    }
+    if (map.getLayer('aircraft-trails-layer')) {
+      map.setLayoutProperty('aircraft-trails-layer', 'visibility', visible ? 'visible' : 'none');
+    }
+  }
+
+  async function loadLiveFleet(force = false) {
+    try {
+      const res = await fetch(force ? '/aircraft?force=1' : '/aircraft');
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const payload = await res.json();
+
+      latestFleetTrails = (payload && payload.trails) ? payload.trails : {};
+      ensureAircraftTrailLayers();
+
+      const activeEsns = new Set();
+      if (payload && Array.isArray(payload.aircraft)) {
+        for (const ac of payload.aircraft) {
+          activeEsns.add(ac.esn);
+          upsertAircraftMarker(ac);
+        }
+      }
+      for (const esn of Object.keys(aircraftMarkers)) {
+        if (!activeEsns.has(esn)) {
+          if (aircraftMarkers[esn].popup.isOpen()) aircraftMarkers[esn].popup.remove();
+          aircraftMarkers[esn].marker.remove();
+          delete aircraftMarkers[esn];
+        }
+      }
+
+      renderFleetList(payload);
+    } catch (err) {
+      console.error('Failed to load live fleet:', err);
+      if (fleetCountEl) fleetCountEl.textContent = 'Fleet offline';
+    }
+  }
+
+  function startFleetPolling() {
+    loadLiveFleet();
+    if (fleetPollTimer) clearInterval(fleetPollTimer);
+    fleetPollTimer = setInterval(() => {
+      if (fleetVisible && !document.hidden) {
+        loadLiveFleet();
+      }
+    }, FLEET_POLL_INTERVAL_MS);
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && fleetVisible) {
+      loadLiveFleet();
+    }
+  });
+
+  if (fleetToggleBtn) {
+    fleetToggleBtn.addEventListener('click', () => {
+      setFleetVisibility(!fleetVisible);
+      if (fleetVisible) loadLiveFleet();
+    });
+  }
+
+  if (fleetRefreshBtn) {
+    fleetRefreshBtn.addEventListener('click', () => {
+      loadLiveFleet(true);
+    });
+  }
+
   map.on('load', function(){
     // Cables are NOT auto-loaded on startup — they are lazy-loaded on first toggle click
     ensureHtMapLayers();
+    ensureAircraftTrailLayers();
     loadPins();
     loadLines();
     loadCameras();
+    startFleetPolling();
 
     // Deep-link: if URL has ?lat=&lng=&zoom= (from submissions list), fly to that location
     const urlParams = new URLSearchParams(window.location.search);

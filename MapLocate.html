@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="MapLocate.css?v=17" />
+<link rel="stylesheet" href="MapLocate.css?v=18" />
 </head>
 <body>
 
@@ -59,12 +59,25 @@
 
     <div class="toolbar">
       <button class="locate-btn" id="locateBtn"><span class="gps-dot"></span>Locate me</button>
+      <button type="button" class="ht-btn fleet-btn active" id="fleetToggleBtn"><span class="fleet-dot"></span>Live fleet</button>
       <button class="ht-btn" id="htLineModeBtn"><span class="ht-bolt">⚡</span>Log high tension line</button>
       <button class="ht-btn" id="kmzToggleBtn" style="color:#8A5A1E; border-color:#8A5A1E;"><span class="ht-bolt">🔌</span>Cable network</button>
       <span class="gps-status" id="gpsStatus"></span>
+      <span class="count" id="fleetCount" style="color:#0F766E;">Loading fleet…</span>
       <span class="count" id="pinCount">0 points logged</span>
       <span class="count" id="lineCount" style="color:var(--red);">0 lines logged</span>
       <span class="count" id="kmzCount" style="color:#8A5A1E;"></span>
+    </div>
+
+    <!-- Live Fleet strip — click any aircraft to fly directly to it -->
+    <div class="fleet-panel" id="fleetPanel">
+      <div class="fleet-panel-header">
+        <span class="fleet-panel-title">Live aircraft &amp; beacons</span>
+        <button type="button" class="fleet-refresh-btn" id="fleetRefreshBtn" title="Refresh live positions now">↻ Refresh</button>
+      </div>
+      <div class="fleet-list" id="fleetList">
+        <span class="fleet-empty">Fetching v2track positions…</span>
+      </div>
     </div>
 
     <!-- High Tension Line logging panel — sits right under the toolbar/button that opens it -->
@@ -182,6 +195,6 @@
 </div>
 
 <script src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
-<script src="MapLocate.js?v=17"></script>
+<script src="MapLocate.js?v=18"></script>
 </body>
 </html>

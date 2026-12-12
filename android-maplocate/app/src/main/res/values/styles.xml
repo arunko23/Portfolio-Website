@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.MapLocate" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="colorPrimary">#1B3A4B</item>
+        <item name="colorPrimaryDark">#132B38</item>
+        <item name="colorAccent">#0F766E</item>
+        <item name="android:statusBarColor">#1B3A4B</item>
+    </style>
+</resources>

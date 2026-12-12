@@ -38,7 +38,13 @@ jobs:
           gradle-version: '8.7'
 
       - name: Build Debug APK
-        run: gradle -p android-maplocate assembleDebug --no-daemon --stacktrace
+        run: |
+          set -o pipefail
+          gradle -p android-maplocate assembleDebug --no-daemon --stacktrace 2>&1 | tee gradle-build.log || {
+            ERR=$(grep -A 25 -E "FAILURE:|error:|Exception" gradle-build.log | head -n 25 | tr '\n' ' ')
+            echo "::error::${ERR}"
+            exit 1
+          }
 
       - name: Rename APK for download
         run: cp android-maplocate/app/build/outputs/apk/debug/app-debug.apk MapLocate.apk

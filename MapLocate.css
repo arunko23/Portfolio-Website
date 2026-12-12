@@ -781,6 +781,7 @@
     border-radius: 50%;
     flex-shrink: 0;
   }
+  .fleet-chip-dot.flying { background: #059669; box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.3); }
   .fleet-chip-dot.live { background: #10B981; }
   .fleet-chip-dot.recent { background: #D97706; }
   .fleet-chip-dot.stale { background: #64748B; }
@@ -825,9 +826,13 @@
   .aircraft-pin:hover .aircraft-pin-inner {
     transform: scale(1.18);
   }
-  .aircraft-pin.is-live .aircraft-pin-inner {
-    background: linear-gradient(135deg, #10B981 0%, #0F766E 100%);
+  .aircraft-pin.is-flying .aircraft-pin-inner {
+    width: 38px;
+    height: 38px;
+    background: linear-gradient(135deg, #10B981 0%, #047857 100%);
+    box-shadow: 0 4px 14px rgba(5, 150, 105, 0.55), 0 1px 4px rgba(0, 0, 0, 0.3);
   }
+  .aircraft-pin.is-flying .aircraft-pin-inner::after,
   .aircraft-pin.is-live .aircraft-pin-inner::after {
     content: '';
     position: absolute;
@@ -838,8 +843,11 @@
     border-radius: 50%;
     border: 2px solid rgba(16, 185, 129, 0.85);
     transform: translate(-50%, -50%);
-    animation: aircraftPulse 2s ease-out infinite;
+    animation: aircraftPulse 1.8s ease-out infinite;
     pointer-events: none;
+  }
+  .aircraft-pin.is-live .aircraft-pin-inner {
+    background: linear-gradient(135deg, #10B981 0%, #0F766E 100%);
   }
   .aircraft-pin.is-recent .aircraft-pin-inner {
     background: linear-gradient(135deg, #F59E0B 0%, #B45309 100%);
@@ -852,29 +860,53 @@
   }
   @keyframes aircraftPulse {
     0%   { transform: translate(-50%, -50%) scale(1); opacity: 0.9; }
-    100% { transform: translate(-50%, -50%) scale(2.1); opacity: 0; }
+    100% { transform: translate(-50%, -50%) scale(2.2); opacity: 0; }
   }
   .aircraft-icon-svg {
-    width: 18px;
-    height: 18px;
+    width: 24px;
+    height: 24px;
     display: block;
     pointer-events: none;
-    transition: transform 0.35s ease;
+  }
+  .heli-rotor {
+    transform-origin: 16px 12px;
+    transform: rotate(45deg);
+  }
+  .heli-rotor-disc {
+    fill: rgba(255, 255, 255, 0.14);
+    stroke: rgba(255, 255, 255, 0.45);
+    stroke-width: 0.8;
+    opacity: 0;
+  }
+  .aircraft-pin.is-flying .heli-rotor {
+    animation: heliRotorSpin 0.28s linear infinite;
+  }
+  .aircraft-pin.is-flying .heli-rotor-disc {
+    opacity: 1;
+  }
+  @keyframes heliRotorSpin {
+    from { transform: rotate(0deg); }
+    to   { transform: rotate(360deg); }
   }
   .aircraft-label {
     position: absolute;
-    top: 36px;
+    top: 38px;
     left: 50%;
     transform: translateX(-50%);
-    background: rgba(15, 23, 42, 0.86);
+    background: rgba(15, 23, 42, 0.88);
     color: #fff;
     font-size: 10.5px;
     font-weight: 700;
-    padding: 1px 6px;
+    padding: 2px 7px;
     border-radius: 4px;
     white-space: nowrap;
     pointer-events: none;
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+  }
+  .aircraft-pin.is-flying .aircraft-label {
+    top: 41px;
+    background: #065F46;
+    border: 1px solid #6EE7B7;
   }
   .aircraft-status-badge {
     display: inline-block;
@@ -887,10 +919,26 @@
     vertical-align: middle;
     margin-left: 6px;
   }
+  .aircraft-status-badge.flying { background: #A7F3D0; color: #064E3B; }
   .aircraft-status-badge.live { background: #D1FAE5; color: #065F46; }
   .aircraft-status-badge.recent { background: #FEF3C7; color: #92400E; }
   .aircraft-status-badge.stale { background: #E2E8F0; color: #334155; }
   .aircraft-status-badge.heartbeat { background: #E0E7FF; color: #3730A3; }
+  .pop-follow-btn {
+    margin-top: 8px;
+    width: 100%;
+    padding: 6px 10px;
+    border-radius: 7px;
+    border: 1px solid #0F766E;
+    background: #F0FDFA;
+    color: #0F766E;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: 'Inter', sans-serif;
+  }
+  .pop-follow-btn:hover { background: #CCFBF1; }
+  .pop-follow-btn.following { background: #0F766E; color: #fff; }
 
   .pop-row {
     display: flex;

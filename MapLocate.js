@@ -1286,10 +1286,22 @@
   const fleetRefreshBtn = document.getElementById('fleetRefreshBtn');
 
   const FLEET_POLL_INTERVAL_MS = 15000;
+  const AIRCRAFT_GLIDE_MS = 1800;
   let fleetVisible = true;
   let fleetPollTimer = null;
   let latestFleetTrails = {};
-  const aircraftMarkers = {}; // esn -> { marker, el, svg, popup, data, isOpen }
+  let followedEsn = null;
+  const aircraftMarkers = {}; // esn -> { marker, el, svg, label, popup, data, lng, lat, heading, animFrame }
+
+  map.on('dragstart', () => {
+    if (followedEsn) {
+      const prevRec = aircraftMarkers[followedEsn];
+      followedEsn = null;
+      if (prevRec && prevRec.popup.isOpen()) {
+        prevRec.popup.setHTML(aircraftPopupHtml(prevRec.data));
+      }
+    }
+  });
 
   function formatRelativeAge(isoTime) {
     if (!isoTime) return 'unknown';
@@ -1307,10 +1319,60 @@
   function getAircraftStatus(ac) {
     if (ac.isHeartbeat) return { key: 'heartbeat', label: 'Heartbeat', cls: 'is-heartbeat' };
     const ageMs = Date.now() - Date.parse(ac.posTime || '');
+    const spdKt = Number(ac.spd || 0);
+    if (!isNaN(ageMs) && ageMs <= 5 * 60 * 1000 && spdKt > 5) {
+      return { key: 'flying', label: 'Flying', cls: 'is-flying' };
+    }
     if (!isNaN(ageMs) && ageMs <= 10 * 60 * 1000) return { key: 'live', label: 'Live', cls: 'is-live' };
     if (!isNaN(ageMs) && ageMs <= 60 * 60 * 1000) return { key: 'recent', label: 'Recent', cls: 'is-recent' };
     return { key: 'stale', label: 'Stale', cls: 'is-stale' };
   }
+
+  function formatAircraftLabel(ac, status) {
+    const name = ac.unitId || ac.esn;
+    if (status.key === 'flying' && ac.spd != null) {
+      return `${name} · ${Math.round(Number(ac.spd))} kt`;
+    }
+    return name;
+  }
+
+  function buildAircraftIconHtml(isHeartbeat) {
+    if (isHeartbeat) {
+      return `
+        <svg class="aircraft-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="2.2" fill="#ffffff" stroke="none"/>
+          <path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7"/>
+          <path d="M5.5 5.5a9.2 9.2 0 0 0 0 13M18.5 5.5a9.2 9.2 0 0 1 0 13"/>
+        </svg>
+      `;
+    }
+    // Top-down helicopter silhouette (nose up = 0 deg) with spinning main rotor group
+    return `
+      <svg class="aircraft-icon-svg" viewBox="0 0 32 32" aria-hidden="true">
+        <circle class="heli-rotor-disc" cx="16" cy="12" r="10.5" />
+        <path d="M11.2 8.5 V16.5 M20.8 8.5 V16.5" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round" opacity="0.85"/>
+        <path d="M16 4.2 C18.8 4.2 19.9 7.3 19.9 11.2 C19.9 14.4 18.4 16.9 17 17.9 L17 25.8 L19.8 27.3 L19.8 28.8 L16 27.9 L12.2 28.8 L12.2 27.3 L15 25.8 L15 17.9 C13.6 16.9 12.1 14.4 12.1 11.2 C12.1 7.3 13.2 4.2 16 4.2 Z" fill="#ffffff"/>
+        <g class="heli-rotor">
+          <line x1="16" y1="1.5" x2="16" y2="22.5" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round"/>
+          <line x1="5.5" y1="12" x2="26.5" y2="12" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round"/>
+          <circle cx="16" cy="12" r="2" fill="#064E3B" stroke="#ffffff" stroke-width="1"/>
+        </g>
+      </svg>
+    `;
+  }
+
+  window.toggleFollowAircraft = function (esn) {
+    followedEsn = (followedEsn === esn) ? null : esn;
+    const rec = aircraftMarkers[esn];
+    if (rec) {
+      if (followedEsn === esn) {
+        map.flyTo({ center: [rec.lng, rec.lat], zoom: Math.max(map.getZoom(), 12), duration: 700 });
+      }
+      if (rec.popup.isOpen()) {
+        rec.popup.setHTML(aircraftPopupHtml(rec.data));
+      }
+    }
+  };
 
   function aircraftPopupHtml(ac) {
     const status = getAircraftStatus(ac);
@@ -1324,6 +1386,7 @@
     const nearText = ac.v2NearName
       ? `${escapeHtml(ac.v2NearName)}${ac.v2NearDistance ? ` (${escapeHtml(ac.v2NearDistance)} km @ ${escapeHtml(ac.v2NearBearing || '—')}°)` : ''}`
       : '—';
+    const isFollowing = followedEsn === ac.esn;
 
     return `
       <div class="pop-wrap">
@@ -1340,6 +1403,9 @@
         ${ac.v2PilotName ? `<div class="pop-row"><span class="pop-label">Pilot</span><span class="pop-val">${escapeHtml(ac.v2PilotName)}</span></div>` : ''}
         <div class="pop-row"><span class="pop-label">Nearest</span><span class="pop-val">${nearText}</span></div>
         ${ac.v2TxMethod ? `<div class="pop-row"><span class="pop-label">Link</span><span class="pop-val">${escapeHtml(ac.v2TxMethod)}</span></div>` : ''}
+        <button type="button" class="pop-follow-btn ${isFollowing ? 'following' : ''}" onclick="toggleFollowAircraft('${escapeHtml(ac.esn)}')">
+          ${isFollowing ? 'Following live ✓ (click to stop)' : 'Follow aircraft on map'}
+        </button>
       </div>
     `;
   }
@@ -1394,6 +1460,56 @@
     if (!map.getSource('aircraft-trails-source')) reapplyAircraftLayers();
   });
 
+  function animateAircraftTo(record, targetLng, targetLat, targetHeading) {
+    if (record.animFrame) {
+      cancelAnimationFrame(record.animFrame);
+      record.animFrame = null;
+    }
+
+    const startLng = record.lng;
+    const startLat = record.lat;
+    const startHeading = record.heading;
+
+    if (startLng === targetLng && startLat === targetLat && startHeading === targetHeading) {
+      return;
+    }
+
+    // Shortest angular delta (-180..+180) so heading never spins the long way around
+    let deltaHeading = ((targetHeading - startHeading + 540) % 360) - 180;
+    const startTime = performance.now();
+
+    function step(now) {
+      const t = Math.min(1, (now - startTime) / AIRCRAFT_GLIDE_MS);
+      const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+
+      const curLng = startLng + (targetLng - startLng) * ease;
+      const curLat = startLat + (targetLat - startLat) * ease;
+      const curHeading = startHeading + deltaHeading * ease;
+
+      record.lng = curLng;
+      record.lat = curLat;
+      record.heading = curHeading;
+
+      record.marker.setLngLat([curLng, curLat]);
+      record.popup.setLngLat([curLng, curLat]);
+      if (!record.data.isHeartbeat) {
+        record.svg.style.transform = `rotate(${curHeading}deg)`;
+      }
+      if (followedEsn === record.data.esn) {
+        map.setCenter([curLng, curLat]);
+      }
+
+      if (t < 1) {
+        record.animFrame = requestAnimationFrame(step);
+      } else {
+        record.heading = targetHeading;
+        record.animFrame = null;
+      }
+    }
+
+    record.animFrame = requestAnimationFrame(step);
+  }
+
   function upsertAircraftMarker(ac) {
     const status = getAircraftStatus(ac);
     const heading = ac.cog != null && !isNaN(Number(ac.cog)) ? Number(ac.cog) : 0;
@@ -1403,10 +1519,9 @@
       existing.data = ac;
       existing.el.className = `maplibregl-marker aircraft-pin ${status.cls}`;
       existing.el.style.display = fleetVisible ? 'flex' : 'none';
-      existing.svg.style.transform = `rotate(${heading}deg)`;
-      existing.label.textContent = ac.unitId || ac.esn;
-      existing.marker.setLngLat([ac.lng, ac.lat]);
-      existing.popup.setLngLat([ac.lng, ac.lat]);
+      existing.el.title = `${ac.unitId || ac.esn} (${status.label})`;
+      existing.label.textContent = formatAircraftLabel(ac, status);
+      animateAircraftTo(existing, Number(ac.lng), Number(ac.lat), heading);
       if (existing.popup.isOpen()) {
         existing.popup.setHTML(aircraftPopupHtml(ac));
       }
@@ -1419,19 +1534,19 @@
     el.title = `${ac.unitId || ac.esn} (${status.label})`;
     el.innerHTML = `
       <div class="aircraft-pin-inner">
-        <svg class="aircraft-icon-svg" viewBox="0 0 24 24" fill="#ffffff" aria-hidden="true">
-          <path d="M12 2L14.8 9.2L21 12.5V14.3L14.8 12.6V17.5L17.5 19.5V21L12 19.6L6.5 21V19.5L9.2 17.5V12.6L3 14.3V12.5L9.2 9.2L12 2Z"/>
-        </svg>
+        ${buildAircraftIconHtml(ac.isHeartbeat)}
       </div>
-      <span class="aircraft-label">${escapeHtml(ac.unitId || ac.esn)}</span>
+      <span class="aircraft-label">${escapeHtml(formatAircraftLabel(ac, status))}</span>
     `;
 
     const svg = el.querySelector('.aircraft-icon-svg');
     const label = el.querySelector('.aircraft-label');
-    svg.style.transform = `rotate(${heading}deg)`;
+    if (!ac.isHeartbeat) {
+      svg.style.transform = `rotate(${heading}deg)`;
+    }
 
     const popup = new maplibregl.Popup({
-      offset: 20,
+      offset: 22,
       closeButton: false,
       maxWidth: '300px'
     }).setLngLat([ac.lng, ac.lat]);
@@ -1440,7 +1555,18 @@
       .setLngLat([ac.lng, ac.lat])
       .addTo(map);
 
-    const record = { marker, el, svg, label, popup, data: ac };
+    const record = {
+      marker,
+      el,
+      svg,
+      label,
+      popup,
+      data: ac,
+      lng: Number(ac.lng),
+      lat: Number(ac.lat),
+      heading,
+      animFrame: null
+    };
     aircraftMarkers[ac.esn] = record;
 
     el.addEventListener('click', (e) => {
@@ -1546,6 +1672,7 @@
       }
       for (const esn of Object.keys(aircraftMarkers)) {
         if (!activeEsns.has(esn)) {
+          if (aircraftMarkers[esn].animFrame) cancelAnimationFrame(aircraftMarkers[esn].animFrame);
           if (aircraftMarkers[esn].popup.isOpen()) aircraftMarkers[esn].popup.remove();
           aircraftMarkers[esn].marker.remove();
           delete aircraftMarkers[esn];

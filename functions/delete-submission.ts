@@ -32,7 +32,7 @@ export const onRequestDelete: PagesFunction<Env> = async (context) => {
       return errorResponse("Submission not found", 404);
     }
 
-    if (existing.created_by_user_id !== user.id && user.role !== "authorizer") {
+    if (!existing.created_by_user_id || existing.created_by_user_id !== user.id) {
       return errorResponse("Only the person who logged this hazard can delete it", 403);
     }
 

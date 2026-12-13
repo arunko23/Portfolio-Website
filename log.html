@@ -6,7 +6,7 @@
 <title>Submissions Log</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="log.css?v=3" />
+<link rel="stylesheet" href="log.css?v=4" />
 </head>
 <body>
 
@@ -20,12 +20,18 @@
 </header>
 
 <main>
+  <div class="log-tabs">
+    <button type="button" class="log-tab-btn active" id="tabHazardsBtn">⚠️ Hazard Logs</button>
+    <button type="button" class="log-tab-btn bird-tab" id="tabBirdsBtn">🦅 Bird Strikes</button>
+  </div>
+
   <div class="toolbar">
-    <input type="text" id="searchInput" class="search-input" placeholder="🔍 Filter by location name…" />
+    <input type="text" id="searchInput" class="search-input" placeholder="🔍 Filter by location, title, bird type…" />
     <span class="result-count" id="resultCount">Loading…</span>
   </div>
 
-  <div class="table-wrap">
+  <!-- Hazard Logs Table -->
+  <div class="table-wrap" id="hazardsWrap">
     <table id="submissionsTable">
       <thead>
         <tr>
@@ -38,7 +44,7 @@
           <th>Security</th>
           <th>Size</th>
           <th>Remarks</th>
-          <th>Date</th>
+          <th>Date &amp; Time</th>
         </tr>
       </thead>
       <tbody id="tableBody">
@@ -47,16 +53,43 @@
     </table>
   </div>
 
-  <p class="empty-note" id="emptyNote" style="display:none;">No submissions match your filter.</p>
+  <!-- Bird Strikes Table -->
+  <div class="table-wrap" id="birdsWrap" style="display:none;">
+    <table id="birdsTable">
+      <thead>
+        <tr>
+          <th class="col-map">Map</th>
+          <th>Title &amp; Location</th>
+          <th>Bird Type</th>
+          <th>Count</th>
+          <th>Altitude</th>
+          <th>Description</th>
+          <th>Logged By</th>
+          <th>Date &amp; Time</th>
+        </tr>
+      </thead>
+      <tbody id="birdsBody">
+        <tr class="loading-row"><td colspan="8">Loading bird strikes…</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p class="empty-note" id="emptyNote" style="display:none;">No entries match your filter.</p>
 </main>
 
 <script>
   const searchInput  = document.getElementById('searchInput');
   const tableBody    = document.getElementById('tableBody');
+  const birdsBody    = document.getElementById('birdsBody');
+  const hazardsWrap  = document.getElementById('hazardsWrap');
+  const birdsWrap    = document.getElementById('birdsWrap');
+  const tabHazardsBtn = document.getElementById('tabHazardsBtn');
+  const tabBirdsBtn  = document.getElementById('tabBirdsBtn');
   const resultCount  = document.getElementById('resultCount');
   const emptyNote    = document.getElementById('emptyNote');
 
   const RISK_COLOR = { Low: 'green', Medium: 'yellow', High: 'red' };
+  let activeTab = 'hazards';
 
   function chip(value) {
     const cls = RISK_COLOR[value] || 'green';
@@ -102,11 +135,14 @@
   }
 
   let allSubmissions = [];
+  let allBirds = [];
 
-  function renderTable(data) {
+  function renderHazardsTable(data) {
     tableBody.innerHTML = '';
-    emptyNote.style.display = data.length === 0 ? 'block' : 'none';
-    resultCount.textContent = data.length + (data.length === 1 ? ' result' : ' results');
+    if (activeTab === 'hazards') {
+      emptyNote.style.display = data.length === 0 ? 'block' : 'none';
+      resultCount.textContent = data.length + (data.length === 1 ? ' hazard' : ' hazards');
+    }
 
     if (data.length === 0) return;
 
@@ -130,17 +166,80 @@
     });
   }
 
-  function filterTable() {
-    const q = searchInput.value.trim().toLowerCase();
-    const filtered = q
-      ? allSubmissions.filter(s => (s.location_name || '').toLowerCase().includes(q))
-      : allSubmissions;
-    renderTable(filtered);
+  function renderBirdsTable(data) {
+    birdsBody.innerHTML = '';
+    if (activeTab === 'birds') {
+      emptyNote.style.display = data.length === 0 ? 'block' : 'none';
+      resultCount.textContent = data.length + (data.length === 1 ? ' bird strike' : ' bird strikes');
+    }
+
+    if (data.length === 0) return;
+
+    data.forEach(b => {
+      const tr = document.createElement('tr');
+      const titleText = b.title || b.location_name || 'Bird Strike';
+      tr.innerHTML = `
+        <td class="col-map">
+          <a class="map-btn" href="MapLocate.html?lat=${b.lat}&lng=${b.lng}&zoom=14" title="View on map">📍</a>
+        </td>
+        <td class="col-location">
+          <strong>${escapeHtml(titleText)}</strong>
+          ${b.title && b.location_name ? `<br><span style="font-size:12px;color:var(--ink-soft);">${escapeHtml(b.location_name)}</span>` : ''}
+          <br><span class="coords">${parseFloat(b.lat).toFixed(4)}, ${parseFloat(b.lng).toFixed(4)}</span>
+        </td>
+        <td>${escapeHtml(b.bird_type || '—')}</td>
+        <td>${escapeHtml(b.bird_count || '—')}</td>
+        <td>${escapeHtml(b.altitude || '—')}</td>
+        <td class="col-remarks">${escapeHtml(b.description || '—')}</td>
+        <td>${escapeHtml(b.created_by_name || '—')}</td>
+        <td class="col-date">${escapeHtml(formatDateTime(b.created_at))}</td>
+      `;
+      birdsBody.appendChild(tr);
+    });
   }
 
-  searchInput.addEventListener('input', filterTable);
+  function applyFilterAndRender() {
+    const q = searchInput.value.trim().toLowerCase();
+    if (activeTab === 'hazards') {
+      const filtered = q
+        ? allSubmissions.filter(s =>
+            (s.location_name || '').toLowerCase().includes(q) ||
+            (s.pic || '').toLowerCase().includes(q) ||
+            (s.remarks || '').toLowerCase().includes(q))
+        : allSubmissions;
+      renderHazardsTable(filtered);
+    } else {
+      const filtered = q
+        ? allBirds.filter(b =>
+            (b.title || '').toLowerCase().includes(q) ||
+            (b.location_name || '').toLowerCase().includes(q) ||
+            (b.bird_type || '').toLowerCase().includes(q) ||
+            (b.description || '').toLowerCase().includes(q))
+        : allBirds;
+      renderBirdsTable(filtered);
+    }
+  }
 
-  // Load all submissions from API
+  tabHazardsBtn.addEventListener('click', () => {
+    activeTab = 'hazards';
+    tabHazardsBtn.classList.add('active');
+    tabBirdsBtn.classList.remove('active');
+    hazardsWrap.style.display = 'block';
+    birdsWrap.style.display = 'none';
+    applyFilterAndRender();
+  });
+
+  tabBirdsBtn.addEventListener('click', () => {
+    activeTab = 'birds';
+    tabBirdsBtn.classList.add('active');
+    tabHazardsBtn.classList.remove('active');
+    birdsWrap.style.display = 'block';
+    hazardsWrap.style.display = 'none';
+    applyFilterAndRender();
+  });
+
+  searchInput.addEventListener('input', applyFilterAndRender);
+
   fetch('/submissions')
     .then(res => {
       if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -148,11 +247,24 @@
     })
     .then(data => {
       allSubmissions = data;
-      renderTable(data);
+      applyFilterAndRender();
     })
     .catch(err => {
       tableBody.innerHTML = `<tr><td colspan="10" style="color:#B23A2E;text-align:center;">Failed to load: ${err.message}</td></tr>`;
       resultCount.textContent = 'Error';
+    });
+
+  fetch('/bird-strikes')
+    .then(res => {
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.json();
+    })
+    .then(data => {
+      allBirds = data;
+      if (activeTab === 'birds') applyFilterAndRender();
+    })
+    .catch(err => {
+      birdsBody.innerHTML = `<tr><td colspan="8" style="color:#B23A2E;text-align:center;">Failed to load bird strikes: ${err.message}</td></tr>`;
     });
 </script>
 

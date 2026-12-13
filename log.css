@@ -112,6 +112,27 @@ tr:hover td { background: #FAFAF7; }
 .log-history-badge.created { background: #E0E7FF; color: #3730A3; }
 .log-history-badge.updated { background: #FEF3C7; color: #92400E; }
 
+.log-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+.log-tab-btn {
+  border: 1px solid var(--line-strong);
+  background: var(--paper);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 8px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  font-family: inherit;
+}
+.log-tab-btn:hover { background: var(--cream); }
+.log-tab-btn.active { background: var(--navy); border-color: var(--navy); color: #fff; }
+.log-tab-btn.bird-tab.active { background: #E37400; border-color: #E37400; color: #fff; }
+
 /* ── States ── */
 .loading-row td { text-align: center; color: var(--ink-soft); padding: 32px; }
 .empty-note { text-align: center; color: var(--ink-soft); margin-top: 40px; font-size: 14px; }
@@ -120,8 +141,9 @@ tr:hover td { background: #FAFAF7; }
 @media (max-width: 720px) {
   main { padding: 12px; }
   header { padding: .5rem .65rem; gap: 8px; }
-  .header-btn { padding: 5px 8px; font-size: 11px; }
-  h1 { font-size: 14px; }
+  .header-btn { padding: 6px 10px; font-size: 12px; }
+  h1 { font-size: 15px; }
   .eyebrow { font-size: 10px; }
+  .search-input { font-size: 16px; max-width: none; }
   th, td { padding: 9px 10px; }
 }

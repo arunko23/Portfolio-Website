@@ -70,6 +70,8 @@
   panelToggleBtn.addEventListener('click', () => setPanelOpen(!isPanelOpen()));
   panelBackdrop.addEventListener('click', () => setPanelOpen(false));
   panelDragHandle.addEventListener('click', () => setPanelOpen(false));
+  const drawerCloseBtn = document.getElementById('drawerCloseBtn');
+  if (drawerCloseBtn) drawerCloseBtn.addEventListener('click', () => setPanelOpen(false));
 
   // Panel starts open on desktop/tablet, collapsed on small screens so the map is visible first.
   setPanelOpen(window.innerWidth > MOBILE_BREAKPOINT);
@@ -351,6 +353,14 @@
         marker._popup.setHTML(popupHtml(id, marker._pinData));
       }
     }
+    if (typeof birdStrikeMarkers !== 'undefined') {
+      for (const id of Object.keys(birdStrikeMarkers)) {
+        const bm = birdStrikeMarkers[id];
+        if (bm && bm._strikeData && bm._popup) {
+          bm._popup.setHTML(birdPopupHtml(bm._strikeData));
+        }
+      }
+    }
   }
 
   // --- LOGGING & MARKER MANAGEMENT ---
@@ -450,6 +460,11 @@
   function popupHtml(id, pin){
     const enteredText = formatDateTime(pin.createdAt);
     const updatedText = pin.updatedAt ? formatDateTime(pin.updatedAt) : null;
+    const canDelete = Boolean(
+      currentUser &&
+      pin.createdByUserId &&
+      Number(currentUser.id) === Number(pin.createdByUserId)
+    );
 
     return `
       <div class="pop-wrap">
@@ -472,6 +487,7 @@
         <p class="pop-coords">${pin.lat.toFixed(4)}, ${pin.lng.toFixed(4)}</p>
         <div class="pop-actions">
           <button type="button" class="pop-btn pop-btn-edit" onclick="openEditPinForm('${id}')">✏️ Update</button>
+          ${canDelete ? `<button type="button" class="pop-btn pop-btn-del" onclick="deletePin('${id}')">🗑️ Delete</button>` : ''}
         </div>
         ${renderLogEntriesHtml(pin)}
       </div>
@@ -559,6 +575,7 @@
   }
 
   window.deletePin = async function(id){
+    if (!confirm('Delete this hazard point? This cannot be undone.')) return;
     try {
       const res = await fetch('/delete-submission?id=' + encodeURIComponent(id), { method: 'DELETE' });
       if (!res.ok) {
@@ -809,9 +826,12 @@
     const popup = new maplibregl.Popup({ offset: 12, closeButton: false }).setHTML(`
       <div class="pop-wrap">
         <button type="button" class="pop-close" onclick="closeTempMarker()" title="Close">✕</button>
-        <p style="margin:0 0 4px;font-size:13px;color:#5B6068;">${label}</p>
+        <p style="margin:0 0 4px;font-size:13px;color:#5F6368;">${label}</p>
         <p class="pop-coords-inline">${lngLat.lat.toFixed(5)}, ${lngLat.lng.toFixed(5)}</p>
-        <button class="pop-btn pop-btn-add" onclick="openPinForm()">Log this point</button>
+        <div class="pop-actions" style="margin-bottom:0;">
+          <button type="button" class="pop-btn pop-btn-add" onclick="openPinForm()">Log hazard</button>
+          <button type="button" class="pop-btn pop-btn-bird" onclick="openBirdStrikeForm()">🦅 Bird strike</button>
+        </div>
       </div>
     `);
 
@@ -833,7 +853,12 @@
       handleHtLineClick(e.lngLat);
       return;
     }
-    placeTempMarker(e.lngLat, 'Log a hazard point here?');
+    if (birdStrikeMode) {
+      pendingLatLng = { lat: e.lngLat.lat, lng: e.lngLat.lng };
+      openBirdStrikeForm();
+      return;
+    }
+    placeTempMarker(e.lngLat, 'Log a hazard or bird strike here?');
   });
 
   const pinModalTitle = document.getElementById('pinModalTitle');
@@ -1441,6 +1466,7 @@
     htLineModeBtn.classList.toggle('active', htLineMode);
     htLinePanel.classList.toggle('open', htLineMode);
     if (htLineMode){
+      if (typeof birdStrikeMode !== 'undefined' && birdStrikeMode) setBirdStrikeMode(false);
       setPanelOpen(true);
       if (tempMarker) { tempMarker.remove(); tempMarker = null; }
       ensureHtMapLayers();
@@ -2556,8 +2582,276 @@
     assistantMessages.scrollTop = assistantMessages.scrollHeight;
   }
 
+  // --- BIRD STRIKE LOGGING & MARKERS ---
+  let birdStrikeMode = false;
+  const birdStrikeMarkers = {};
+  let birdStrikesList = [];
+
+  const birdStrikeModeBtn = document.getElementById('birdStrikeModeBtn');
+  const birdStrikePanel = document.getElementById('birdStrikePanel');
+  const birdPanelDoneBtn = document.getElementById('birdPanelDoneBtn');
+  const birdStrikeListEl = document.getElementById('birdStrikeList');
+  const birdCountEl = document.getElementById('birdCount');
+  const birdOverlay = document.getElementById('birdOverlay');
+  const birdForm = document.getElementById('birdForm');
+  const birdCoordsLine = document.getElementById('birdCoordsLine');
+
+  function setBirdStrikeMode(active) {
+    birdStrikeMode = active;
+    if (birdStrikeModeBtn) birdStrikeModeBtn.classList.toggle('active', active);
+    if (birdStrikePanel) birdStrikePanel.classList.toggle('open', active);
+    if (active) {
+      if (htLineMode && htLineModeBtn) htLineModeBtn.click();
+      setPanelOpen(true);
+    }
+  }
+
+  if (birdStrikeModeBtn) {
+    birdStrikeModeBtn.addEventListener('click', () => {
+      setBirdStrikeMode(!birdStrikeMode);
+    });
+  }
+  if (birdPanelDoneBtn) {
+    birdPanelDoneBtn.addEventListener('click', () => setBirdStrikeMode(false));
+  }
+
+  window.openBirdStrikeForm = function() {
+    if (!pendingLatLng) return;
+    if (!currentUser) {
+      openAuthModal('login', 'Sign in to log a bird strike.', () => openBirdStrikeForm());
+      return;
+    }
+    birdCoordsLine.textContent = pendingLatLng.lat.toFixed(5) + ', ' + pendingLatLng.lng.toFixed(5);
+    document.getElementById('birdTitle').value = '';
+    document.getElementById('birdLocation').value = '';
+    document.getElementById('birdAltitude').value = '';
+    document.getElementById('birdCountInput').value = '';
+    document.getElementById('birdType').value = '';
+    document.getElementById('birdDescription').value = '';
+    birdOverlay.classList.add('open');
+  };
+
+  function closeBirdForm() {
+    birdOverlay.classList.remove('open');
+    if (tempMarker) { tempMarker.remove(); tempMarker = null; }
+    pendingLatLng = null;
+  }
+  document.getElementById('birdCancelBtn').addEventListener('click', closeBirdForm);
+  document.getElementById('birdModalCloseX').addEventListener('click', closeBirdForm);
+
+  function birdPopupHtml(strike) {
+    const canDelete = Boolean(
+      currentUser &&
+      strike.created_by_user_id &&
+      Number(currentUser.id) === Number(strike.created_by_user_id)
+    );
+    const title = strike.title || 'Bird Strike';
+    return `
+      <div class="pop-wrap">
+        <button type="button" class="pop-close" onclick="this.closest('.maplibregl-popup').remove()" title="Close">✕</button>
+        <p class="pop-title">🦅 ${escapeHtml(title)}</p>
+        <p class="pop-pic">${strike.location_name ? escapeHtml(strike.location_name) + ' · ' : ''}${strike.created_by_name ? `Logged by ${escapeHtml(strike.created_by_name)}` : ''}</p>
+        <p class="pop-meta-time"><strong>Entered:</strong> ${escapeHtml(formatDateTime(strike.created_at))}</p>
+        ${strike.bird_type ? `<div class="pop-row"><span class="pop-label">Bird type</span><span class="pop-val">${escapeHtml(strike.bird_type)}</span></div>` : ''}
+        ${strike.bird_count ? `<div class="pop-row"><span class="pop-label">Count</span><span class="pop-val">${escapeHtml(strike.bird_count)}</span></div>` : ''}
+        ${strike.altitude ? `<div class="pop-row"><span class="pop-label">Altitude</span><span class="pop-val">${escapeHtml(strike.altitude)}</span></div>` : ''}
+        ${strike.description ? `<p class="pop-notes" style="margin-top:6px;">${escapeHtml(strike.description)}</p>` : ''}
+        <p class="pop-coords">${Number(strike.lat).toFixed(4)}, ${Number(strike.lng).toFixed(4)}</p>
+        ${canDelete ? `
+          <div class="pop-actions" style="margin-bottom:0;">
+            <button type="button" class="pop-btn pop-btn-del" onclick="deleteBirdStrike('${strike.id}')">🗑️ Delete</button>
+          </div>
+        ` : ''}
+      </div>
+    `;
+  }
+
+  function addBirdStrikeMarker(strike) {
+    const id = String(strike.id);
+    const el = document.createElement('div');
+    el.className = 'bird-pin';
+    el.title = strike.title || 'Bird Strike';
+    el.innerHTML = `
+      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <path d="M21 5c-1.5 1-3.4 1.3-5.2 1.1-1.3-.1-2.6.4-3.5 1.3L9.8 10 4 8.5l2.5 3.6-3 1.4 3.4 1.1L5.2 18l4.5-2.1c1.8-.8 3.8-1 5.7-.4 2.1.7 4.4-.2 5.4-2.1-.9.3-1.9.2-2.7-.3 1.6-.6 2.8-2.1 2.9-3.9-.8.4-1.7.5-2.5.3 1.3-.9 2.2-2.4 2.5-4.5z"/>
+      </svg>
+    `;
+
+    const popup = new maplibregl.Popup({ offset: 14, closeButton: false, maxWidth: '300px' })
+      .setLngLat([strike.lng, strike.lat])
+      .setHTML(birdPopupHtml(strike));
+
+    const marker = new maplibregl.Marker({ element: el, anchor: 'center' })
+      .setLngLat([strike.lng, strike.lat])
+      .addTo(map);
+
+    el.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (activePinnedPopup && activePinnedPopup !== popup) {
+        activePinnedPopup.remove();
+      }
+      if (popup.isOpen()) {
+        popup.remove();
+        if (activePinnedPopup === popup) activePinnedPopup = null;
+      } else {
+        activePinnedPopup = popup;
+        popup.setHTML(birdPopupHtml(marker._strikeData));
+        popup.addTo(map);
+      }
+    });
+
+    popup.on('close', () => {
+      if (activePinnedPopup === popup) activePinnedPopup = null;
+    });
+
+    marker._popup = popup;
+    marker._strikeData = strike;
+    birdStrikeMarkers[id] = marker;
+  }
+
+  function renderBirdStrikeList() {
+    if (birdCountEl) {
+      const n = birdStrikesList.length;
+      birdCountEl.textContent = n + (n === 1 ? ' bird strike' : ' bird strikes');
+    }
+    if (!birdStrikeListEl) return;
+    if (birdStrikesList.length === 0) {
+      birdStrikeListEl.innerHTML = '<span class="fleet-empty">No bird strikes logged yet.</span>';
+      return;
+    }
+    birdStrikeListEl.innerHTML = '';
+    birdStrikesList.slice(0, 20).forEach((s) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'bird-chip-item';
+      const label = s.title || s.location_name || 'Bird Strike';
+      const meta = [s.bird_type, s.bird_count ? `${s.bird_count} birds` : '', s.altitude].filter(Boolean).join(' · ') || formatDateTime(s.created_at);
+      btn.innerHTML = `<span class="bird-chip-title">🦅 ${escapeHtml(label)}</span><span class="bird-chip-meta">${escapeHtml(meta)}</span>`;
+      btn.addEventListener('click', () => {
+        if (window.innerWidth <= MOBILE_BREAKPOINT) setPanelOpen(false);
+        map.flyTo({ center: [s.lng, s.lat], zoom: Math.max(map.getZoom(), 13), duration: 700 });
+        const bm = birdStrikeMarkers[String(s.id)];
+        if (bm) {
+          if (activePinnedPopup && activePinnedPopup !== bm._popup) activePinnedPopup.remove();
+          activePinnedPopup = bm._popup;
+          bm._popup.setHTML(birdPopupHtml(bm._strikeData));
+          bm._popup.addTo(map);
+        }
+      });
+      birdStrikeListEl.appendChild(btn);
+    });
+  }
+
+  window.deleteBirdStrike = async function(id) {
+    if (!confirm('Delete this bird strike entry? This cannot be undone.')) return;
+    try {
+      const res = await fetch('/delete-bird-strike?id=' + encodeURIComponent(id), { method: 'DELETE' });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || ('HTTP ' + res.status));
+      }
+      if (birdStrikeMarkers[id]) {
+        if (birdStrikeMarkers[id]._popup) birdStrikeMarkers[id]._popup.remove();
+        birdStrikeMarkers[id].remove();
+        delete birdStrikeMarkers[id];
+      }
+      birdStrikesList = birdStrikesList.filter((s) => String(s.id) !== String(id));
+      renderBirdStrikeList();
+    } catch (e) {
+      alert('Could not delete bird strike: ' + e.message);
+    }
+  };
+
+  async function loadBirdStrikes() {
+    try {
+      const res = await fetch('/bird-strikes');
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const rows = await res.json();
+      birdStrikesList = Array.isArray(rows) ? rows : [];
+
+      const liveIds = new Set();
+      for (const s of birdStrikesList) {
+        const id = String(s.id);
+        liveIds.add(id);
+        const existing = birdStrikeMarkers[id];
+        if (existing) {
+          existing._strikeData = s;
+          if (existing._popup) existing._popup.setHTML(birdPopupHtml(s));
+        } else {
+          addBirdStrikeMarker(s);
+        }
+      }
+      for (const id of Object.keys(birdStrikeMarkers)) {
+        if (!liveIds.has(id)) {
+          if (birdStrikeMarkers[id]._popup) birdStrikeMarkers[id]._popup.remove();
+          birdStrikeMarkers[id].remove();
+          delete birdStrikeMarkers[id];
+        }
+      }
+      renderBirdStrikeList();
+    } catch (e) {
+      console.error('Failed to load bird strikes:', e);
+    }
+  }
+
+  birdForm.addEventListener('submit', async function(e) {
+    e.preventDefault();
+    if (!pendingLatLng) return;
+
+    const btn = document.getElementById('birdSubmitBtn');
+    btn.disabled = true;
+    btn.textContent = 'Saving…';
+
+    try {
+      const res = await fetch('/submit-bird-strike', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: document.getElementById('birdTitle').value.trim(),
+          location_name: document.getElementById('birdLocation').value.trim(),
+          lat: pendingLatLng.lat,
+          lng: pendingLatLng.lng,
+          altitude: document.getElementById('birdAltitude').value.trim(),
+          bird_type: document.getElementById('birdType').value.trim(),
+          bird_count: document.getElementById('birdCountInput').value.trim(),
+          description: document.getElementById('birdDescription').value.trim()
+        })
+      });
+      const data = await res.json();
+      if (res.status === 401) {
+        btn.disabled = false;
+        btn.textContent = 'Save bird strike';
+        openAuthModal('login', data.error || 'Please sign in first.');
+        return;
+      }
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Could not save bird strike');
+      }
+      await loadBirdStrikes();
+      closeBirdForm();
+    } catch (err) {
+      alert('Failed to save bird strike: ' + err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Save bird strike';
+    }
+  });
+
+  setInterval(loadBirdStrikes, 20000);
+
   function getAssistantReply(queryRaw) {
     const q = String(queryRaw || '').toLowerCase();
+
+    if (q.includes('bird') || q.includes('strike') || q.includes('delete') || q.includes('remove')) {
+      return {
+        text:
+          'Bird strikes & deleting entries:\n' +
+          '1. Tap the "🦅 Bird strike" chip (or tap anywhere on the map and click "🦅 Bird strike").\n' +
+          '2. Fill any optional details (title, location, altitude, bird type, count, description) and Save.\n' +
+          '3. To delete a hazard or bird strike you logged, open its pin and click "🗑️ Delete".',
+        actions: [{ label: 'Toggle Bird strike mode', onClick: () => setBirdStrikeMode(!birdStrikeMode) }]
+      };
+    }
 
     if (q.includes('fleet') || q.includes('aircraft') || q.includes('helicopter') || q.includes('approv')) {
       return {
@@ -2688,6 +2982,7 @@
     ensureAircraftTrailLayers();
     await fetchAuthMe();
     loadPins();
+    loadBirdStrikes();
     loadLines();
     loadCameras();
 

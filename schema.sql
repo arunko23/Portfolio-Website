@@ -111,6 +111,21 @@ CREATE TABLE submission_logs (
 -- Seed initial risks data
 INSERT INTO risks (name) VALUES ('Low'), ('Medium'), ('High');
 
+CREATE TABLE IF NOT EXISTS bird_strikes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT,
+    location_name TEXT,
+    lat REAL NOT NULL,
+    lng REAL NOT NULL,
+    altitude TEXT,
+    bird_type TEXT,
+    bird_count TEXT,
+    description TEXT,
+    created_by_user_id INTEGER,
+    created_by_name TEXT,
+    created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS live_cameras (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     name        TEXT NOT NULL,

@@ -87,6 +87,22 @@ export async function ensureAppTables(db: D1Database): Promise<void> {
       CREATE INDEX IF NOT EXISTS idx_submission_logs_sub_id
       ON submission_logs (submission_id, id ASC)
     `),
+    db.prepare(`
+      CREATE TABLE IF NOT EXISTS bird_strikes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title TEXT,
+        location_name TEXT,
+        lat REAL NOT NULL,
+        lng REAL NOT NULL,
+        altitude TEXT,
+        bird_type TEXT,
+        bird_count TEXT,
+        description TEXT,
+        created_by_user_id INTEGER,
+        created_by_name TEXT,
+        created_at TEXT NOT NULL
+      )
+    `),
   ]);
 
   const userCols = await getTableColumns(db, "users");

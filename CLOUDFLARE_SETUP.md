@@ -216,3 +216,34 @@ async function loadSubmissionsForLocation(locationId) {
   });
 }
 ```
+
+---
+
+## 7. Authentication, Google Sign-In, `/fleet` Approver & Gmail Reset Codes
+
+Configure these secrets in **Cloudflare Dashboard → Pages → your project → Settings → Environment variables** (Production & Preview):
+
+### 7.1 — Approver & Developer `/fleet` Console
+- `AUTHORIZER_EMAIL` — Email address of the active Fleet Approver (automatically gets Approver role & Live Fleet access on sign-in).
+- `DEVELOPER_ADMIN_KEY` — Developer secret key used to unlock `/fleet` at any time and assign or transfer the **Approver** role (`Make Approver`) or approve/revoke fleet access.
+
+### 7.2 — Continue with Google (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`)
+1. In [Google Cloud Console](https://console.cloud.google.com/apis/credentials), create an **OAuth 2.0 Client ID** (Web application).
+2. Add Authorized Redirect URI: `https://arun-koirala.com.np/auth/google-callback` (and `http://localhost:8788/auth/google-callback` for local dev).
+3. Save `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in Cloudflare Pages secrets.
+
+### 7.3 — Sending 6-Digit Reset Codes to Gmail
+Set **any one** of these in Cloudflare Pages secrets:
+1. **`GMAIL_WEBHOOK_URL` (Free via your own Gmail + Google Apps Script)**:
+   - Open [script.google.com](https://script.google.com/), create a new project, paste:
+     ```javascript
+     function doPost(e) {
+       var d = JSON.parse(e.postData.contents);
+       MailApp.sendEmail({ to: d.to, subject: d.subject, body: d.text, htmlBody: d.html });
+       return ContentService.createTextOutput(JSON.stringify({ ok: true })).setMimeType(ContentService.MimeType.JSON);
+     }
+     ```
+   - Click **Deploy → New deployment → Web app**, set **Execute as: Me** and **Who has access: Anyone**, copy the Web App URL, and save it as `GMAIL_WEBHOOK_URL`.
+2. **Or `BREVO_API_KEY`** (+ optional `BREVO_FROM_EMAIL`)
+3. **Or `RESEND_API_KEY`** (+ optional `RESEND_FROM_EMAIL`)
+

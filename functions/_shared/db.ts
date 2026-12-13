@@ -89,6 +89,11 @@ export async function ensureAppTables(db: D1Database): Promise<void> {
     `),
   ]);
 
+  const userCols = await getTableColumns(db, "users");
+  if (userCols.size > 0) {
+    await addColumnIfMissing(db, "users", userCols, "google_sub", "TEXT");
+  }
+
   const subCols = await getTableColumns(db, "submissions");
   if (subCols.size > 0) {
     await addColumnIfMissing(db, "submissions", subCols, "updated_at", "TEXT");

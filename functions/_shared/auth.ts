@@ -4,6 +4,12 @@ export interface AuthEnv {
   DB: D1Database;
   AUTHORIZER_EMAIL?: string;
   AUTHORIZER_SETUP_KEY?: string;
+  DEVELOPER_ADMIN_KEY?: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  GMAIL_WEBHOOK_URL?: string;
+  BREVO_API_KEY?: string;
+  BREVO_FROM_EMAIL?: string;
   RESEND_API_KEY?: string;
   RESEND_FROM_EMAIL?: string;
 }
@@ -12,6 +18,7 @@ export interface UserRow {
   id: number;
   name: string;
   email: string;
+  google_sub?: string | null;
   password_hash: string;
   password_salt: string;
   role: "authorizer" | "user";
@@ -237,4 +244,12 @@ export async function hasAnyAuthorizer(db: D1Database): Promise<boolean> {
 export function generateSixDigitCode(): string {
   const buf = crypto.getRandomValues(new Uint32Array(1));
   return String(100000 + (buf[0] % 900000));
+}
+
+export function isDeveloperAuthorized(request: Request, env: AuthEnv): boolean {
+  const configured = env.DEVELOPER_ADMIN_KEY?.trim();
+  if (!configured) return false;
+  const provided = request.headers.get("X-Developer-Key")?.trim() || "";
+  if (!provided) return false;
+  return constantTimeEqual(provided, configured);
 }

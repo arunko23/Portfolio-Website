@@ -12,35 +12,100 @@ import { ensureAppTables } from "../_shared/db";
 
 const RESET_CODE_TTL_MS = 30 * 60 * 1000; // 30 minutes
 
-async function sendResetEmailIfConfigured(
+async function sendResetEmail(
   env: AuthEnv,
   toEmail: string,
   userName: string,
   code: string
-): Promise<boolean> {
-  const apiKey = env.RESEND_API_KEY?.trim();
-  const fromEmail = env.RESEND_FROM_EMAIL?.trim() || "MapLocate <onboarding@resend.dev>";
-  if (!apiKey) return false;
+): Promise<{ sent: boolean; provider?: string; errorDetail?: string }> {
+  const subject = "MapLocate Password Reset Code";
+  const textBody =
+    `Hello ${userName},\n\nYour MapLocate password reset code is: ${code}\n\n` +
+    `This code expires in 30 minutes. If you did not request this, you can ignore this email.`;
+  const htmlBody = `
+    <div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:20px;border:1px solid #dadce0;border-radius:10px;">
+      <h2 style="color:#1a73e8;margin:0 0 12px;">MapLocate Password Reset</h2>
+      <p style="color:#3c4043;font-size:14px;">Hello ${userName},</p>
+      <p style="color:#3c4043;font-size:14px;">Use this 6-digit code to reset your password (expires in 30 minutes):</p>
+      <div style="background:#f1f3f4;border-radius:8px;padding:14px;text-align:center;font-size:28px;font-weight:700;letter-spacing:6px;color:#202124;margin:16px 0;">
+        ${code}
+      </div>
+      <p style="color:#5f6368;font-size:12px;">If you did not request a password reset, you can safely ignore this message.</p>
+    </div>
+  `;
 
-  try {
-    const res = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        from: fromEmail,
-        to: [toEmail],
-        subject: "MapLocate Password Reset Code",
-        text: `Hello ${userName},\n\nYour MapLocate password reset code is: ${code}\n\nThis code expires in 30 minutes.`,
-      }),
-    });
-    return res.ok;
-  } catch (err) {
-    console.error("Resend email failed:", err);
-    return false;
+  // 1. Google Apps Script Gmail Webhook (sends directly from your own Gmail account)
+  const gmailWebhook = env.GMAIL_WEBHOOK_URL?.trim();
+  if (gmailWebhook) {
+    try {
+      const res = await fetch(gmailWebhook, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ to: toEmail, subject, text: textBody, html: htmlBody, code }),
+      });
+      if (res.ok) return { sent: true, provider: "gmail" };
+      const errTxt = await res.text();
+      return { sent: false, provider: "gmail", errorDetail: `Gmail webhook ${res.status}: ${errTxt.slice(0, 120)}` };
+    } catch (err) {
+      return { sent: false, provider: "gmail", errorDetail: err instanceof Error ? err.message : String(err) };
+    }
   }
+
+  // 2. Brevo API (supports verified Gmail sender for up to 300 emails/day free)
+  const brevoKey = env.BREVO_API_KEY?.trim();
+  if (brevoKey) {
+    try {
+      const fromEmail = env.BREVO_FROM_EMAIL?.trim() || env.AUTHORIZER_EMAIL?.trim() || toEmail;
+      const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+        method: "POST",
+        headers: {
+          "api-key": brevoKey,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          sender: { name: "MapLocate", email: fromEmail },
+          to: [{ email: toEmail, name: userName }],
+          subject,
+          htmlContent: htmlBody,
+          textContent: textBody,
+        }),
+      });
+      if (res.ok) return { sent: true, provider: "brevo" };
+      const errTxt = await res.text();
+      return { sent: false, provider: "brevo", errorDetail: `Brevo ${res.status}: ${errTxt.slice(0, 120)}` };
+    } catch (err) {
+      return { sent: false, provider: "brevo", errorDetail: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  // 3. Resend API
+  const resendKey = env.RESEND_API_KEY?.trim();
+  if (resendKey) {
+    try {
+      const fromEmail = env.RESEND_FROM_EMAIL?.trim() || "MapLocate <onboarding@resend.dev>";
+      const res = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${resendKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          from: fromEmail,
+          to: [toEmail],
+          subject,
+          text: textBody,
+          html: htmlBody,
+        }),
+      });
+      if (res.ok) return { sent: true, provider: "resend" };
+      const errTxt = await res.text();
+      return { sent: false, provider: "resend", errorDetail: `Resend ${res.status}: ${errTxt.slice(0, 120)}` };
+    } catch (err) {
+      return { sent: false, provider: "resend", errorDetail: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  return { sent: false };
 }
 
 export const onRequestPost: PagesFunction<AuthEnv> = async (context) => {
@@ -70,11 +135,14 @@ export const onRequestPost: PagesFunction<AuthEnv> = async (context) => {
       if (!user) {
         return errorResponse("No account found for that email", 404);
       }
+      const canEmailReset = Boolean(
+        env.GMAIL_WEBHOOK_URL?.trim() || env.BREVO_API_KEY?.trim() || env.RESEND_API_KEY?.trim()
+      );
       return jsonResponse({
         exists: true,
         hasSecurityQuestion: Boolean(user.security_question && user.security_answer_hash),
         securityQuestion: user.security_question || null,
-        canEmailReset: Boolean(env.RESEND_API_KEY?.trim()),
+        canEmailReset,
       });
     }
 
@@ -83,35 +151,33 @@ export const onRequestPost: PagesFunction<AuthEnv> = async (context) => {
     }
 
     if (action === "request-reset") {
-      const hasEmailService = Boolean(env.RESEND_API_KEY?.trim());
-      if (hasEmailService) {
-        const code = generateSixDigitCode();
-        const expiresAt = new Date(Date.now() + RESET_CODE_TTL_MS).toISOString();
-        await env.DB.prepare(
-          "UPDATE users SET reset_token = ?, reset_token_expires_at = ?, reset_requested = 1 WHERE id = ?"
-        )
-          .bind(code, expiresAt, user.id)
-          .run();
+      const code = generateSixDigitCode();
+      const expiresAt = new Date(Date.now() + RESET_CODE_TTL_MS).toISOString();
 
-        const sent = await sendResetEmailIfConfigured(env, user.email, user.name, code);
-        if (sent) {
-          return jsonResponse({
-            success: true,
-            emailed: true,
-            message: "A 6-digit reset code was sent to your email.",
-          });
-        }
+      await env.DB.prepare(
+        "UPDATE users SET reset_token = ?, reset_token_expires_at = ?, reset_requested = 1 WHERE id = ?"
+      )
+        .bind(code, expiresAt, user.id)
+        .run();
+
+      const emailResult = await sendResetEmail(env, user.email, user.name, code);
+      if (emailResult.sent) {
+        return jsonResponse({
+          success: true,
+          emailed: true,
+          provider: emailResult.provider,
+          message: `6-digit reset code sent to ${user.email}. Check your inbox (and spam folder).`,
+        });
       }
 
-      // Mark reset_requested so the Authorizer can issue a 6-digit reset code from the Authorizer panel
-      await env.DB.prepare("UPDATE users SET reset_requested = 1 WHERE id = ?")
-        .bind(user.id)
-        .run();
+      const detail = emailResult.errorDetail
+        ? `Email provider failed (${emailResult.errorDetail}). `
+        : "Email delivery is not configured on the server yet. ";
 
       return jsonResponse({
         success: true,
         emailed: false,
-        message: "Reset request sent to the Authorizer. Ask the Authorizer for your 6-digit reset code, or use your security question.",
+        message: `${detail}Your reset request has been queued at /fleet so the Approver can give you a 6-digit code, or you can reset immediately using your security question above.`,
       });
     }
 
@@ -148,7 +214,6 @@ export const onRequestPost: PagesFunction<AuthEnv> = async (context) => {
          SET password_hash = ?, password_salt = ?, reset_token = NULL, reset_token_expires_at = NULL, reset_requested = 0
          WHERE id = ?`
       ).bind(updatedPass.hash, updatedPass.salt, user.id),
-      // Invalidate active sessions after password reset
       env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(user.id),
     ]);
 

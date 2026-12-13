@@ -3,39 +3,40 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<meta name="theme-color" content="#1B3A4B" />
+<meta name="theme-color" content="#1A73E8" />
 <link rel="manifest" href="/maplocate.webmanifest" />
 <link rel="apple-touch-icon" href="/icons/maplocate-192.png" />
-<title>Sector Hazard Log</title>
+<title>MapLocate · Sector Hazard &amp; Fleet Map</title>
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="MapLocate.css?v=20" />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="MapLocate.css?v=21" />
 </head>
 <body>
 
-<header>
-  <button type="button" class="panel-toggle-btn" id="panelToggleBtn" title="Toggle controls" aria-label="Toggle controls">☰</button>
-  <div class="header-text">
-    <p class="eyebrow">Sector hazard log</p>
-    <h1>Log risks along your flight sector</h1>
-  </div>
-  <div class="header-actions">
-    <button type="button" class="back-home-btn authorizer-hdr-btn" id="authorizerBtn" style="display:none;" title="Manage live fleet access &amp; reset requests">
-      🛡️ <span class="btn-label">Authorizer</span>
-      <span class="hdr-badge" id="authorizerBadge" style="display:none;">0</span>
-    </button>
-    <button type="button" class="back-home-btn auth-hdr-btn" id="authBtn" title="Account &amp; Sign In">
-      🔑 <span class="btn-label" id="authBtnLabel">Sign In</span>
-    </button>
-    <a href="log.html" class="back-home-btn" title="View all submissions">📋 <span class="btn-label">View Log</span></a>
-    <a href="index.html" class="back-home-btn">← <span class="btn-label">Back to Home</span></a>
-  </div>
-</header>
-
 <main>
   <div class="map-frame">
-    <!-- Map Controls (2D / 3D, Satellite / Street, Compass North reset) -->
+    <!-- Top-Right Floating Google Maps Action Pills -->
+    <div class="gm-top-right">
+      <a href="/fleet" class="gm-pill-btn gm-approver-pill" id="authorizerBtn" style="display:none;" title="Manage Live Fleet access &amp; Approver role">
+        <span>🛡️</span>
+        <span class="btn-label">Fleet Approver</span>
+        <span class="hdr-badge" id="authorizerBadge" style="display:none;">0</span>
+      </a>
+      <a href="log.html" class="gm-pill-btn" title="View all hazard logs">
+        <span>📋</span>
+        <span class="btn-label">Log</span>
+      </a>
+      <a href="index.html" class="gm-pill-btn" title="Back to Home">
+        <span>←</span>
+        <span class="btn-label">Home</span>
+      </a>
+      <button type="button" class="gm-signin-pill" id="authBtn" title="Account &amp; Sign In">
+        <span id="authBtnLabel">Sign in</span>
+      </button>
+    </div>
+
+    <!-- Right-Side Layer & 2D/3D Controls -->
     <div class="map-controls-bar">
       <div class="control-group">
         <button type="button" class="ctrl-btn active" id="mode2dBtn">2D</button>
@@ -43,100 +44,154 @@
       </div>
       <div class="control-group">
         <button type="button" class="ctrl-btn active" id="layerSatBtn">Satellite</button>
-        <button type="button" class="ctrl-btn" id="layerStreetBtn">Street</button>
+        <button type="button" class="ctrl-btn" id="layerStreetBtn">Map</button>
       </div>
       <button type="button" class="north-indicator-btn" id="northResetBtn" title="Click to align North up">
         <svg class="compass-arrow" id="compassArrow" viewBox="0 0 24 24" fill="none">
-          <path d="M12 2L17 12H12V2Z" fill="#B23A2E"/>
-          <path d="M12 2L7 12H12V2Z" fill="#D98324"/>
-          <path d="M12 22L17 12H12V22Z" fill="#1B3A4B"/>
-          <path d="M12 22L7 12H12V22Z" fill="#5B6068"/>
+          <path d="M12 2L17 12H12V2Z" fill="#EA4335"/>
+          <path d="M12 2L7 12H12V2Z" fill="#FBBC04"/>
+          <path d="M12 22L17 12H12V22Z" fill="#1A73E8"/>
+          <path d="M12 22L7 12H12V22Z" fill="#5F6368"/>
         </svg>
         <span id="northLabel">N</span>
+      </button>
+    </div>
+
+    <!-- Bottom-Right Google Maps "My Location" Button (above zoom controls) -->
+    <div class="gm-locate-stack">
+      <button type="button" class="gm-locate-btn" id="locateBtn" title="Your location (Locate me)" aria-label="Locate me">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/>
+          <circle cx="12" cy="12" r="7.5"/>
+          <line x1="12" y1="2" x2="12" y2="4.5"/>
+          <line x1="12" y1="19.5" x2="12" y2="22"/>
+          <line x1="2" y1="12" x2="4.5" y2="12"/>
+          <line x1="19.5" y1="12" x2="22" y2="12"/>
+        </svg>
       </button>
     </div>
 
     <div id="map"></div>
   </div>
 
-  <!-- Backdrop shown behind the panel on mobile so it reads as a sheet, not a full-screen takeover -->
+  <!-- Backdrop shown behind the drawer on mobile -->
   <div class="panel-backdrop" id="panelBackdrop"></div>
 
-  <!-- Floating control panel: all selection options live on top of the map -->
-  <aside class="control-panel" id="controlPanel">
-    <div class="panel-drag-handle" id="panelDragHandle"></div>
-    <p class="sub">Locate yourself or click the map to mark a point, then log obstacle, brownout, and animal risk with remarks. Toggle 2D/3D views and track North orientation in real-time.</p>
-
-    <div class="toolbar">
-      <button class="locate-btn" id="locateBtn"><span class="gps-dot"></span>Locate me</button>
-      <button type="button" class="ht-btn fleet-btn" id="fleetToggleBtn"><span class="fleet-dot"></span>Live fleet</button>
-      <button type="button" class="ht-btn" id="htLineModeBtn"><span class="ht-bolt">⚡</span>Log high tension line</button>
-      <button type="button" class="ht-btn" id="kmzToggleBtn" style="color:#8A5A1E; border-color:#8A5A1E;"><span class="ht-bolt">🔌</span>Cable network</button>
-      <span class="gps-status" id="gpsStatus"></span>
-      <span class="count" id="fleetCount" style="color:#0F766E;">Fleet locked</span>
-      <span class="count" id="pinCount">0 points logged</span>
-      <span class="count" id="lineCount" style="color:var(--red);">0 lines logged</span>
-      <span class="count" id="kmzCount" style="color:#8A5A1E;"></span>
+  <!-- Top-Left Google Maps Floating Search & Control Panel -->
+  <aside class="gm-floating-shell" id="floatingShell">
+    <!-- Signature Google Maps Floating Search Pill -->
+    <div class="gm-search-bar">
+      <button type="button" class="gm-icon-btn" id="panelToggleBtn" title="Toggle MapLocate panel" aria-label="Toggle controls">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M3 6h18v2H3V6zm0 5h18v2H3v-2zm0 5h18v2H3v-2z"/></svg>
+      </button>
+      <input type="text" id="placeSearchInput" class="gm-search-input" placeholder="Search MapLocate places…" autocomplete="off" />
+      <button type="button" class="gm-icon-btn gm-search-icon" id="searchFocusBtn" title="Search">
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+      </button>
+      <div id="recommendationsBox" class="recommendations-box"></div>
     </div>
 
-    <!-- Live Fleet strip — locked unless logged in and authorized by Authorizer -->
-    <div class="fleet-panel" id="fleetPanel">
-      <div class="fleet-panel-header">
-        <span class="fleet-panel-title">Live aircraft &amp; beacons</span>
-        <button type="button" class="fleet-refresh-btn" id="fleetRefreshBtn" title="Refresh live positions now" style="display:none;">↻ Refresh</button>
-      </div>
-      <div class="fleet-list" id="fleetList">
-        <span class="fleet-empty">Checking access…</span>
-      </div>
+    <!-- Google Maps Horizontal Filter Chips -->
+    <div class="gm-chips-row">
+      <button type="button" class="gm-chip fleet-btn" id="fleetToggleBtn"><span class="fleet-dot"></span>Live fleet</button>
+      <button type="button" class="gm-chip" id="htLineModeBtn"><span class="ht-bolt">⚡</span>High tension line</button>
+      <button type="button" class="gm-chip" id="kmzToggleBtn"><span class="ht-bolt">🔌</span>Cables</button>
     </div>
 
-    <!-- High Tension Line logging panel — supports any number of points -->
-    <div class="search-panel ht-panel" id="htLinePanel">
-      <div class="ht-header-row">
-        <p class="ht-hint-line" id="htHint">Click any number of points on the map (minimum 2), or add coordinates below.</p>
-        <span class="ht-point-badge" id="htPointCount">0 points</span>
-      </div>
-
-      <div class="ht-points-list" id="htPointsList"></div>
-
-      <div class="ht-point-actions">
-        <button type="button" class="ht-mini-btn" id="htAddPointBtn">+ Add point</button>
-        <button type="button" class="ht-mini-btn" id="htUndoPointBtn">↶ Undo last</button>
-      </div>
-
-      <div class="field" style="width:100%; margin-bottom:0;">
-        <label for="htLineName">Line name</label>
-        <input type="text" id="htLineName" placeholder="e.g. Ridge feeder line" />
-      </div>
-      <div class="ht-btn-row">
-        <button type="button" class="search-btn" id="htDrawBtn">Draw line</button>
-        <button type="button" class="search-btn ht-save" id="htSaveBtn" style="display:none;">Save high tension line</button>
-        <button type="button" class="btn" id="htCancelBtn">Cancel</button>
-      </div>
-    </div>
-
-    <!-- Dedicated Search Bar with Place Name Autocomplete & Separate Lat/Long Inputs -->
-    <div class="search-panel">
-      <div class="search-field">
-        <label for="placeSearchInput">Search Place Name</label>
-        <input type="text" id="placeSearchInput" placeholder="Type location (e.g. Pokhara, Ridge)..." autocomplete="off" />
-        <div id="recommendationsBox" class="recommendations-box"></div>
-      </div>
-      <div class="coords-field-group">
-        <div class="coords-field">
-          <label for="searchLat">Latitude</label>
-          <input type="number" step="any" id="searchLat" placeholder="e.g. 27.6710" />
+    <!-- Collapsible Left Card Drawer -->
+    <div class="control-panel" id="controlPanel">
+      <div class="panel-drag-handle" id="panelDragHandle"></div>
+      <div class="gm-drawer-meta">
+        <span class="gps-status" id="gpsStatus">Tap map to log a hazard point</span>
+        <div class="gm-counts-row">
+          <span class="count" id="fleetCount" style="color:#137333;">Fleet locked</span>
+          <span class="count" id="pinCount">0 points</span>
+          <span class="count" id="lineCount" style="color:#C5221F;">0 lines</span>
+          <span class="count" id="kmzCount" style="color:#B06000;"></span>
         </div>
-        <div class="coords-field">
-          <label for="searchLng">Longitude</label>
-          <input type="number" step="any" id="searchLng" placeholder="e.g. 85.4298" />
-        </div>
-        <button type="button" class="search-btn" id="searchCoordsBtn">Go to Coords</button>
       </div>
-    </div>
 
-    <p class="empty-note" id="emptyNote" style="display:none;">No points logged yet.</p>
+      <!-- Live Fleet strip — locked unless logged in and authorized -->
+      <div class="fleet-panel" id="fleetPanel">
+        <div class="fleet-panel-header">
+          <span class="fleet-panel-title">Live aircraft &amp; beacons</span>
+          <button type="button" class="fleet-refresh-btn" id="fleetRefreshBtn" title="Refresh live positions now" style="display:none;">↻ Refresh</button>
+        </div>
+        <div class="fleet-list" id="fleetList">
+          <span class="fleet-empty">Checking access…</span>
+        </div>
+      </div>
+
+      <!-- High Tension Line logging panel — supports any number of points -->
+      <div class="search-panel ht-panel" id="htLinePanel">
+        <div class="ht-header-row">
+          <p class="ht-hint-line" id="htHint">Click any number of points on the map (minimum 2), or add coordinates below.</p>
+          <span class="ht-point-badge" id="htPointCount">0 points</span>
+        </div>
+
+        <div class="ht-points-list" id="htPointsList"></div>
+
+        <div class="ht-point-actions">
+          <button type="button" class="ht-mini-btn" id="htAddPointBtn">+ Add point</button>
+          <button type="button" class="ht-mini-btn" id="htUndoPointBtn">↶ Undo last</button>
+        </div>
+
+        <div class="field" style="width:100%; margin-bottom:0;">
+          <label for="htLineName">Line name</label>
+          <input type="text" id="htLineName" placeholder="e.g. Ridge feeder line" />
+        </div>
+        <div class="ht-btn-row">
+          <button type="button" class="search-btn" id="htDrawBtn">Draw line</button>
+          <button type="button" class="search-btn ht-save" id="htSaveBtn" style="display:none;">Save line</button>
+          <button type="button" class="btn" id="htCancelBtn">Cancel</button>
+        </div>
+      </div>
+
+      <!-- Coordinates Jump Box -->
+      <div class="search-panel gm-coords-box">
+        <div class="coords-field-group">
+          <div class="coords-field">
+            <label for="searchLat">Latitude</label>
+            <input type="number" step="any" id="searchLat" placeholder="27.6710" />
+          </div>
+          <div class="coords-field">
+            <label for="searchLng">Longitude</label>
+            <input type="number" step="any" id="searchLng" placeholder="85.4298" />
+          </div>
+          <button type="button" class="search-btn" id="searchCoordsBtn">Go</button>
+        </div>
+      </div>
+
+      <p class="empty-note" id="emptyNote" style="display:none;">No points logged yet.</p>
+    </div>
   </aside>
+
+  <!-- Floating MapLocate Assistant Chat Button & Drawer -->
+  <button type="button" class="gm-assistant-fab" id="assistantToggleBtn" title="MapLocate Help Assistant">
+    <span>💬</span>
+    <span>Assistant</span>
+  </button>
+
+  <section class="gm-assistant-drawer" id="assistantDrawer" aria-label="MapLocate Assistant">
+    <div class="assistant-header">
+      <div>
+        <div class="assistant-title">MapLocate Assistant</div>
+        <div class="assistant-sub">Ask how to log hazards, update pins, draw lines, or access fleet</div>
+      </div>
+      <button type="button" class="modal-x-btn" id="assistantCloseBtn" style="position:static;" title="Close">&times;</button>
+    </div>
+    <div class="assistant-messages" id="assistantMessages"></div>
+    <div class="assistant-quick-chips" id="assistantQuickChips">
+      <button type="button" class="asst-chip" data-q="How do I view the live fleet?">Live fleet</button>
+      <button type="button" class="asst-chip" data-q="How do I log or update a hazard?">Log &amp; update hazard</button>
+      <button type="button" class="asst-chip" data-q="How do I log a multi-point high tension line?">HT line points</button>
+      <button type="button" class="asst-chip" data-q="How do I reset a forgotten password?">Forgot password</button>
+    </div>
+    <form class="assistant-input-row" id="assistantForm">
+      <input type="text" id="assistantInput" placeholder="Ask a question about MapLocate…" autocomplete="off" />
+      <button type="submit" class="btn btn-primary" style="padding:8px 14px;">Send</button>
+    </form>
+  </section>
 </main>
 
 <!-- Hazard Point Create / Update Modal -->
@@ -209,11 +264,24 @@
     <!-- Sign In View -->
     <div id="authLoginView">
       <h2>Sign in to MapLocate</h2>
-      <p class="coords-line">Log hazard points, update your entries, and access the live fleet once approved.</p>
+      <p class="coords-line">Continue with Google or sign in with your email and password.</p>
+
+      <a href="/auth/google" class="google-oauth-btn" id="googleSignInBtn">
+        <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+          <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
+          <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
+          <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
+          <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
+        </svg>
+        <span>Continue with Google</span>
+      </a>
+
+      <div class="auth-divider"><span>or</span></div>
+
       <form id="loginForm">
         <div class="field">
           <label for="loginEmail">Email</label>
-          <input type="email" id="loginEmail" placeholder="pilot@example.com" required autocomplete="email" />
+          <input type="email" id="loginEmail" placeholder="pilot@gmail.com" required autocomplete="email" />
         </div>
         <div class="field">
           <label for="loginPassword">Password</label>
@@ -230,10 +298,23 @@
       <p class="auth-switch">New to MapLocate? <button type="button" class="auth-link-btn" id="showRegisterBtn">Create an account</button></p>
     </div>
 
-    <!-- Register View -->
+    <!-- Register View (Standard User Only) -->
     <div id="authRegisterView" style="display:none;">
       <h2>Create account</h2>
-      <p class="coords-line">Sign up to log hazard points and request live fleet access.</p>
+      <p class="coords-line">Continue with Google or register with email.</p>
+
+      <a href="/auth/google" class="google-oauth-btn">
+        <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+          <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
+          <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
+          <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
+          <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
+        </svg>
+        <span>Continue with Google</span>
+      </a>
+
+      <div class="auth-divider"><span>or</span></div>
+
       <form id="registerForm">
         <div class="field">
           <label for="regName">Full name / Pilot name</label>
@@ -241,7 +322,7 @@
         </div>
         <div class="field">
           <label for="regEmail">Email</label>
-          <input type="email" id="regEmail" placeholder="pilot@example.com" required autocomplete="email" />
+          <input type="email" id="regEmail" placeholder="pilot@gmail.com" required autocomplete="email" />
         </div>
         <div class="field">
           <label for="regPassword">Password <span style="font-weight:400;text-transform:none;">(min 6 chars)</span></label>
@@ -255,16 +336,6 @@
           <label for="regSecAnswer">Security answer</label>
           <input type="text" id="regSecAnswer" placeholder="Your recovery answer" required autocomplete="off" />
         </div>
-        <div class="authorizer-setup-box" id="authorizerSetupBox" style="display:none;">
-          <label class="checkbox-label">
-            <input type="checkbox" id="regClaimAuthorizer" />
-            <span>Register as the <strong>Authorizer</strong> (first-time setup — controls Live Fleet access)</span>
-          </label>
-          <div class="field" id="regAuthorizerKeyWrap" style="display:none; margin-top:8px; margin-bottom:0;">
-            <label for="regAuthorizerKey">Authorizer setup key</label>
-            <input type="password" id="regAuthorizerKey" placeholder="Enter setup key" />
-          </div>
-        </div>
         <div class="modal-actions">
           <button type="button" class="btn" id="authCancelBtn2">Cancel</button>
           <button type="submit" class="btn btn-primary" id="registerSubmitBtn">Create Account</button>
@@ -276,18 +347,34 @@
     <!-- Forgot Password View -->
     <div id="authForgotView" style="display:none;">
       <h2>Reset password</h2>
-      <p class="coords-line">Recover your account using your security question or a reset code.</p>
+      <p class="coords-line">Send a 6-digit code to your Gmail or answer your security question.</p>
       <div class="field">
         <label for="forgotEmail">Account email</label>
         <div class="forgot-lookup-row">
-          <input type="email" id="forgotEmail" placeholder="pilot@example.com" autocomplete="email" />
+          <input type="email" id="forgotEmail" placeholder="pilot@gmail.com" autocomplete="email" />
           <button type="button" class="btn btn-primary" id="forgotLookupBtn">Continue</button>
         </div>
       </div>
 
+      <p id="forgotInlineStatus" class="forgot-inline-status" style="display:none;"></p>
+
       <div id="forgotStep2" style="display:none;">
+        <div class="forgot-box">
+          <p class="forgot-box-title">6-Digit Reset Code (Gmail / Approver)</p>
+          <button type="button" class="btn btn-primary" id="forgotRequestCodeBtn" style="width:100%; margin-bottom:10px;">Send 6-digit Reset Code</button>
+          <div class="field">
+            <label for="forgotResetCode">6-digit code</label>
+            <input type="text" id="forgotResetCode" placeholder="Enter 6-digit code" autocomplete="one-time-code" />
+          </div>
+          <div class="field">
+            <label for="forgotNewPassCode">New password</label>
+            <input type="password" id="forgotNewPassCode" placeholder="Min 6 characters" minlength="6" autocomplete="new-password" />
+          </div>
+          <button type="button" class="btn btn-primary" id="forgotResetByCodeBtn" style="width:100%;">Reset with Code</button>
+        </div>
+
         <div id="forgotQuestionBox" class="forgot-box" style="display:none;">
-          <p class="forgot-box-title">Option 1 — Answer Security Question</p>
+          <p class="forgot-box-title">Or Answer Security Question</p>
           <p class="forgot-q-text" id="forgotQuestionText"></p>
           <div class="field">
             <label for="forgotSecAnswer">Your answer</label>
@@ -297,21 +384,7 @@
             <label for="forgotNewPassQ">New password</label>
             <input type="password" id="forgotNewPassQ" placeholder="Min 6 characters" minlength="6" autocomplete="new-password" />
           </div>
-          <button type="button" class="btn btn-primary" id="forgotResetByQuestionBtn" style="width:100%;">Reset Password</button>
-        </div>
-
-        <div class="forgot-box">
-          <p class="forgot-box-title">Option 2 — Reset Code (Email / Authorizer)</p>
-          <button type="button" class="btn" id="forgotRequestCodeBtn" style="width:100%; margin-bottom:10px;">Request 6-digit Reset Code</button>
-          <div class="field">
-            <label for="forgotResetCode">6-digit reset code</label>
-            <input type="text" id="forgotResetCode" placeholder="e.g. 482910" autocomplete="one-time-code" />
-          </div>
-          <div class="field">
-            <label for="forgotNewPassCode">New password</label>
-            <input type="password" id="forgotNewPassCode" placeholder="Min 6 characters" minlength="6" autocomplete="new-password" />
-          </div>
-          <button type="button" class="btn btn-primary" id="forgotResetByCodeBtn" style="width:100%;">Reset with Code</button>
+          <button type="button" class="btn" id="forgotResetByQuestionBtn" style="width:100%;">Reset Password via Question</button>
         </div>
       </div>
 
@@ -333,23 +406,7 @@
   </div>
 </div>
 
-<!-- Authorizer Panel Modal (Fleet Access + Reset Codes) -->
-<div class="overlay" id="authorizerOverlay">
-  <div class="modal authorizer-modal" style="position: relative;">
-    <button type="button" id="authorizerCloseX" class="modal-x-btn" title="Close">&times;</button>
-    <h2>Authorizer Control</h2>
-    <p class="coords-line">Approve or revoke Live Aircraft Fleet access and issue password reset codes.</p>
-    <div id="authorizerUsersList" class="authorizer-users-list">
-      <p class="fleet-empty">Loading users…</p>
-    </div>
-    <div class="modal-actions">
-      <button type="button" class="btn" id="authorizerRefreshBtn">↻ Refresh</button>
-      <button type="button" class="btn btn-primary" id="authorizerCloseBtn">Done</button>
-    </div>
-  </div>
-</div>
-
 <script src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
-<script src="MapLocate.js?v=20"></script>
+<script src="MapLocate.js?v=21"></script>
 </body>
 </html>

@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Fleet Access &amp; Approver Console · MapLocate</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #F8F9FA;
+    --surface: #FFFFFF;
+    --ink: #202124;
+    --ink-soft: #5F6368;
+    --line: #DADCE0;
+    --blue: #1A73E8;
+    --blue-dark: #1557B0;
+    --blue-bg: #E8F0FE;
+    --green: #137333;
+    --green-bg: #E6F4EA;
+    --yellow: #B06000;
+    --yellow-bg: #FEF7E0;
+    --red: #C5221F;
+    --red-bg: #FCE8E6;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: 'Roboto', 'Inter', -apple-system, sans-serif;
+  }
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+    padding: 12px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+  }
+  .hdr-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .hdr-badge-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: var(--blue-bg);
+    color: var(--blue);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 18px;
+  }
+  .hdr-left h1 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+  }
+  .hdr-left p {
+    margin: 2px 0 0;
+    font-size: 12px;
+    color: var(--ink-soft);
+  }
+  .hdr-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--ink);
+    border-radius: 999px;
+    padding: 8px 15px;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    text-decoration: none;
+    font-family: inherit;
+    transition: background .15s, box-shadow .15s;
+  }
+  .btn:hover { background: #F1F3F4; }
+  .btn-primary {
+    background: var(--blue);
+    border-color: var(--blue);
+    color: #fff;
+  }
+  .btn-primary:hover { background: var(--blue-dark); }
+  .btn-danger {
+    color: var(--red);
+    border-color: #F5C2C0;
+  }
+  .btn-danger:hover { background: var(--red-bg); }
+  .btn-approver {
+    color: var(--blue);
+    border-color: #AECBFA;
+    background: #F4F8FE;
+  }
+  .btn-approver:hover { background: var(--blue-bg); }
+
+  main {
+    max-width: 980px;
+    margin: 0 auto;
+    padding: 24px 16px 48px;
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 20px;
+    margin-bottom: 18px;
+    box-shadow: 0 1px 3px rgba(60, 64, 67, 0.08);
+  }
+  .card h2 {
+    margin: 0 0 6px;
+    font-size: 16px;
+    font-weight: 600;
+  }
+  .card-sub {
+    margin: 0 0 16px;
+    font-size: 13px;
+    color: var(--ink-soft);
+    line-height: 1.45;
+  }
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+  .stat-card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 14px 16px;
+  }
+  .stat-label {
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--ink-soft);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .stat-value {
+    margin-top: 6px;
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  .dev-unlock-row {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .input {
+    flex: 1 1 240px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 10px 14px;
+    font-size: 14px;
+    font-family: inherit;
+    outline: none;
+  }
+  .input:focus {
+    border-color: var(--blue);
+    box-shadow: 0 0 0 3px rgba(26, 115, 232, 0.14);
+  }
+
+  .users-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .user-card {
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 14px 16px;
+    background: #fff;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .user-card.is-approver {
+    border-color: #AECBFA;
+    background: #F8FBFF;
+  }
+  .user-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .user-name {
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .user-email {
+    font-size: 12.5px;
+    color: var(--ink-soft);
+    margin-top: 2px;
+  }
+  .pills {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .pill {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 10px;
+    border-radius: 999px;
+  }
+  .pill.approver { background: var(--blue-bg); color: var(--blue); }
+  .pill.approved { background: var(--green-bg); color: var(--green); }
+  .pill.pending { background: var(--yellow-bg); color: var(--yellow); }
+  .pill.none { background: #F1F3F4; color: var(--ink-soft); }
+  .user-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .code-banner {
+    background: var(--yellow-bg);
+    border: 1px solid #F6C343;
+    color: #7A4B00;
+    border-radius: 8px;
+    padding: 8px 12px;
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .status-msg {
+    font-size: 13px;
+    margin-top: 10px;
+    padding: 9px 12px;
+    border-radius: 8px;
+    display: none;
+  }
+  .status-msg.err { display: block; background: var(--red-bg); color: var(--red); }
+  .status-msg.ok { display: block; background: var(--green-bg); color: var(--green); }
+  .search-filter {
+    width: 100%;
+    margin-bottom: 14px;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="hdr-left">
+    <div class="hdr-badge-icon">🚁</div>
+    <div>
+      <h1>Fleet Access &amp; Approver Console</h1>
+      <p>Approve live aircraft tracking &amp; assign the active Approver role</p>
+    </div>
+  </div>
+  <div class="hdr-actions">
+    <a href="MapLocate.html" class="btn btn-primary">🗺️ Open MapLocate</a>
+    <a href="index.html" class="btn">← Home</a>
+  </div>
+</header>
+
+<main>
+  <!-- Unlock Card (shown when user is not signed in as Approver and no Developer Key active) -->
+  <div class="card" id="unlockCard" style="display:none;">
+    <h2>Approver or Developer Verification</h2>
+    <p class="card-sub">
+      Sign in on <a href="MapLocate.html">MapLocate</a> as the active Approver, or enter your <strong>Developer Admin Key</strong> (<code>DEVELOPER_ADMIN_KEY</code> secret in Cloudflare Pages) to manage fleet permissions and assign/change the Approver role.
+    </p>
+    <div class="dev-unlock-row">
+      <input type="password" id="devKeyInput" class="input" placeholder="Enter Developer Admin Key" />
+      <button type="button" class="btn btn-primary" id="devUnlockBtn">Unlock Console</button>
+    </div>
+    <div id="unlockMsg" class="status-msg"></div>
+  </div>
+
+  <!-- Console Content -->
+  <div id="consoleContent" style="display:none;">
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-label">Total Users</div>
+        <div class="stat-value" id="statUsers">0</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Fleet Approved</div>
+        <div class="stat-value" id="statApproved">0</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Pending Requests</div>
+        <div class="stat-value" id="statPending">0</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Active Approver</div>
+        <div class="stat-value" id="statApprover" style="font-size:15px;margin-top:8px;">None</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+        <div>
+          <h2 style="margin-bottom:2px;">Registered Accounts</h2>
+          <p class="card-sub" style="margin-bottom:0;">Grant or revoke Live Fleet access, change the Approver role, or issue 6-digit password reset codes.</p>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn" id="refreshBtn">↻ Refresh</button>
+          <button type="button" class="btn btn-danger" id="clearDevKeyBtn" style="display:none;">Lock Key</button>
+        </div>
+      </div>
+
+      <input type="text" id="filterInput" class="input search-filter" placeholder="Search by name or email…" />
+      <div id="usersList" class="users-list"></div>
+    </div>
+  </div>
+</main>
+
+<script>
+  const DEV_KEY_STORAGE = 'maplocate_dev_admin_key';
+  const unlockCard = document.getElementById('unlockCard');
+  const consoleContent = document.getElementById('consoleContent');
+  const devKeyInput = document.getElementById('devKeyInput');
+  const devUnlockBtn = document.getElementById('devUnlockBtn');
+  const unlockMsg = document.getElementById('unlockMsg');
+  const clearDevKeyBtn = document.getElementById('clearDevKeyBtn');
+  const filterInput = document.getElementById('filterInput');
+  const usersList = document.getElementById('usersList');
+
+  let allUsers = [];
+  const generatedCodes = {};
+
+  function esc(str) {
+    const d = document.createElement('div');
+    d.textContent = str || '';
+    return d.innerHTML;
+  }
+
+  function getAuthHeaders(extra) {
+    const headers = Object.assign({}, extra || {});
+    const key = sessionStorage.getItem(DEV_KEY_STORAGE);
+    if (key) headers['X-Developer-Key'] = key;
+    return headers;
+  }
+
+  async function loadUsers() {
+    try {
+      const res = await fetch('/auth/users', { headers: getAuthHeaders() });
+      const data = await res.json();
+
+      if (!res.ok) {
+        unlockCard.style.display = 'block';
+        consoleContent.style.display = 'none';
+        if (sessionStorage.getItem(DEV_KEY_STORAGE)) {
+          unlockMsg.className = 'status-msg err';
+          unlockMsg.textContent = data.error || 'Invalid Developer Key.';
+        }
+        return;
+      }
+
+      unlockCard.style.display = 'none';
+      consoleContent.style.display = 'block';
+      clearDevKeyBtn.style.display = sessionStorage.getItem(DEV_KEY_STORAGE) ? 'inline-flex' : 'none';
+
+      allUsers = data.users || [];
+      renderStats();
+      renderUsers();
+    } catch (err) {
+      unlockCard.style.display = 'block';
+      unlockMsg.className = 'status-msg err';
+      unlockMsg.textContent = 'Network error: ' + err.message;
+    }
+  }
+
+  function renderStats() {
+    document.getElementById('statUsers').textContent = String(allUsers.length);
+    const approved = allUsers.filter(u => u.role === 'authorizer' || u.fleet_access === 1).length;
+    const pending = allUsers.filter(u => (u.fleet_requested === 1 && u.fleet_access !== 1) || u.reset_requested === 1).length;
+    const approver = allUsers.find(u => u.role === 'authorizer');
+    document.getElementById('statApproved').textContent = String(approved);
+    document.getElementById('statPending').textContent = String(pending);
+    document.getElementById('statApprover').textContent = approver ? `${approver.name} (${approver.email})` : 'Not assigned';
+  }
+
+  function renderUsers() {
+    const q = filterInput.value.trim().toLowerCase();
+    const list = q
+      ? allUsers.filter(u => (u.name || '').toLowerCase().includes(q) || (u.email || '').toLowerCase().includes(q))
+      : allUsers;
+
+    if (list.length === 0) {
+      usersList.innerHTML = '<p style="color:var(--ink-soft);font-size:13.5px;margin:8px 0;">No matching accounts.</p>';
+      return;
+    }
+
+    usersList.innerHTML = '';
+    for (const u of list) {
+      const isApprover = u.role === 'authorizer';
+      const hasFleet = isApprover || u.fleet_access === 1;
+      const card = document.createElement('div');
+      card.className = 'user-card' + (isApprover ? ' is-approver' : '');
+      card.innerHTML = `
+        <div class="user-top">
+          <div>
+            <div class="user-name">${esc(u.name)}</div>
+            <div class="user-email">${esc(u.email)}</div>
+          </div>
+          <div class="pills">
+            ${isApprover ? '<span class="pill approver">Active Approver</span>' : ''}
+            ${hasFleet
+              ? '<span class="pill approved">Fleet: Approved</span>'
+              : u.fleet_requested === 1
+                ? '<span class="pill pending">Fleet: Requested</span>'
+                : '<span class="pill none">Fleet: Locked</span>'}
+            ${u.reset_requested === 1 ? '<span class="pill pending">Reset Requested</span>' : ''}
+          </div>
+        </div>
+        ${generatedCodes[u.id] ? `<div class="code-banner">One-time 6-digit reset code: <strong>${esc(generatedCodes[u.id])}</strong> (valid 30 minutes)</div>` : ''}
+        <div class="user-actions">
+          ${!isApprover ? `
+            <button type="button" class="btn ${hasFleet ? 'btn-danger' : 'btn-primary'}" data-act="fleet" data-uid="${u.id}" data-grant="${hasFleet ? '0' : '1'}">
+              ${hasFleet ? 'Revoke Fleet Access' : 'Approve Fleet Access'}
+            </button>
+            <button type="button" class="btn btn-approver" data-act="approver" data-uid="${u.id}">
+              Make Approver
+            </button>
+          ` : ''}
+          <button type="button" class="btn" data-act="reset" data-uid="${u.id}">
+            🔑 Generate Reset Code
+          </button>
+        </div>
+      `;
+      usersList.appendChild(card);
+    }
+
+    usersList.querySelectorAll('button[data-act]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const act = btn.getAttribute('data-act');
+        const uid = Number(btn.getAttribute('data-uid'));
+        btn.disabled = true;
+        try {
+          let payload;
+          if (act === 'fleet') {
+            payload = { action: 'set-fleet-access', user_id: uid, fleet_access: btn.getAttribute('data-grant') === '1' };
+          } else if (act === 'approver') {
+            if (!confirm('Transfer the Fleet Approver role to this user?')) {
+              btn.disabled = false;
+              return;
+            }
+            payload = { action: 'set-approver', user_id: uid };
+          } else {
+            payload = { action: 'generate-reset-code', user_id: uid };
+          }
+
+          const res = await fetch('/auth/users', {
+            method: 'POST',
+            headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+            body: JSON.stringify(payload),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'Action failed');
+          if (act === 'reset' && data.reset_code) {
+            generatedCodes[uid] = data.reset_code;
+          }
+          await loadUsers();
+        } catch (err) {
+          alert(err.message);
+          btn.disabled = false;
+        }
+      });
+    });
+  }
+
+  devUnlockBtn.addEventListener('click', () => {
+    const key = devKeyInput.value.trim();
+    if (!key) {
+      unlockMsg.className = 'status-msg err';
+      unlockMsg.textContent = 'Enter your Developer Admin Key.';
+      return;
+    }
+    sessionStorage.setItem(DEV_KEY_STORAGE, key);
+    unlockMsg.className = 'status-msg';
+    unlockMsg.style.display = 'none';
+    loadUsers();
+  });
+
+  clearDevKeyBtn.addEventListener('click', () => {
+    sessionStorage.removeItem(DEV_KEY_STORAGE);
+    devKeyInput.value = '';
+    loadUsers();
+  });
+
+  filterInput.addEventListener('input', renderUsers);
+  document.getElementById('refreshBtn').addEventListener('click', loadUsers);
+
+  loadUsers();
+</script>
+</body>
+</html>

@@ -83,10 +83,6 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       return errorResponse("Hazard submission not found", 404);
     }
 
-    if (!existing.created_by_user_id || existing.created_by_user_id !== user.id) {
-      return errorResponse("Only the person who logged this hazard can edit it", 403);
-    }
-
     let imageUrl = existing.image_url;
     if (photo && photo.size > 0) {
       const uploadRes = await validateAndUploadPhoto(photo, env.IMAGEKIT_PRIVATE_KEY);

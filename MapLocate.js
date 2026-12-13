@@ -49,8 +49,8 @@
     bearing: 0 // 0deg = North
   });
 
-  // Add standard zoom and compass controls
-  map.addControl(new maplibregl.NavigationControl({ visualizePitch: true, showCompass: true, showZoom: true }), 'bottom-left');
+  // Add standard zoom and compass controls (Google Maps bottom-right style)
+  map.addControl(new maplibregl.NavigationControl({ visualizePitch: true, showCompass: true, showZoom: true }), 'bottom-right');
 
   // --- FLOATING CONTROL PANEL (responsive show/hide) ---
   const panelToggleBtn = document.getElementById('panelToggleBtn');
@@ -213,14 +213,12 @@
   });
 
 
-  // --- AUTHENTICATION & AUTHORIZER STATE ---
+  // --- AUTHENTICATION & APPROVER STATE ---
   let currentUser = null;
-  let authMeta = { hasAuthorizer: true, requiresSetupKey: false };
   let pendingActionAfterLogin = null;
   let editingSubmissionId = null;
 
   const authBtn = document.getElementById('authBtn');
-  const authBtnLabel = document.getElementById('authBtnLabel');
   const authorizerBtn = document.getElementById('authorizerBtn');
   const authorizerBadge = document.getElementById('authorizerBadge');
 
@@ -231,14 +229,10 @@
   const authLoginView = document.getElementById('authLoginView');
   const authRegisterView = document.getElementById('authRegisterView');
   const authForgotView = document.getElementById('authForgotView');
-  const authorizerSetupBox = document.getElementById('authorizerSetupBox');
-  const regClaimAuthorizer = document.getElementById('regClaimAuthorizer');
-  const regAuthorizerKeyWrap = document.getElementById('regAuthorizerKeyWrap');
+  const forgotInlineStatus = document.getElementById('forgotInlineStatus');
 
   const accountOverlay = document.getElementById('accountOverlay');
   const accountDetails = document.getElementById('accountDetails');
-  const authorizerOverlay = document.getElementById('authorizerOverlay');
-  const authorizerUsersList = document.getElementById('authorizerUsersList');
 
   function canViewFleet() {
     return Boolean(currentUser && (currentUser.role === 'authorizer' || currentUser.fleet_access));
@@ -265,19 +259,24 @@
     authError.textContent = '';
     authSuccess.style.display = 'none';
     authSuccess.textContent = '';
+    if (forgotInlineStatus) {
+      forgotInlineStatus.style.display = 'none';
+      forgotInlineStatus.textContent = '';
+      forgotInlineStatus.className = 'forgot-inline-status';
+    }
+  }
+
+  function setForgotInlineStatus(msg, kind = 'info') {
+    if (!forgotInlineStatus) return;
+    forgotInlineStatus.textContent = msg;
+    forgotInlineStatus.className = `forgot-inline-status ${kind}`;
+    forgotInlineStatus.style.display = 'block';
   }
 
   function showAuthView(view) {
     authLoginView.style.display = view === 'login' ? 'block' : 'none';
     authRegisterView.style.display = view === 'register' ? 'block' : 'none';
     authForgotView.style.display = view === 'forgot' ? 'block' : 'none';
-    if (view === 'register') {
-      authorizerSetupBox.style.display = authMeta.hasAuthorizer ? 'none' : 'block';
-      regAuthorizerKeyWrap.style.display =
-        !authMeta.hasAuthorizer && authMeta.requiresSetupKey && regClaimAuthorizer.checked
-          ? 'block'
-          : 'none';
-    }
   }
 
   function openAuthModal(view = 'login', noticeMsg = '', onSuccess = null) {
@@ -299,10 +298,12 @@
 
   function renderAuthHeader() {
     if (currentUser) {
-      authBtn.innerHTML = `👤 <span class="btn-label" id="authBtnLabel">${escapeHtml(currentUser.name)}</span>`;
+      authBtn.classList.add('is-signed-in');
+      authBtn.innerHTML = `👤 <span id="authBtnLabel">${escapeHtml(currentUser.name)}</span>`;
       authorizerBtn.style.display = currentUser.role === 'authorizer' ? 'inline-flex' : 'none';
     } else {
-      authBtn.innerHTML = `🔑 <span class="btn-label" id="authBtnLabel">Sign In</span>`;
+      authBtn.classList.remove('is-signed-in');
+      authBtn.innerHTML = `<span id="authBtnLabel">Sign in</span>`;
       authorizerBtn.style.display = 'none';
       if (authorizerBadge) authorizerBadge.style.display = 'none';
     }
@@ -331,10 +332,6 @@
       const res = await fetch('/auth/me');
       const data = await res.json();
       currentUser = data.user || null;
-      authMeta = {
-        hasAuthorizer: Boolean(data.hasAuthorizer),
-        requiresSetupKey: Boolean(data.requiresSetupKey)
-      };
     } catch (e) {
       console.error('Auth status check failed:', e);
       currentUser = null;
@@ -451,11 +448,6 @@
   }
 
   function popupHtml(id, pin){
-    const canEdit = Boolean(
-      currentUser &&
-      pin.createdByUserId &&
-      Number(currentUser.id) === Number(pin.createdByUserId)
-    );
     const enteredText = formatDateTime(pin.createdAt);
     const updatedText = pin.updatedAt ? formatDateTime(pin.updatedAt) : null;
 
@@ -478,11 +470,9 @@
         ${pin.remarks ? `<p class="pop-notes">${escapeHtml(pin.remarks)}</p>` : ''}
         ${pin.photo ? `<img class="pop-photo" src="${pin.photo}" />` : ''}
         <p class="pop-coords">${pin.lat.toFixed(4)}, ${pin.lng.toFixed(4)}</p>
-        ${canEdit ? `
-          <div class="pop-actions">
-            <button type="button" class="pop-btn pop-btn-edit" onclick="openEditPinForm('${id}')">✏️ Update</button>
-          </div>
-        ` : ''}
+        <div class="pop-actions">
+          <button type="button" class="pop-btn pop-btn-edit" onclick="openEditPinForm('${id}')">✏️ Update</button>
+        </div>
         ${renderLogEntriesHtml(pin)}
       </div>
     `;
@@ -878,11 +868,7 @@
     const pin = marker && marker._pinData;
     if (!pin) return;
     if (!currentUser) {
-      openAuthModal('login', 'Sign in to update your hazard point.', () => openEditPinForm(id));
-      return;
-    }
-    if (!pin.createdByUserId || Number(pin.createdByUserId) !== Number(currentUser.id)) {
-      alert('Only the person who logged this hazard can edit it.');
+      openAuthModal('login', 'Sign in to update this hazard point.', () => openEditPinForm(id));
       return;
     }
     editingSubmissionId = id;
@@ -1141,6 +1127,7 @@
       map.flyTo({ center: [longitude, latitude], zoom: 15 });
       gpsStatus.textContent = 'Live location active — accuracy ~' + Math.round(accuracy) + 'm';
       locateBtn.disabled = false;
+      locateBtn.classList.add('is-active');
 
       if (watchId === null){
         watchId = navigator.geolocation.watchPosition(function(p){
@@ -1152,6 +1139,7 @@
       }
     }, function(err){
       locateBtn.disabled = false;
+      locateBtn.classList.remove('is-active');
       gpsStatus.textContent = 'Could not get location: ' + err.message;
     }, { enableHighAccuracy: true, timeout: 10000 });
   });
@@ -1453,6 +1441,7 @@
     htLineModeBtn.classList.toggle('active', htLineMode);
     htLinePanel.classList.toggle('open', htLineMode);
     if (htLineMode){
+      setPanelOpen(true);
       if (tempMarker) { tempMarker.remove(); tempMarker = null; }
       ensureHtMapLayers();
       renderHtPointsList();
@@ -2253,8 +2242,9 @@
 
   if (fleetToggleBtn) {
     fleetToggleBtn.addEventListener('click', () => {
+      setPanelOpen(true);
       if (!currentUser) {
-        openAuthModal('login', 'Sign in to view the Live Aircraft Fleet (Authorizer approval required).');
+        openAuthModal('login', 'Sign in to view the Live Aircraft Fleet (Approver permission required).');
         return;
       }
       if (!canViewFleet()) {
@@ -2273,7 +2263,15 @@
     });
   }
 
-  // --- AUTH, FORGOT PASSWORD & AUTHORIZER UI HANDLERS ---
+  // --- AUTH & FORGOT PASSWORD HANDLERS ---
+  const searchFocusBtn = document.getElementById('searchFocusBtn');
+  if (searchFocusBtn) {
+    searchFocusBtn.addEventListener('click', () => {
+      placeSearchInput.focus();
+      setPanelOpen(true);
+    });
+  }
+
   if (authBtn) {
     authBtn.addEventListener('click', () => {
       if (!currentUser) {
@@ -2287,17 +2285,18 @@
   function openAccountModal() {
     if (!currentUser) return;
     const fleetStatus = currentUser.role === 'authorizer'
-      ? 'Approved (Authorizer)'
+      ? 'Approved (Active Approver)'
       : currentUser.fleet_access
         ? 'Approved'
         : currentUser.fleet_requested
-          ? 'Pending Authorizer approval'
+          ? 'Pending Approver permission'
           : 'Not approved';
     accountDetails.innerHTML = `
       <div class="account-row"><span class="account-row-label">Name</span><span>${escapeHtml(currentUser.name)}</span></div>
       <div class="account-row"><span class="account-row-label">Email</span><span>${escapeHtml(currentUser.email)}</span></div>
-      <div class="account-row"><span class="account-row-label">Role</span><span>${currentUser.role === 'authorizer' ? 'Authorizer' : 'User'}</span></div>
+      <div class="account-row"><span class="account-row-label">Role</span><span>${currentUser.role === 'authorizer' ? 'Fleet Approver' : 'Pilot / User'}</span></div>
       <div class="account-row"><span class="account-row-label">Live Fleet</span><span>${escapeHtml(fleetStatus)}</span></div>
+      ${currentUser.role === 'authorizer' ? `<a href="/fleet" class="btn btn-primary" style="text-align:center;text-decoration:none;margin-top:6px;">Open /fleet Approver Console</a>` : ''}
       ${!canViewFleet() && !currentUser.fleet_requested ? `<button type="button" class="btn btn-primary" id="acctReqFleetBtn" style="margin-top:6px;">Request Live Fleet Access</button>` : ''}
     `;
     const reqBtn = document.getElementById('acctReqFleetBtn');
@@ -2321,13 +2320,6 @@
     document.getElementById('forgotStep2').style.display = 'none';
     showAuthView('forgot');
   });
-
-  if (regClaimAuthorizer) {
-    regClaimAuthorizer.addEventListener('change', () => {
-      regAuthorizerKeyWrap.style.display =
-        regClaimAuthorizer.checked && authMeta.requiresSetupKey ? 'block' : 'none';
-    });
-  }
 
   document.getElementById('loginForm').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -2376,9 +2368,7 @@
           email: document.getElementById('regEmail').value.trim(),
           password: document.getElementById('regPassword').value,
           security_question: document.getElementById('regSecQuestion').value.trim(),
-          security_answer: document.getElementById('regSecAnswer').value.trim(),
-          claim_authorizer: regClaimAuthorizer ? regClaimAuthorizer.checked : false,
-          authorizer_key: document.getElementById('regAuthorizerKey').value.trim()
+          security_answer: document.getElementById('regSecAnswer').value.trim()
         })
       });
       const data = await res.json();
@@ -2402,10 +2392,12 @@
     clearAuthFeedback();
     const email = document.getElementById('forgotEmail').value.trim();
     if (!email) {
-      authError.textContent = 'Enter your account email first.';
-      authError.style.display = 'block';
+      setForgotInlineStatus('Enter your account email first.', 'err');
       return;
     }
+    const lookupBtn = document.getElementById('forgotLookupBtn');
+    lookupBtn.disabled = true;
+    lookupBtn.textContent = 'Checking…';
     try {
       const res = await fetch('/auth/forgot-password', {
         method: 'POST',
@@ -2423,9 +2415,17 @@
       } else {
         qBox.style.display = 'none';
       }
+      setForgotInlineStatus(
+        data.canEmailReset
+          ? 'Account found. Click "Send 6-digit Reset Code" to receive a code in your Gmail, or answer your security question.'
+          : 'Account found. Click "Send 6-digit Reset Code" (or answer your security question if set).',
+        'info'
+      );
     } catch (err) {
-      authError.textContent = err.message;
-      authError.style.display = 'block';
+      setForgotInlineStatus(err.message, 'err');
+    } finally {
+      lookupBtn.disabled = false;
+      lookupBtn.textContent = 'Continue';
     }
   });
 
@@ -2448,29 +2448,40 @@
       authSuccess.style.display = 'block';
       showAuthView('login');
     } catch (err) {
-      authError.textContent = err.message;
-      authError.style.display = 'block';
+      setForgotInlineStatus(err.message, 'err');
     }
   });
 
   document.getElementById('forgotRequestCodeBtn').addEventListener('click', async () => {
     clearAuthFeedback();
+    const email = document.getElementById('forgotEmail').value.trim();
+    if (!email) {
+      setForgotInlineStatus('Enter your account email first.', 'err');
+      return;
+    }
+    const reqBtn = document.getElementById('forgotRequestCodeBtn');
+    reqBtn.disabled = true;
+    reqBtn.textContent = 'Sending 6-digit code…';
     try {
       const res = await fetch('/auth/forgot-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'request-reset',
-          email: document.getElementById('forgotEmail').value.trim()
+          email
         })
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Could not request reset');
-      authSuccess.textContent = data.message || 'Reset request submitted.';
-      authSuccess.style.display = 'block';
+      if (!res.ok) throw new Error(data.error || 'Could not send reset code');
+      setForgotInlineStatus(
+        data.message || 'Reset request submitted.',
+        data.emailed ? 'ok' : 'info'
+      );
     } catch (err) {
-      authError.textContent = err.message;
-      authError.style.display = 'block';
+      setForgotInlineStatus(err.message, 'err');
+    } finally {
+      reqBtn.disabled = false;
+      reqBtn.textContent = 'Send 6-digit Reset Code';
     }
   });
 
@@ -2493,8 +2504,7 @@
       authSuccess.style.display = 'block';
       showAuthView('login');
     } catch (err) {
-      authError.textContent = err.message;
-      authError.style.display = 'block';
+      setForgotInlineStatus(err.message, 'err');
     }
   });
 
@@ -2506,115 +2516,171 @@
     await fetchAuthMe();
   });
 
-  // Authorizer panel
-  const generatedCodesByUser = {};
-  async function loadAuthorizerUsers() {
-    authorizerUsersList.innerHTML = '<p class="fleet-empty">Loading users…</p>';
-    try {
-      const res = await fetch('/auth/users');
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to load users');
-      const users = data.users || [];
-      if (users.length === 0) {
-        authorizerUsersList.innerHTML = '<p class="fleet-empty">No users registered yet.</p>';
-        return;
-      }
-      authorizerUsersList.innerHTML = '';
-      for (const u of users) {
-        const isSelfAuth = u.role === 'authorizer';
-        const hasFleet = isSelfAuth || u.fleet_access === 1;
-        const fleetPill = hasFleet
-          ? '<span class="auth-pill ok">Fleet: Approved</span>'
-          : u.fleet_requested === 1
-            ? '<span class="auth-pill pending">Fleet: Requested</span>'
-            : '<span class="auth-pill off">Fleet: No Access</span>';
+  // --- MAPLOCATE ASSISTANT CHAT ---
+  const assistantToggleBtn = document.getElementById('assistantToggleBtn');
+  const assistantDrawer = document.getElementById('assistantDrawer');
+  const assistantCloseBtn = document.getElementById('assistantCloseBtn');
+  const assistantMessages = document.getElementById('assistantMessages');
+  const assistantForm = document.getElementById('assistantForm');
+  const assistantInput = document.getElementById('assistantInput');
+  let assistantInitialized = false;
 
-        const card = document.createElement('div');
-        card.className = 'authorizer-user-card';
-        card.innerHTML = `
-          <div class="auth-user-top">
-            <div>
-              <div class="auth-user-name">${escapeHtml(u.name)}</div>
-              <div class="auth-user-email">${escapeHtml(u.email)}</div>
-            </div>
-            <div class="auth-user-badges">
-              ${isSelfAuth ? '<span class="auth-pill role">Authorizer</span>' : ''}
-              ${fleetPill}
-              ${u.reset_requested === 1 ? '<span class="auth-pill pending">Reset Requested</span>' : ''}
-            </div>
-          </div>
-          ${generatedCodesByUser[u.id] ? `<div class="reset-code-banner">One-time reset code: <strong>${escapeHtml(generatedCodesByUser[u.id])}</strong> (valid 30 min)</div>` : ''}
-          <div class="auth-user-actions">
-            ${!isSelfAuth ? `
-              <button type="button" class="pop-btn ${hasFleet ? 'pop-btn-del' : 'pop-btn-edit'}" data-fleet-uid="${u.id}" data-grant="${hasFleet ? '0' : '1'}">
-                ${hasFleet ? 'Revoke Fleet Access' : 'Approve Fleet Access'}
-              </button>
-            ` : ''}
-            <button type="button" class="pop-btn" style="border:1px solid var(--line-strong);background:#fff;color:var(--ink);" data-reset-uid="${u.id}">
-              🔑 Generate Reset Code
-            </button>
-          </div>
-        `;
-        authorizerUsersList.appendChild(card);
-      }
+  function addAssistantBubble(text, sender = 'bot', actions = []) {
+    if (!assistantMessages) return;
+    const div = document.createElement('div');
+    div.className = `asst-msg ${sender}`;
+    div.textContent = text;
 
-      authorizerUsersList.querySelectorAll('[data-fleet-uid]').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-          const uid = Number(btn.getAttribute('data-fleet-uid'));
-          const grant = btn.getAttribute('data-grant') === '1';
-          btn.disabled = true;
-          try {
-            const res = await fetch('/auth/users', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ action: 'set-fleet-access', user_id: uid, fleet_access: grant })
-            });
-            const d = await res.json();
-            if (!res.ok) throw new Error(d.error || 'Update failed');
-            await loadAuthorizerUsers();
-            await refreshAuthorizerBadge();
-          } catch (err) {
-            alert(err.message);
-            btn.disabled = false;
-          }
-        });
+    if (sender === 'bot' && Array.isArray(actions) && actions.length > 0) {
+      const wrap = document.createElement('div');
+      actions.forEach((act) => {
+        if (act.href) {
+          const a = document.createElement('a');
+          a.className = 'asst-action-link';
+          a.href = act.href;
+          a.textContent = act.label;
+          wrap.appendChild(a);
+        } else if (typeof act.onClick === 'function') {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'asst-action-link';
+          b.textContent = act.label;
+          b.addEventListener('click', act.onClick);
+          wrap.appendChild(b);
+        }
       });
-
-      authorizerUsersList.querySelectorAll('[data-reset-uid]').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-          const uid = Number(btn.getAttribute('data-reset-uid'));
-          btn.disabled = true;
-          try {
-            const res = await fetch('/auth/users', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ action: 'generate-reset-code', user_id: uid })
-            });
-            const d = await res.json();
-            if (!res.ok) throw new Error(d.error || 'Could not generate code');
-            generatedCodesByUser[uid] = d.reset_code;
-            await loadAuthorizerUsers();
-            await refreshAuthorizerBadge();
-          } catch (err) {
-            alert(err.message);
-            btn.disabled = false;
-          }
-        });
-      });
-    } catch (err) {
-      authorizerUsersList.innerHTML = `<p class="fleet-empty" style="color:var(--red);">${escapeHtml(err.message)}</p>`;
+      div.appendChild(wrap);
     }
+
+    assistantMessages.appendChild(div);
+    assistantMessages.scrollTop = assistantMessages.scrollHeight;
   }
 
-  if (authorizerBtn) {
-    authorizerBtn.addEventListener('click', () => {
-      authorizerOverlay.classList.add('open');
-      loadAuthorizerUsers();
+  function getAssistantReply(queryRaw) {
+    const q = String(queryRaw || '').toLowerCase();
+
+    if (q.includes('fleet') || q.includes('aircraft') || q.includes('helicopter') || q.includes('approv')) {
+      return {
+        text:
+          'Live Aircraft Fleet is protected:\n' +
+          '1. Sign in (with Google or Email).\n' +
+          '2. Open "Live fleet" and click "Request Access".\n' +
+          '3. The Fleet Approver approves your account in /fleet, after which helicopters and flight trails appear live.',
+        actions: [
+          ...(currentUser ? [] : [{ label: 'Sign in now', onClick: () => openAuthModal('login') }]),
+          { label: 'Open /fleet console', href: '/fleet' }
+        ]
+      };
+    }
+
+    if (q.includes('update') || q.includes('edit') || q.includes('history') || q.includes('previous')) {
+      return {
+        text:
+          'To update an existing hazard:\n' +
+          '1. Click any hazard pin on the map.\n' +
+          '2. Click "✏️ Update" inside its popup (sign in if prompted).\n' +
+          '3. Save your changes — both the initial entry and your new update with timestamps remain visible in the hazard popup and in View Log.',
+        actions: [{ label: 'View Log Table', href: 'log.html' }]
+      };
+    }
+
+    if (q.includes('hazard') || q.includes('log') || q.includes('point') || q.includes('pin') || q.includes('risk')) {
+      return {
+        text:
+          'To log a new hazard point:\n' +
+          '1. Sign in (with Google or Email).\n' +
+          '2. Tap anywhere on the map (or use Search / Locate Me) and click "Log this point".\n' +
+          '3. Fill Sector, PIC, the 5 risk levels, remarks, and optional photo, then Save. Entry time is logged automatically.'
+      };
+    }
+
+    if (q.includes('line') || q.includes('tension') || q.includes('ht') || q.includes('wire') || q.includes('cable')) {
+      return {
+        text:
+          'To log a High Tension Line with any number of points:\n' +
+          '1. Click the "⚡ High tension line" chip below the search bar.\n' +
+          '2. Click as many points on the map as you need (2, 3, 5, 10+...) or use "+ Add point" to type coordinates.\n' +
+          '3. Enter a line name and click "Save line" (requires sign in).',
+        actions: [{ label: 'Toggle HT line tool', onClick: () => htLineModeBtn && htLineModeBtn.click() }]
+      };
+    }
+
+    if (q.includes('password') || q.includes('forgot') || q.includes('reset') || q.includes('code') || q.includes('gmail')) {
+      return {
+        text:
+          'To reset a forgotten password:\n' +
+          '1. Open Sign in → click "Forgot password?".\n' +
+          '2. Enter your email and click "Continue".\n' +
+          '3. Click "Send 6-digit Reset Code" to receive a code in Gmail (or answer your security question), then enter the code and your new password.',
+        actions: [{ label: 'Open Forgot Password', onClick: () => { openAuthModal('forgot'); } }]
+      };
+    }
+
+    if (q.includes('google') || q.includes('sign in') || q.includes('login') || q.includes('account')) {
+      return {
+        text:
+          'Click "Sign in" at the top-right to continue with Google or sign in with your email and password. You can view hazard logs, live cameras, and cables even without signing in.',
+        actions: currentUser ? [] : [{ label: 'Open Sign In', onClick: () => openAuthModal('login') }]
+      };
+    }
+
+    if (q.includes('locate') || q.includes('gps') || q.includes('camera') || q.includes('youtube') || q.includes('3d') || q.includes('satellite')) {
+      return {
+        text:
+          'Map controls:\n' +
+          '• My Location (bottom-right crosshair icon): centers on your live GPS position.\n' +
+          '• Red camera pins: tap to preview and open Live YouTube feeds.\n' +
+          '• Top-right toggles: switch 2D/3D, Satellite/Map, or reset North.'
+      };
+    }
+
+    return {
+      text:
+        'Here is what I can help you with:\n' +
+        '• Sign in / Continue with Google / Forgot Password\n' +
+        '• Requesting Live Aircraft Fleet access & /fleet approver console\n' +
+        '• Logging a hazard point & updating existing hazards (keeps both logs)\n' +
+        '• Drawing multi-point High Tension Lines & using Locate Me\n\n' +
+        'Tap one of the quick chips below or ask a specific question!'
+    };
+  }
+
+  function handleAssistantQuery(text) {
+    const trimmed = String(text || '').trim();
+    if (!trimmed) return;
+    addAssistantBubble(trimmed, 'user');
+    const reply = getAssistantReply(trimmed);
+    addAssistantBubble(reply.text, 'bot', reply.actions);
+  }
+
+  if (assistantToggleBtn && assistantDrawer) {
+    assistantToggleBtn.addEventListener('click', () => {
+      const opening = !assistantDrawer.classList.contains('open');
+      assistantDrawer.classList.toggle('open', opening);
+      if (opening && !assistantInitialized) {
+        assistantInitialized = true;
+        addAssistantBubble(
+          'Hi! I am the MapLocate Assistant. Ask me how to sign in, request live fleet access, log or update hazards, or draw multi-point high tension lines.'
+        );
+      }
+      if (opening && assistantInput) assistantInput.focus();
     });
   }
-  document.getElementById('authorizerCloseX').addEventListener('click', () => authorizerOverlay.classList.remove('open'));
-  document.getElementById('authorizerCloseBtn').addEventListener('click', () => authorizerOverlay.classList.remove('open'));
-  document.getElementById('authorizerRefreshBtn').addEventListener('click', loadAuthorizerUsers);
+  if (assistantCloseBtn && assistantDrawer) {
+    assistantCloseBtn.addEventListener('click', () => assistantDrawer.classList.remove('open'));
+  }
+  if (assistantForm) {
+    assistantForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      handleAssistantQuery(assistantInput.value);
+      assistantInput.value = '';
+    });
+  }
+  document.querySelectorAll('.asst-chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      handleAssistantQuery(chip.getAttribute('data-q') || chip.textContent);
+    });
+  });
 
   map.on('load', async function(){
     // Cables are NOT auto-loaded on startup — they are lazy-loaded on first toggle click
@@ -2625,8 +2691,24 @@
     loadLines();
     loadCameras();
 
-    // Deep-link: if URL has ?lat=&lng=&zoom= (from submissions list), fly to that location
     const urlParams = new URLSearchParams(window.location.search);
+
+    // Show OAuth callback notice if redirected back with ?auth_msg=
+    const authMsg = urlParams.get('auth_msg');
+    if (authMsg) {
+      const msgMap = {
+        google_not_configured: 'Google Sign-In is not configured yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Cloudflare Pages secrets, or sign in with email/password.',
+        google_cancelled: 'Google Sign-In was cancelled.',
+        google_state_invalid: 'Google Sign-In session expired. Please try again.',
+        google_failed: 'Could not complete Google Sign-In. Please try again.'
+      };
+      openAuthModal('login', msgMap[authMsg] || 'Please sign in to continue.');
+      urlParams.delete('auth_msg');
+      const nextSearch = urlParams.toString();
+      window.history.replaceState({}, '', window.location.pathname + (nextSearch ? '?' + nextSearch : ''));
+    }
+
+    // Deep-link: if URL has ?lat=&lng=&zoom= (from submissions list), fly to that location
     const deepLat  = parseFloat(urlParams.get('lat'));
     const deepLng  = parseFloat(urlParams.get('lng'));
     const deepZoom = parseFloat(urlParams.get('zoom')) || 14;

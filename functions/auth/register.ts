@@ -3,7 +3,6 @@ import {
   buildSessionCookie,
   createSession,
   errorResponse,
-  hasAnyAuthorizer,
   hashSecret,
   jsonResponse,
   normalizeEmail,
@@ -23,8 +22,6 @@ export const onRequestPost: PagesFunction<AuthEnv> = async (context) => {
       password?: string;
       security_question?: string;
       security_answer?: string;
-      claim_authorizer?: boolean;
-      authorizer_key?: string;
     };
 
     const name = String(body.name || "").trim();
@@ -53,22 +50,12 @@ export const onRequestPost: PagesFunction<AuthEnv> = async (context) => {
     const configuredAuthorizerEmail = env.AUTHORIZER_EMAIL
       ? normalizeEmail(env.AUTHORIZER_EMAIL)
       : "";
-    const setupKey = env.AUTHORIZER_SETUP_KEY?.trim() || "";
-    const authorizerExists = await hasAnyAuthorizer(env.DB);
 
-    let role: "authorizer" | "user" = "user";
-    let fleetAccess = 0;
-
-    if (configuredAuthorizerEmail && email === configuredAuthorizerEmail) {
-      role = "authorizer";
-      fleetAccess = 1;
-    } else if (!authorizerExists && body.claim_authorizer) {
-      if (setupKey && String(body.authorizer_key || "").trim() !== setupKey) {
-        return errorResponse("Invalid Authorizer setup key", 403);
-      }
-      role = "authorizer";
-      fleetAccess = 1;
-    }
+    const isConfiguredApprover = Boolean(
+      configuredAuthorizerEmail && email === configuredAuthorizerEmail
+    );
+    const role: "authorizer" | "user" = isConfiguredApprover ? "authorizer" : "user";
+    const fleetAccess = isConfiguredApprover ? 1 : 0;
 
     const pass = await hashSecret(password);
     const sec = await hashSecret(securityAnswer);

@@ -17,11 +17,6 @@ export const onRequestGet: PagesFunction<AuthEnv> = async (context) => {
       googleConfigured: Boolean(
         env.GOOGLE_CLIENT_ID?.trim() && env.GOOGLE_CLIENT_SECRET?.trim()
       ),
-      hasGoogleClientId: Boolean(env.GOOGLE_CLIENT_ID?.trim()),
-      hasGoogleClientSecret: Boolean(env.GOOGLE_CLIENT_SECRET?.trim()),
-      hasGmailWebhook: Boolean(env.GMAIL_WEBHOOK_URL?.trim()),
-      hasAuthorizerEmail: Boolean(env.AUTHORIZER_EMAIL?.trim()),
-      hasDeveloperKey: Boolean(env.DEVELOPER_ADMIN_KEY?.trim()),
     });
   } catch (error) {
     console.error("auth/me error:", error);

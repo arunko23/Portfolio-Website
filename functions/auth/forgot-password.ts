@@ -45,7 +45,12 @@ async function sendResetEmail(
       });
       if (res.ok) return { sent: true, provider: "gmail" };
       const errTxt = await res.text();
-      return { sent: false, provider: "gmail", errorDetail: `Gmail webhook ${res.status}: ${errTxt.slice(0, 120)}` };
+      const cleanErr = errTxt.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+      return {
+        sent: false,
+        provider: "gmail",
+        errorDetail: `Gmail webhook HTTP ${res.status}${res.status === 403 ? " (set Apps Script 'Who has access' to 'Anyone')" : ""}: ${cleanErr.slice(0, 80)}`,
+      };
     } catch (err) {
       return { sent: false, provider: "gmail", errorDetail: err instanceof Error ? err.message : String(err) };
     }

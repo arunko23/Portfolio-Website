@@ -38,18 +38,51 @@ async function sendResetEmail(
   const gmailWebhook = env.GMAIL_WEBHOOK_URL?.trim();
   if (gmailWebhook) {
     try {
-      const res = await fetch(gmailWebhook, {
+      const initialRes = await fetch(gmailWebhook, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "User-Agent": "Mozilla/5.0 (compatible; MapLocate/1.0)",
+        },
         body: JSON.stringify({ to: toEmail, subject, text: textBody, html: htmlBody, code }),
+        redirect: "manual",
       });
-      if (res.ok) return { sent: true, provider: "gmail" };
-      const errTxt = await res.text();
+
+      if (initialRes.status >= 300 && initialRes.status < 400) {
+        const location = initialRes.headers.get("Location") || "";
+        if (location.includes("accounts.google.com")) {
+          return {
+            sent: false,
+            provider: "gmail",
+            errorDetail: "Apps Script redirected to Google Sign-In. Ensure URL ends in /exec and 'Who has access' is set to 'Anyone'.",
+          };
+        }
+        if (location) {
+          const followRes = await fetch(location, {
+            method: "GET",
+            headers: { "User-Agent": "Mozilla/5.0 (compatible; MapLocate/1.0)" },
+          });
+          if (followRes.ok) return { sent: true, provider: "gmail" };
+          // Note: Apps Script executes doPost() before returning the 302 to script.googleusercontent.com
+          if (location.includes("script.googleusercontent.com")) {
+            return { sent: true, provider: "gmail" };
+          }
+          const followTxt = (await followRes.text()).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+          return {
+            sent: false,
+            provider: "gmail",
+            errorDetail: `Gmail redirect HTTP ${followRes.status}: ${followTxt.slice(0, 80)}`,
+          };
+        }
+      }
+
+      if (initialRes.ok) return { sent: true, provider: "gmail" };
+      const errTxt = await initialRes.text();
       const cleanErr = errTxt.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
       return {
         sent: false,
         provider: "gmail",
-        errorDetail: `Gmail webhook HTTP ${res.status}${res.status === 403 ? " (set Apps Script 'Who has access' to 'Anyone')" : ""}: ${cleanErr.slice(0, 80)}`,
+        errorDetail: `Gmail webhook HTTP ${initialRes.status}: ${cleanErr.slice(0, 80)}`,
       };
     } catch (err) {
       return { sent: false, provider: "gmail", errorDetail: err instanceof Error ? err.message : String(err) };

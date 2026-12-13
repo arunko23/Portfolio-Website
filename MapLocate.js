@@ -49,8 +49,8 @@
     bearing: 0 // 0deg = North
   });
 
-  // Add standard zoom and compass controls (Google Maps bottom-right style)
-  map.addControl(new maplibregl.NavigationControl({ visualizePitch: true, showCompass: true, showZoom: true }), 'bottom-right');
+  // Add zoom controls cleanly in bottom-right (compass is in top-right bar, so showCompass: false avoids overlapping Locate Me)
+  map.addControl(new maplibregl.NavigationControl({ visualizePitch: false, showCompass: false, showZoom: true }), 'bottom-right');
 
   // --- FLOATING CONTROL PANEL (responsive show/hide) ---
   const panelToggleBtn = document.getElementById('panelToggleBtn');
@@ -111,31 +111,28 @@
     map.easeTo({ bearing: 0, duration: 600 });
   });
 
-  // --- MAP LAYER SWITCHING ---
-  const layerSatBtn = document.getElementById('layerSatBtn');
-  const layerStreetBtn = document.getElementById('layerStreetBtn');
+  // --- MAP LAYER SWITCHING (Bottom-left Map/Satellite tile above Assistant) ---
+  const layerToggleBtn = document.getElementById('layerToggleBtn');
+  const layerToggleLabel = document.getElementById('layerToggleLabel');
+  let currentMapLayer = 'satellite';
 
-  layerSatBtn.addEventListener('click', () => {
-    map.setStyle(satelliteStyle);
-    layerSatBtn.classList.add('active');
-    layerStreetBtn.classList.remove('active');
-    map.once('idle', () => {
-      reapplyHtLayers();
-      if (typeof reapplyKmzLayers === 'function') reapplyKmzLayers();
-      if (typeof reapplyAircraftLayers === 'function') reapplyAircraftLayers();
+  if (layerToggleBtn) {
+    layerToggleBtn.addEventListener('click', () => {
+      const nextLayer = currentMapLayer === 'satellite' ? 'street' : 'satellite';
+      currentMapLayer = nextLayer;
+      map.setStyle(nextLayer === 'satellite' ? satelliteStyle : streetStyle);
+      layerToggleBtn.classList.toggle('is-sat', nextLayer === 'satellite');
+      layerToggleBtn.classList.toggle('is-map', nextLayer === 'street');
+      if (layerToggleLabel) {
+        layerToggleLabel.textContent = nextLayer === 'satellite' ? 'Map' : 'Satellite';
+      }
+      map.once('idle', () => {
+        reapplyHtLayers();
+        if (typeof reapplyKmzLayers === 'function') reapplyKmzLayers();
+        if (typeof reapplyAircraftLayers === 'function') reapplyAircraftLayers();
+      });
     });
-  });
-
-  layerStreetBtn.addEventListener('click', () => {
-    map.setStyle(streetStyle);
-    layerStreetBtn.classList.add('active');
-    layerSatBtn.classList.remove('active');
-    map.once('idle', () => {
-      reapplyHtLayers();
-      if (typeof reapplyKmzLayers === 'function') reapplyKmzLayers();
-      if (typeof reapplyAircraftLayers === 'function') reapplyAircraftLayers();
-    });
-  });
+  }
 
 
   // --- SEARCH & RECOMMENDATIONS JS ---
@@ -300,11 +297,15 @@
 
   function renderAuthHeader() {
     if (currentUser) {
+      const firstName = String(currentUser.name || 'User').trim().split(/\s+/)[0] || 'User';
+      const initial = firstName.charAt(0).toUpperCase();
       authBtn.classList.add('is-signed-in');
-      authBtn.innerHTML = `👤 <span id="authBtnLabel">${escapeHtml(currentUser.name)}</span>`;
+      authBtn.title = `${currentUser.name} (${currentUser.email})`;
+      authBtn.innerHTML = `<span class="gm-user-avatar">${escapeHtml(initial)}</span><span class="gm-user-first" id="authBtnLabel">${escapeHtml(firstName)}</span>`;
       authorizerBtn.style.display = currentUser.role === 'authorizer' ? 'inline-flex' : 'none';
     } else {
       authBtn.classList.remove('is-signed-in');
+      authBtn.title = 'Account & Sign In';
       authBtn.innerHTML = `<span id="authBtnLabel">Sign in</span>`;
       authorizerBtn.style.display = 'none';
       if (authorizerBadge) authorizerBadge.style.display = 'none';

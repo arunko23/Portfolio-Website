@@ -27,32 +27,42 @@
   .map-frame{ background:var(--paper); border:none; border-radius:0; padding:0; position:absolute; inset:0; }
   #map{ position:absolute; inset:0; height:100%; width:100%; border-radius:0; border:none; }
 
-  /* ── Top-Left Google Maps Floating Search & Filter Shell ── */
+  /* ── Top-Left Google Maps Floating Search & Top-Right Log/User Row ── */
   .gm-floating-shell {
     position: absolute;
     top: 12px;
     left: 12px;
+    right: 12px;
     z-index: 40;
-    width: 392px;
-    max-width: calc(100vw - 24px);
     display: flex;
     flex-direction: column;
     gap: 8px;
     pointer-events: none;
   }
   .gm-floating-shell > * {
-    pointer-events: auto;
+    pointer-events: none;
+  }
+  .gm-top-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    pointer-events: none;
   }
   .gm-search-bar {
     position: relative;
     display: flex;
     align-items: center;
+    flex: 0 1 380px;
+    min-width: 0;
     height: 48px;
     background: var(--paper);
     border-radius: 24px;
     box-shadow: var(--gm-shadow);
     padding: 0 8px 0 6px;
     gap: 4px;
+    pointer-events: auto;
   }
   .gm-icon-btn {
     width: 36px;
@@ -88,6 +98,8 @@
     align-items: center;
     gap: 8px;
     flex-wrap: wrap;
+    max-width: 560px;
+    pointer-events: auto;
   }
   .gm-chip {
     display: inline-flex;
@@ -115,19 +127,17 @@
 
   /* ── Top-Right Google Maps Pills ── */
   .gm-top-right {
-    position: absolute;
-    top: 12px;
-    right: 12px;
-    z-index: 42;
     display: flex;
     align-items: center;
     gap: 8px;
+    flex-shrink: 0;
+    pointer-events: auto;
   }
   .gm-pill-btn {
     text-decoration: none;
-    height: 36px;
+    height: 38px;
     padding: 0 13px;
-    border-radius: 18px;
+    border-radius: 19px;
     background: var(--paper);
     color: var(--ink);
     font-size: 13px;
@@ -150,9 +160,9 @@
   }
   .gm-approver-pill:hover { background: #CEEAD6; }
   .gm-signin-pill {
-    height: 36px;
+    height: 38px;
     padding: 0 16px;
-    border-radius: 18px;
+    border-radius: 19px;
     border: none;
     background: var(--navy);
     color: #fff;
@@ -163,7 +173,7 @@
     box-shadow: var(--gm-shadow);
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 7px;
     white-space: nowrap;
     transition: background .15s;
   }
@@ -171,9 +181,30 @@
   .gm-signin-pill.is-signed-in {
     background: var(--paper);
     color: var(--ink);
-    padding: 0 14px;
+    padding: 0 12px 0 5px;
   }
   .gm-signin-pill.is-signed-in:hover { background: #F1F3F4; }
+  .gm-user-avatar {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--navy);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-transform: uppercase;
+    flex-shrink: 0;
+  }
+  .gm-user-first {
+    font-weight: 600;
+    font-size: 13px;
+    max-width: 96px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 
   .hdr-badge {
     display: inline-flex;
@@ -189,10 +220,10 @@
     font-weight: 700;
   }
 
-  /* ── Google Maps Right-Side Layer/2D/3D Controls & Bottom-Right My Location ── */
+  /* ── Google Maps Right-Side 2D/3D Controls & Bottom-Right My Location ── */
   .map-controls-bar {
     position: absolute;
-    top: 60px;
+    top: 68px;
     right: 12px;
     z-index: 15;
     display: flex;
@@ -245,11 +276,11 @@
     transition: transform 0.2s ease-out;
   }
 
-  /* Google Maps Bottom-Right My Location Button */
+  /* Google Maps Bottom-Right My Location Button (cleanly above + / - zoom) */
   .gm-locate-stack {
     position: absolute;
     right: 10px;
-    bottom: 132px;
+    bottom: 142px;
     z-index: 16;
   }
   .gm-locate-btn {
@@ -284,8 +315,9 @@
 
   /* ── Collapsible Left Control Drawer ── */
   .control-panel{
-    width: 100%;
-    max-height: calc(100vh - 140px);
+    width: 380px;
+    max-width: 100%;
+    max-height: calc(100vh - 150px);
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
     background: var(--paper);
@@ -295,6 +327,7 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
+    pointer-events: auto;
     transition: transform .22s ease, opacity .18s ease;
   }
   .control-panel.collapsed{
@@ -416,12 +449,47 @@
     box-shadow: 0 2px 7px rgba(227, 116, 0, 0.5), 0 1px 3px rgba(0,0,0,0.28);
     display: flex; align-items: center; justify-content: center;
     cursor: pointer; color: #fff;
+    z-index: 10;
   }
   .bird-pin svg { width: 15px; height: 15px; display: block; pointer-events: none; }
   .pop-btn-bird { background: #E37400; color: #fff; }
   .pop-btn-bird:hover { background: #C26000; }
   .btn-bird { background: #E37400; border-color: #E37400; color: #fff; }
   .btn-bird:hover { background: #C26000; }
+
+  /* ── Bottom-Left Google Maps Layer Switcher (upward of Assistant) ── */
+  .gm-layers-fab {
+    position: absolute;
+    left: 14px;
+    bottom: 66px;
+    z-index: 44;
+    width: 58px;
+    height: 58px;
+    border-radius: 12px;
+    border: 2px solid #fff;
+    padding: 0;
+    cursor: pointer;
+    box-shadow: var(--gm-shadow);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    overflow: hidden;
+    font-family: inherit;
+    transition: transform .15s, box-shadow .15s;
+  }
+  .gm-layers-fab:hover { transform: translateY(-1px); box-shadow: var(--gm-shadow-lg); }
+  .gm-layers-fab.is-sat {
+    background: linear-gradient(135deg, #E8F0FE 0%, #D2E3FC 100%);
+    color: var(--navy);
+  }
+  .gm-layers-fab.is-map {
+    background: linear-gradient(135deg, #1E3A2F 0%, #2C5E43 100%);
+    color: #fff;
+  }
+  .layers-icon-box { display: flex; align-items: center; justify-content: center; line-height: 1; }
+  .layers-label { font-size: 10px; font-weight: 700; letter-spacing: 0.02em; }
 
   /* ── Assistant Chat FAB & Drawer ── */
   .gm-assistant-fab {
@@ -451,7 +519,7 @@
     position: absolute;
     left: 14px;
     bottom: 66px;
-    z-index: 46;
+    z-index: 48;
     width: 360px;
     max-width: calc(100vw - 28px);
     height: 430px;
@@ -564,36 +632,37 @@
       top: 8px;
       left: 8px;
       right: 8px;
-      width: auto;
-      max-width: none;
       gap: 6px;
     }
-    .gm-search-bar { height: 44px; }
+    .gm-top-row { gap: 6px; }
+    .gm-search-bar { flex: 1 1 auto; height: 42px; padding: 0 6px 0 4px; }
+    .gm-top-right { gap: 5px; }
+    .gm-pill-btn { height: 38px; padding: 0 10px; }
+    .gm-signin-pill { height: 38px; padding: 0 12px; font-size: 12.5px; }
+    .gm-signin-pill.is-signed-in { padding: 0 6px 0 5px; }
+    .gm-user-first { display: none; }
     .gm-chips-row {
       flex-wrap: nowrap;
       overflow-x: auto;
       -webkit-overflow-scrolling: touch;
       scrollbar-width: none;
       padding-bottom: 2px;
+      max-width: none;
     }
     .gm-chips-row::-webkit-scrollbar { display: none; }
     .gm-chip { height: 34px; flex-shrink: 0; }
-    .gm-top-right {
-      top: 98px;
-      left: 8px;
-      right: 8px;
-      justify-content: flex-end;
-      gap: 6px;
-    }
     .map-controls-bar {
-      top: 144px;
+      top: 102px;
       right: 8px;
       gap: 6px;
     }
     .gm-locate-stack {
       right: 8px;
-      bottom: 128px;
+      bottom: 142px;
     }
+    .gm-layers-fab { left: 8px; bottom: 58px; width: 52px; height: 52px; }
+    .gm-assistant-fab { left: 8px; bottom: 12px; height: 38px; padding: 0 13px; font-size: 12.5px; }
+    .gm-assistant-drawer { left: 8px; right: 8px; width: auto; bottom: 58px; height: 360px; max-height: 62dvh; }
     .control-panel {
       position: fixed;
       left: 0;
@@ -640,8 +709,6 @@
     }
     .ctrl-btn{ padding:5px 9px; font-size:11px; }
     .north-indicator-btn{ padding:5px 8px; font-size:11px; }
-    .gm-assistant-fab { left: 8px; bottom: 14px; height: 38px; padding: 0 13px; font-size: 12.5px; }
-    .gm-assistant-drawer { left: 8px; right: 8px; width: auto; bottom: 58px; height: 360px; max-height: 62dvh; }
   }
 
   @media (max-width:480px){
@@ -653,7 +720,9 @@
     .gm-pill-btn { padding: 0 10px; }
   }
 
-  /* MapLibre Popup Styling */
+  /* MapLibre Popup Styling — keep all info popups above camera, helicopter, bird & hazard pins */
+  .maplibregl-popup { z-index: 32 !important; }
+  .maplibregl-popup:hover { z-index: 33 !important; }
   .maplibregl-popup-content{ border-radius:12px; font-family:'Roboto','Inter',sans-serif; padding:12px 14px; width:285px !important; max-width:calc(100vw - 36px) !important; max-height:68vh; overflow-y:auto; box-shadow:var(--gm-shadow-lg); }
   .pop-title{ font-weight:600; font-size:15.5px; margin:0 0 2px; color:var(--ink); }
   .pop-pic{ font-size:12px; color:var(--ink-soft); margin:0 0 6px; }
@@ -693,6 +762,7 @@
     border: 2px solid #fff;
     box-shadow: 0 2px 6px rgba(0,0,0,0.4);
     cursor: pointer;
+    z-index: 8;
   }
   .temp-marker-pin {
     width: 18px; height: 18px;

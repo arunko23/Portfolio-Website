@@ -10,7 +10,7 @@
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="MapLocate.css?v=19" />
+<link rel="stylesheet" href="MapLocate.css?v=20" />
 </head>
 <body>
 
@@ -21,6 +21,13 @@
     <h1>Log risks along your flight sector</h1>
   </div>
   <div class="header-actions">
+    <button type="button" class="back-home-btn authorizer-hdr-btn" id="authorizerBtn" style="display:none;" title="Manage live fleet access &amp; reset requests">
+      🛡️ <span class="btn-label">Authorizer</span>
+      <span class="hdr-badge" id="authorizerBadge" style="display:none;">0</span>
+    </button>
+    <button type="button" class="back-home-btn auth-hdr-btn" id="authBtn" title="Account &amp; Sign In">
+      🔑 <span class="btn-label" id="authBtnLabel">Sign In</span>
+    </button>
     <a href="log.html" class="back-home-btn" title="View all submissions">📋 <span class="btn-label">View Log</span></a>
     <a href="index.html" class="back-home-btn">← <span class="btn-label">Back to Home</span></a>
   </div>
@@ -62,57 +69,50 @@
 
     <div class="toolbar">
       <button class="locate-btn" id="locateBtn"><span class="gps-dot"></span>Locate me</button>
-      <button type="button" class="ht-btn fleet-btn active" id="fleetToggleBtn"><span class="fleet-dot"></span>Live fleet</button>
-      <button class="ht-btn" id="htLineModeBtn"><span class="ht-bolt">⚡</span>Log high tension line</button>
-      <button class="ht-btn" id="kmzToggleBtn" style="color:#8A5A1E; border-color:#8A5A1E;"><span class="ht-bolt">🔌</span>Cable network</button>
+      <button type="button" class="ht-btn fleet-btn" id="fleetToggleBtn"><span class="fleet-dot"></span>Live fleet</button>
+      <button type="button" class="ht-btn" id="htLineModeBtn"><span class="ht-bolt">⚡</span>Log high tension line</button>
+      <button type="button" class="ht-btn" id="kmzToggleBtn" style="color:#8A5A1E; border-color:#8A5A1E;"><span class="ht-bolt">🔌</span>Cable network</button>
       <span class="gps-status" id="gpsStatus"></span>
-      <span class="count" id="fleetCount" style="color:#0F766E;">Loading fleet…</span>
+      <span class="count" id="fleetCount" style="color:#0F766E;">Fleet locked</span>
       <span class="count" id="pinCount">0 points logged</span>
       <span class="count" id="lineCount" style="color:var(--red);">0 lines logged</span>
       <span class="count" id="kmzCount" style="color:#8A5A1E;"></span>
     </div>
 
-    <!-- Live Fleet strip — click any aircraft to fly directly to it -->
+    <!-- Live Fleet strip — locked unless logged in and authorized by Authorizer -->
     <div class="fleet-panel" id="fleetPanel">
       <div class="fleet-panel-header">
         <span class="fleet-panel-title">Live aircraft &amp; beacons</span>
-        <button type="button" class="fleet-refresh-btn" id="fleetRefreshBtn" title="Refresh live positions now">↻ Refresh</button>
+        <button type="button" class="fleet-refresh-btn" id="fleetRefreshBtn" title="Refresh live positions now" style="display:none;">↻ Refresh</button>
       </div>
       <div class="fleet-list" id="fleetList">
-        <span class="fleet-empty">Fetching v2track positions…</span>
+        <span class="fleet-empty">Checking access…</span>
       </div>
     </div>
 
-    <!-- High Tension Line logging panel — sits right under the toolbar/button that opens it -->
+    <!-- High Tension Line logging panel — supports any number of points -->
     <div class="search-panel ht-panel" id="htLinePanel">
-      <p class="ht-hint-line" id="htHint">Click two points on the map, or type in both points' coordinates below, then draw the line.</p>
-      <div class="coords-field-group">
-        <div class="coords-field">
-          <label for="htLatA">Point A — Latitude</label>
-          <input type="number" step="any" id="htLatA" placeholder="e.g. 27.6710" />
-        </div>
-        <div class="coords-field">
-          <label for="htLngA">Point A — Longitude</label>
-          <input type="number" step="any" id="htLngA" placeholder="e.g. 85.4298" />
-        </div>
+      <div class="ht-header-row">
+        <p class="ht-hint-line" id="htHint">Click any number of points on the map (minimum 2), or add coordinates below.</p>
+        <span class="ht-point-badge" id="htPointCount">0 points</span>
       </div>
-      <div class="coords-field-group">
-        <div class="coords-field">
-          <label for="htLatB">Point B — Latitude</label>
-          <input type="number" step="any" id="htLatB" placeholder="e.g. 27.6800" />
-        </div>
-        <div class="coords-field">
-          <label for="htLngB">Point B — Longitude</label>
-          <input type="number" step="any" id="htLngB" placeholder="e.g. 85.4400" />
-        </div>
+
+      <div class="ht-points-list" id="htPointsList"></div>
+
+      <div class="ht-point-actions">
+        <button type="button" class="ht-mini-btn" id="htAddPointBtn">+ Add point</button>
+        <button type="button" class="ht-mini-btn" id="htUndoPointBtn">↶ Undo last</button>
       </div>
+
       <div class="field" style="width:100%; margin-bottom:0;">
         <label for="htLineName">Line name</label>
         <input type="text" id="htLineName" placeholder="e.g. Ridge feeder line" />
       </div>
-      <button type="button" class="search-btn" id="htDrawBtn">Draw line</button>
-      <button type="button" class="search-btn ht-save" id="htSaveBtn" style="display:none;">Save high tension line</button>
-      <button type="button" class="btn" id="htCancelBtn">Cancel</button>
+      <div class="ht-btn-row">
+        <button type="button" class="search-btn" id="htDrawBtn">Draw line</button>
+        <button type="button" class="search-btn ht-save" id="htSaveBtn" style="display:none;">Save high tension line</button>
+        <button type="button" class="btn" id="htCancelBtn">Cancel</button>
+      </div>
     </div>
 
     <!-- Dedicated Search Bar with Place Name Autocomplete & Separate Lat/Long Inputs -->
@@ -139,10 +139,11 @@
   </aside>
 </main>
 
+<!-- Hazard Point Create / Update Modal -->
 <div class="overlay" id="overlay">
   <div class="modal" style="position: relative;">
-    <button type="button" id="modalCloseX" style="position: absolute; top: 15px; right: 15px; border: none; background: transparent; font-size: 24px; cursor: pointer; color: var(--ink-soft); line-height: 1;" title="Close">&times;</button>
-    <h2>Log sector point</h2>
+    <button type="button" id="modalCloseX" class="modal-x-btn" title="Close">&times;</button>
+    <h2 id="pinModalTitle">Log sector point</h2>
     <p class="coords-line" id="coordsLine">0.0000, 0.0000</p>
     <form id="pinForm">
       <div class="field">
@@ -191,13 +192,164 @@
       </div>
       <div class="modal-actions">
         <button type="button" class="btn" id="cancelBtn">Cancel</button>
-        <button type="submit" class="btn btn-primary">Save point</button>
+        <button type="submit" class="btn btn-primary" id="pinSubmitBtn">Save point</button>
       </div>
     </form>
   </div>
 </div>
 
+<!-- Login / Sign Up / Forgot Password Modal -->
+<div class="overlay" id="authOverlay">
+  <div class="modal auth-modal" style="position: relative;">
+    <button type="button" id="authModalCloseX" class="modal-x-btn" title="Close">&times;</button>
+    <p class="auth-notice" id="authNotice" style="display:none;"></p>
+    <p class="auth-error" id="authError" style="display:none;"></p>
+    <p class="auth-success" id="authSuccess" style="display:none;"></p>
+
+    <!-- Sign In View -->
+    <div id="authLoginView">
+      <h2>Sign in to MapLocate</h2>
+      <p class="coords-line">Log hazard points, update your entries, and access the live fleet once approved.</p>
+      <form id="loginForm">
+        <div class="field">
+          <label for="loginEmail">Email</label>
+          <input type="email" id="loginEmail" placeholder="pilot@example.com" required autocomplete="email" />
+        </div>
+        <div class="field">
+          <label for="loginPassword">Password</label>
+          <input type="password" id="loginPassword" placeholder="Enter your password" required autocomplete="current-password" />
+        </div>
+        <div class="auth-inline-row">
+          <button type="button" class="auth-link-btn" id="showForgotBtn">Forgot password?</button>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn" id="authCancelBtn1">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="loginSubmitBtn">Sign In</button>
+        </div>
+      </form>
+      <p class="auth-switch">New to MapLocate? <button type="button" class="auth-link-btn" id="showRegisterBtn">Create an account</button></p>
+    </div>
+
+    <!-- Register View -->
+    <div id="authRegisterView" style="display:none;">
+      <h2>Create account</h2>
+      <p class="coords-line">Sign up to log hazard points and request live fleet access.</p>
+      <form id="registerForm">
+        <div class="field">
+          <label for="regName">Full name / Pilot name</label>
+          <input type="text" id="regName" placeholder="e.g. Capt. Arun Koirala" required />
+        </div>
+        <div class="field">
+          <label for="regEmail">Email</label>
+          <input type="email" id="regEmail" placeholder="pilot@example.com" required autocomplete="email" />
+        </div>
+        <div class="field">
+          <label for="regPassword">Password <span style="font-weight:400;text-transform:none;">(min 6 chars)</span></label>
+          <input type="password" id="regPassword" placeholder="Create a password" minlength="6" required autocomplete="new-password" />
+        </div>
+        <div class="field">
+          <label for="regSecQuestion">Security question <span style="font-weight:400;text-transform:none;">(for password recovery)</span></label>
+          <input type="text" id="regSecQuestion" placeholder="e.g. Name of your hometown or first aircraft" required />
+        </div>
+        <div class="field">
+          <label for="regSecAnswer">Security answer</label>
+          <input type="text" id="regSecAnswer" placeholder="Your recovery answer" required autocomplete="off" />
+        </div>
+        <div class="authorizer-setup-box" id="authorizerSetupBox" style="display:none;">
+          <label class="checkbox-label">
+            <input type="checkbox" id="regClaimAuthorizer" />
+            <span>Register as the <strong>Authorizer</strong> (first-time setup — controls Live Fleet access)</span>
+          </label>
+          <div class="field" id="regAuthorizerKeyWrap" style="display:none; margin-top:8px; margin-bottom:0;">
+            <label for="regAuthorizerKey">Authorizer setup key</label>
+            <input type="password" id="regAuthorizerKey" placeholder="Enter setup key" />
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn" id="authCancelBtn2">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="registerSubmitBtn">Create Account</button>
+        </div>
+      </form>
+      <p class="auth-switch">Already have an account? <button type="button" class="auth-link-btn" id="showLoginBtn1">Sign in</button></p>
+    </div>
+
+    <!-- Forgot Password View -->
+    <div id="authForgotView" style="display:none;">
+      <h2>Reset password</h2>
+      <p class="coords-line">Recover your account using your security question or a reset code.</p>
+      <div class="field">
+        <label for="forgotEmail">Account email</label>
+        <div class="forgot-lookup-row">
+          <input type="email" id="forgotEmail" placeholder="pilot@example.com" autocomplete="email" />
+          <button type="button" class="btn btn-primary" id="forgotLookupBtn">Continue</button>
+        </div>
+      </div>
+
+      <div id="forgotStep2" style="display:none;">
+        <div id="forgotQuestionBox" class="forgot-box" style="display:none;">
+          <p class="forgot-box-title">Option 1 — Answer Security Question</p>
+          <p class="forgot-q-text" id="forgotQuestionText"></p>
+          <div class="field">
+            <label for="forgotSecAnswer">Your answer</label>
+            <input type="text" id="forgotSecAnswer" placeholder="Enter your security answer" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label for="forgotNewPassQ">New password</label>
+            <input type="password" id="forgotNewPassQ" placeholder="Min 6 characters" minlength="6" autocomplete="new-password" />
+          </div>
+          <button type="button" class="btn btn-primary" id="forgotResetByQuestionBtn" style="width:100%;">Reset Password</button>
+        </div>
+
+        <div class="forgot-box">
+          <p class="forgot-box-title">Option 2 — Reset Code (Email / Authorizer)</p>
+          <button type="button" class="btn" id="forgotRequestCodeBtn" style="width:100%; margin-bottom:10px;">Request 6-digit Reset Code</button>
+          <div class="field">
+            <label for="forgotResetCode">6-digit reset code</label>
+            <input type="text" id="forgotResetCode" placeholder="e.g. 482910" autocomplete="one-time-code" />
+          </div>
+          <div class="field">
+            <label for="forgotNewPassCode">New password</label>
+            <input type="password" id="forgotNewPassCode" placeholder="Min 6 characters" minlength="6" autocomplete="new-password" />
+          </div>
+          <button type="button" class="btn btn-primary" id="forgotResetByCodeBtn" style="width:100%;">Reset with Code</button>
+        </div>
+      </div>
+
+      <p class="auth-switch"><button type="button" class="auth-link-btn" id="showLoginBtn2">← Back to Sign In</button></p>
+    </div>
+  </div>
+</div>
+
+<!-- Account Info / Sign Out Modal -->
+<div class="overlay" id="accountOverlay">
+  <div class="modal auth-modal" style="position: relative;">
+    <button type="button" id="accountCloseX" class="modal-x-btn" title="Close">&times;</button>
+    <h2>Account</h2>
+    <div id="accountDetails" class="account-details"></div>
+    <div class="modal-actions">
+      <button type="button" class="btn" id="accountCloseBtn">Close</button>
+      <button type="button" class="btn pop-btn-del" id="logoutBtn">Sign Out</button>
+    </div>
+  </div>
+</div>
+
+<!-- Authorizer Panel Modal (Fleet Access + Reset Codes) -->
+<div class="overlay" id="authorizerOverlay">
+  <div class="modal authorizer-modal" style="position: relative;">
+    <button type="button" id="authorizerCloseX" class="modal-x-btn" title="Close">&times;</button>
+    <h2>Authorizer Control</h2>
+    <p class="coords-line">Approve or revoke Live Aircraft Fleet access and issue password reset codes.</p>
+    <div id="authorizerUsersList" class="authorizer-users-list">
+      <p class="fleet-empty">Loading users…</p>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn" id="authorizerRefreshBtn">↻ Refresh</button>
+      <button type="button" class="btn btn-primary" id="authorizerCloseBtn">Done</button>
+    </div>
+  </div>
+</div>
+
 <script src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
-<script src="MapLocate.js?v=19"></script>
+<script src="MapLocate.js?v=20"></script>
 </body>
 </html>

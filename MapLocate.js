@@ -213,6 +213,149 @@
   });
 
 
+  // --- AUTHENTICATION & AUTHORIZER STATE ---
+  let currentUser = null;
+  let authMeta = { hasAuthorizer: true, requiresSetupKey: false };
+  let pendingActionAfterLogin = null;
+  let editingSubmissionId = null;
+
+  const authBtn = document.getElementById('authBtn');
+  const authBtnLabel = document.getElementById('authBtnLabel');
+  const authorizerBtn = document.getElementById('authorizerBtn');
+  const authorizerBadge = document.getElementById('authorizerBadge');
+
+  const authOverlay = document.getElementById('authOverlay');
+  const authNotice = document.getElementById('authNotice');
+  const authError = document.getElementById('authError');
+  const authSuccess = document.getElementById('authSuccess');
+  const authLoginView = document.getElementById('authLoginView');
+  const authRegisterView = document.getElementById('authRegisterView');
+  const authForgotView = document.getElementById('authForgotView');
+  const authorizerSetupBox = document.getElementById('authorizerSetupBox');
+  const regClaimAuthorizer = document.getElementById('regClaimAuthorizer');
+  const regAuthorizerKeyWrap = document.getElementById('regAuthorizerKeyWrap');
+
+  const accountOverlay = document.getElementById('accountOverlay');
+  const accountDetails = document.getElementById('accountDetails');
+  const authorizerOverlay = document.getElementById('authorizerOverlay');
+  const authorizerUsersList = document.getElementById('authorizerUsersList');
+
+  function canViewFleet() {
+    return Boolean(currentUser && (currentUser.role === 'authorizer' || currentUser.fleet_access));
+  }
+
+  function formatDateTime(isoStr) {
+    if (!isoStr) return '—';
+    const d = new Date(isoStr);
+    if (isNaN(d.getTime())) return String(isoStr);
+    return d.toLocaleString('en-GB', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false
+    });
+  }
+
+  function clearAuthFeedback() {
+    authNotice.style.display = 'none';
+    authNotice.textContent = '';
+    authError.style.display = 'none';
+    authError.textContent = '';
+    authSuccess.style.display = 'none';
+    authSuccess.textContent = '';
+  }
+
+  function showAuthView(view) {
+    authLoginView.style.display = view === 'login' ? 'block' : 'none';
+    authRegisterView.style.display = view === 'register' ? 'block' : 'none';
+    authForgotView.style.display = view === 'forgot' ? 'block' : 'none';
+    if (view === 'register') {
+      authorizerSetupBox.style.display = authMeta.hasAuthorizer ? 'none' : 'block';
+      regAuthorizerKeyWrap.style.display =
+        !authMeta.hasAuthorizer && authMeta.requiresSetupKey && regClaimAuthorizer.checked
+          ? 'block'
+          : 'none';
+    }
+  }
+
+  function openAuthModal(view = 'login', noticeMsg = '', onSuccess = null) {
+    clearAuthFeedback();
+    if (noticeMsg) {
+      authNotice.textContent = noticeMsg;
+      authNotice.style.display = 'block';
+    }
+    pendingActionAfterLogin = typeof onSuccess === 'function' ? onSuccess : null;
+    showAuthView(view);
+    authOverlay.classList.add('open');
+  }
+
+  function closeAuthModal() {
+    authOverlay.classList.remove('open');
+    clearAuthFeedback();
+    pendingActionAfterLogin = null;
+  }
+
+  function renderAuthHeader() {
+    if (currentUser) {
+      authBtn.innerHTML = `👤 <span class="btn-label" id="authBtnLabel">${escapeHtml(currentUser.name)}</span>`;
+      authorizerBtn.style.display = currentUser.role === 'authorizer' ? 'inline-flex' : 'none';
+    } else {
+      authBtn.innerHTML = `🔑 <span class="btn-label" id="authBtnLabel">Sign In</span>`;
+      authorizerBtn.style.display = 'none';
+      if (authorizerBadge) authorizerBadge.style.display = 'none';
+    }
+  }
+
+  async function refreshAuthorizerBadge() {
+    if (!currentUser || currentUser.role !== 'authorizer') return;
+    try {
+      const res = await fetch('/auth/users');
+      if (!res.ok) return;
+      const data = await res.json();
+      const pending = (data.users || []).filter(
+        (u) => (u.fleet_requested === 1 && u.fleet_access !== 1) || u.reset_requested === 1
+      ).length;
+      if (pending > 0) {
+        authorizerBadge.textContent = String(pending);
+        authorizerBadge.style.display = 'inline-flex';
+      } else {
+        authorizerBadge.style.display = 'none';
+      }
+    } catch (_) {}
+  }
+
+  async function fetchAuthMe() {
+    try {
+      const res = await fetch('/auth/me');
+      const data = await res.json();
+      currentUser = data.user || null;
+      authMeta = {
+        hasAuthorizer: Boolean(data.hasAuthorizer),
+        requiresSetupKey: Boolean(data.requiresSetupKey)
+      };
+    } catch (e) {
+      console.error('Auth status check failed:', e);
+      currentUser = null;
+    }
+    renderAuthHeader();
+    refreshAllPinPopups();
+    refreshFleetAccessState();
+    if (currentUser && currentUser.role === 'authorizer') {
+      refreshAuthorizerBadge();
+    }
+  }
+
+  function refreshAllPinPopups() {
+    for (const id of Object.keys(savedMarkers)) {
+      const marker = savedMarkers[id];
+      if (marker && marker._pinData && marker._popup) {
+        marker._popup.setHTML(popupHtml(id, marker._pinData));
+      }
+    }
+  }
+
   // --- LOGGING & MARKER MANAGEMENT ---
   function riskColor(level){
     if (level === 'High') return '#B23A2E';
@@ -237,11 +380,9 @@
 
   // --- HIGH TENSION LINE STATE ---
   let htLineMode = false;
-  let htPointA = null;   // { lat, lng }
-  let htPointB = null;   // { lat, lng }
-  let htMarkerA = null;
-  let htMarkerB = null;
-  const savedLines = {}; // id -> { lat1, lng1, lat2, lng2, loggedAt }
+  let htPoints = [];     // Array of { lat, lng }
+  let htMarkers = [];    // Array of numbered MapLibre Markers
+  const savedLines = {}; // id -> { name, points, lat1, lng1, lat2, lng2, createdByName, createdAt }
 
   // --- RISK NAME → DB ID MAP (matches schema.sql seed: Low=1, Medium=2, High=3) ---
   const RISK_ID = { 'Low': 1, 'Medium': 2, 'High': 3 };
@@ -272,12 +413,61 @@
 
   let activePinnedPopup = null;
 
+  function renderLogEntriesHtml(pin) {
+    const logs = Array.isArray(pin.logs) ? pin.logs : [];
+    if (logs.length <= 1) return '';
+
+    const itemsHtml = logs.map((entry, idx) => {
+      const isUpdate = entry.action === 'updated';
+      const label = isUpdate ? `Update #${idx}` : 'Initial entry';
+      const badgeCls = isUpdate ? 'updated' : 'created';
+      const riskSummary = [
+        `Obs: ${entry.obstacle_risk}`,
+        `Brn: ${entry.burnout_risk}`,
+        `Ani: ${entry.animal_risk}`,
+        `Sec: ${entry.security_risk}`,
+        `Size: ${entry.size_risk}`
+      ].join(' · ');
+      return `
+        <div class="pop-log-item">
+          <div class="pop-log-head">
+            <span class="pop-log-badge ${badgeCls}">${label}</span>
+            <span class="pop-log-time">${escapeHtml(formatDateTime(entry.logged_at))}</span>
+          </div>
+          <div class="pop-log-meta">${escapeHtml(entry.sector_name)} · PIC: ${escapeHtml(entry.pic)}</div>
+          <div class="pop-log-risks">${escapeHtml(riskSummary)}</div>
+          ${entry.remarks ? `<div class="pop-log-remarks">${escapeHtml(entry.remarks)}</div>` : ''}
+          ${entry.image_url ? `<a href="${escapeHtml(entry.image_url)}" target="_blank" rel="noopener" style="font-size:10.5px;color:var(--navy);font-weight:600;">View attached photo ↗</a>` : ''}
+        </div>
+      `;
+    }).join('');
+
+    return `
+      <div class="pop-logs-wrap">
+        <p class="pop-logs-title">Hazard Log History (${logs.length})</p>
+        ${itemsHtml}
+      </div>
+    `;
+  }
+
   function popupHtml(id, pin){
+    const canEdit = Boolean(
+      currentUser &&
+      pin.createdByUserId &&
+      Number(currentUser.id) === Number(pin.createdByUserId)
+    );
+    const enteredText = formatDateTime(pin.createdAt);
+    const updatedText = pin.updatedAt ? formatDateTime(pin.updatedAt) : null;
+
     return `
       <div class="pop-wrap">
         <button type="button" class="pop-close" onclick="this.closest('.maplibregl-popup').remove()" title="Close">✕</button>
         <p class="pop-title">${escapeHtml(pin.sector)}</p>
-        <p class="pop-pic">PIC: ${escapeHtml(pin.pic)}</p>
+        <p class="pop-pic">PIC: ${escapeHtml(pin.pic)}${pin.createdByName ? ` · Logged by ${escapeHtml(pin.createdByName)}` : ''}</p>
+        <p class="pop-meta-time">
+          <strong>Entered:</strong> ${escapeHtml(enteredText)}
+          ${updatedText ? `<br><strong>Updated:</strong> ${escapeHtml(updatedText)}` : ''}
+        </p>
         <div class="risk-row">
           <span class="risk-chip risk-${pin.obstacleRisk.toLowerCase()}">Obstacle ${pin.obstacleRisk}</span>
           <span class="risk-chip risk-${pin.burnoutRisk.toLowerCase()}">Brownout ${pin.burnoutRisk}</span>
@@ -288,7 +478,12 @@
         ${pin.remarks ? `<p class="pop-notes">${escapeHtml(pin.remarks)}</p>` : ''}
         ${pin.photo ? `<img class="pop-photo" src="${pin.photo}" />` : ''}
         <p class="pop-coords">${pin.lat.toFixed(4)}, ${pin.lng.toFixed(4)}</p>
-        <!-- <button class="pop-btn pop-btn-del" onclick="deletePin('${id}')">Remove</button> -->
+        ${canEdit ? `
+          <div class="pop-actions">
+            <button type="button" class="pop-btn pop-btn-edit" onclick="openEditPinForm('${id}')">✏️ Update</button>
+          </div>
+        ` : ''}
+        ${renderLogEntriesHtml(pin)}
       </div>
     `;
   }
@@ -298,7 +493,7 @@
     el.className = 'marker-pin';
     el.style.backgroundColor = overallColor(pin);
 
-    const popup = new maplibregl.Popup({ offset: 12, closeButton: false })
+    const popup = new maplibregl.Popup({ offset: 12, closeButton: false, maxWidth: '300px' })
       .setLngLat([pin.lng, pin.lat])
       .setHTML(popupHtml(id, pin));
 
@@ -358,6 +553,8 @@
       isPinned = false;
     });
 
+    marker._el = el;
+    marker._pinData = pin;
     marker._popup = popup;
     marker._openPinned = () => {
       isPinned = true;
@@ -649,11 +846,21 @@
     placeTempMarker(e.lngLat, 'Log a hazard point here?');
   });
 
+  const pinModalTitle = document.getElementById('pinModalTitle');
+  const pinSubmitBtn = document.getElementById('pinSubmitBtn');
+
   window.openPinForm = function(){
     if (!pendingLatLng) return;
+    if (!currentUser) {
+      openAuthModal('login', 'Sign in to log a hazard point.', () => openPinForm());
+      return;
+    }
+    editingSubmissionId = null;
+    if (pinModalTitle) pinModalTitle.textContent = 'Log sector point';
+    if (pinSubmitBtn) pinSubmitBtn.textContent = 'Save point';
     coordsLine.textContent = pendingLatLng.lat.toFixed(5) + ', ' + pendingLatLng.lng.toFixed(5);
     document.getElementById('sector').value = '';
-    document.getElementById('pic').value = '';
+    document.getElementById('pic').value = currentUser.name || '';
     document.getElementById('obstacleRisk').value = 'Low';
     document.getElementById('burnoutRisk').value = 'Low';
     document.getElementById('animalRisk').value = 'Low';
@@ -666,10 +873,47 @@
     overlay.classList.add('open');
   };
 
+  window.openEditPinForm = function(id){
+    const marker = savedMarkers[id];
+    const pin = marker && marker._pinData;
+    if (!pin) return;
+    if (!currentUser) {
+      openAuthModal('login', 'Sign in to update your hazard point.', () => openEditPinForm(id));
+      return;
+    }
+    if (!pin.createdByUserId || Number(pin.createdByUserId) !== Number(currentUser.id)) {
+      alert('Only the person who logged this hazard can edit it.');
+      return;
+    }
+    editingSubmissionId = id;
+    pendingLatLng = { lat: pin.lat, lng: pin.lng };
+    if (pinModalTitle) pinModalTitle.textContent = 'Update hazard point';
+    if (pinSubmitBtn) pinSubmitBtn.textContent = 'Save update';
+    coordsLine.textContent = pin.lat.toFixed(5) + ', ' + pin.lng.toFixed(5);
+    document.getElementById('sector').value = pin.sector || '';
+    document.getElementById('pic').value = pin.pic || '';
+    document.getElementById('obstacleRisk').value = pin.obstacleRisk || 'Low';
+    document.getElementById('burnoutRisk').value = pin.burnoutRisk || 'Low';
+    document.getElementById('animalRisk').value = pin.animalRisk || 'Low';
+    document.getElementById('securityRisk').value = pin.securityRisk || 'Low';
+    document.getElementById('sizeRisk').value = pin.sizeRisk || 'Low';
+    document.getElementById('remarks').value = pin.remarks || '';
+    photoInput.value = '';
+    pendingPhoto = null;
+    if (pin.photo) {
+      photoPreview.src = pin.photo;
+      photoPreview.style.display = 'block';
+    } else {
+      photoPreview.style.display = 'none';
+    }
+    overlay.classList.add('open');
+  };
+
   function closeForm(){
     overlay.classList.remove('open');
     if (tempMarker) { tempMarker.remove(); tempMarker = null; }
     pendingLatLng = null;
+    editingSubmissionId = null;
   }
   document.getElementById('cancelBtn').addEventListener('click', closeForm);
   if (document.getElementById('modalCloseX')) {
@@ -701,7 +945,7 @@
 
   pinForm.addEventListener('submit', async function(e){
     e.preventDefault();
-    if (!pendingLatLng) return;
+    if (!pendingLatLng && !editingSubmissionId) return;
 
     const sector       = document.getElementById('sector').value.trim() || 'Unnamed sector';
     const pic          = document.getElementById('pic').value.trim() || 'Unspecified';
@@ -712,15 +956,20 @@
     const sizeRisk     = document.getElementById('sizeRisk').value;
     const remarks      = document.getElementById('remarks').value.trim();
 
+    const isUpdate = Boolean(editingSubmissionId);
     const saveBtn = pinForm.querySelector('.btn-primary');
     saveBtn.disabled = true;
-    saveBtn.textContent = 'Saving…';
+    saveBtn.textContent = isUpdate ? 'Updating…' : 'Saving…';
 
     try {
       const fd = new FormData();
+      if (isUpdate) {
+        fd.append('submission_id', String(editingSubmissionId));
+      } else {
+        fd.append('lat', String(pendingLatLng.lat));
+        fd.append('lng', String(pendingLatLng.lng));
+      }
       fd.append('sector',           sector);
-      fd.append('lat',              String(pendingLatLng.lat));
-      fd.append('lng',              String(pendingLatLng.lng));
       fd.append('pic',              pic);
       fd.append('obstacle_risk_id', String(RISK_ID[obstacleRisk] || 1));
       fd.append('burnout_risk_id',  String(RISK_ID[burnoutRisk]  || 1));
@@ -729,31 +978,42 @@
       fd.append('size_risk_id',     String(RISK_ID[sizeRisk]     || 1));
       fd.append('remarks',          remarks);
 
-      // Attach photo if one was selected (convert base64 data URL → File blob)
+      // Attach photo if one was newly selected (convert base64 data URL → File blob)
       if (pendingPhoto) {
         const res = await fetch(pendingPhoto);
         const blob = await res.blob();
         fd.append('photo', blob, 'photo.jpg');
       }
 
-      const response = await fetch('/submit', { method: 'POST', body: fd });
+      const endpoint = isUpdate ? '/update-submission' : '/submit';
+      const response = await fetch(endpoint, { method: 'POST', body: fd });
       const rawText = await response.text();
       console.log('Submit response status:', response.status, 'body:', rawText);
 
       let data;
       try { data = JSON.parse(rawText); } catch(_) { data = {}; }
 
+      if (response.status === 401) {
+        saveBtn.disabled = false;
+        saveBtn.textContent = isUpdate ? 'Save update' : 'Save point';
+        openAuthModal('login', data.error || 'Please sign in first.');
+        return;
+      }
+
       if (!response.ok || !data.success) {
         throw new Error(data.error || `HTTP ${response.status}: ${rawText.slice(0, 200)}`);
       }
 
-      // Reload from API so the new pin shows with its real DB id
+      const updatedId = isUpdate ? String(editingSubmissionId) : null;
       await loadPins();
+      if (updatedId && savedMarkers[updatedId] && savedMarkers[updatedId]._openPinned) {
+        savedMarkers[updatedId]._openPinned();
+      }
     } catch (err) {
       console.error('Save failed', err);
       alert('Could not save this point: ' + err.message);
       saveBtn.disabled = false;
-      saveBtn.textContent = 'Save point';
+      saveBtn.textContent = isUpdate ? 'Save update' : 'Save point';
       return;
     }
 
@@ -774,22 +1034,35 @@
       for (const s of submissions) {
         const id = String(s.id);
         liveIds.add(id);
-        if (savedMarkers[id]) continue; // already on map
 
         const pin = {
-          lat:          s.lat,
-          lng:          s.lng,
-          sector:       s.location_name,
-          pic:          s.pic,
-          obstacleRisk: s.obstacle_risk,
-          burnoutRisk:  s.burnout_risk,
-          animalRisk:   s.animal_risk,
-          securityRisk: s.security_risk,
-          sizeRisk:     s.size_risk,
-          remarks:      s.remarks || '',
-          photo:        s.image_url || null,
-          loggedAt:     new Date(s.created_at).getTime()
+          lat:             s.lat,
+          lng:             s.lng,
+          sector:          s.location_name,
+          pic:             s.pic,
+          obstacleRisk:    s.obstacle_risk,
+          burnoutRisk:     s.burnout_risk,
+          animalRisk:      s.animal_risk,
+          securityRisk:    s.security_risk,
+          sizeRisk:        s.size_risk,
+          remarks:         s.remarks || '',
+          photo:           s.image_url || null,
+          createdByUserId: s.created_by_user_id || null,
+          createdByName:   s.created_by_name || null,
+          createdAt:       s.created_at,
+          updatedAt:       s.updated_at || null,
+          logs:            Array.isArray(s.logs) ? s.logs : [],
+          loggedAt:        new Date(s.created_at).getTime()
         };
+
+        const existing = savedMarkers[id];
+        if (existing) {
+          existing._pinData = pin;
+          if (existing._el) existing._el.style.backgroundColor = overallColor(pin);
+          if (existing._popup) existing._popup.setHTML(popupHtml(id, pin));
+          continue;
+        }
+
         addSavedMarker(id, pin);
       }
 
@@ -883,19 +1156,35 @@
     }, { enableHighAccuracy: true, timeout: 10000 });
   });
 
-  // --- HIGH TENSION LINE LOGIC ---
+  // --- HIGH TENSION LINE LOGIC (Any Number of Points) ---
   const htLineModeBtn = document.getElementById('htLineModeBtn');
   const htLinePanel = document.getElementById('htLinePanel');
   const htHint = document.getElementById('htHint');
-  const htLatA = document.getElementById('htLatA');
-  const htLngA = document.getElementById('htLngA');
-  const htLatB = document.getElementById('htLatB');
-  const htLngB = document.getElementById('htLngB');
+  const htPointCountEl = document.getElementById('htPointCount');
+  const htPointsListEl = document.getElementById('htPointsList');
+  const htAddPointBtn = document.getElementById('htAddPointBtn');
+  const htUndoPointBtn = document.getElementById('htUndoPointBtn');
   const htLineName = document.getElementById('htLineName');
   const htDrawBtn = document.getElementById('htDrawBtn');
   const htSaveBtn = document.getElementById('htSaveBtn');
   const htCancelBtn = document.getElementById('htCancelBtn');
   const lineCountEl = document.getElementById('lineCount');
+
+  let htDraftRows = [
+    { lat: '', lng: '' },
+    { lat: '', lng: '' }
+  ];
+
+  function isValidLatLng(lat, lng) {
+    return (
+      Number.isFinite(lat) &&
+      Number.isFinite(lng) &&
+      lat >= -90 &&
+      lat <= 90 &&
+      lng >= -180 &&
+      lng <= 180
+    );
+  }
 
   function ensureHtMapLayers(){
     if (!map.getSource('ht-lines-source')){
@@ -913,15 +1202,20 @@
         const id = f.properties.id;
         const line = savedLines[id];
         if (!line) return;
+        const pts = Array.isArray(line.points) && line.points.length >= 2
+          ? line.points
+          : [{ lat: line.lat1, lng: line.lng1 }, { lat: line.lat2, lng: line.lng2 }];
+        const ptsHtml = pts.map((p, i) =>
+          `<p class="pop-coords-inline" style="margin:0 0 2px;">P${i + 1}: ${Number(p.lat).toFixed(5)}, ${Number(p.lng).toFixed(5)}</p>`
+        ).join('');
         new maplibregl.Popup({ offset: 8, closeButton: false })
           .setLngLat(e.lngLat)
           .setHTML(`
             <div class="pop-wrap">
               <button type="button" class="pop-close" onclick="this.closest('.maplibregl-popup').remove()" title="Close">✕</button>
               <p class="pop-title" style="font-size:14.5px;">${escapeHtml(line.name && line.name.trim() ? line.name : 'High tension line')}</p>
-              <p class="pop-coords-inline">A: ${line.lat1.toFixed(5)}, ${line.lng1.toFixed(5)}</p>
-              <p class="pop-coords-inline" style="margin-bottom:8px;">B: ${line.lat2.toFixed(5)}, ${line.lng2.toFixed(5)}</p>
-              <!-- <button class="pop-btn pop-btn-del" onclick="deleteHtLine('${id}')">Remove</button> -->
+              <p class="pop-meta-time">${pts.length} points${line.createdByName ? ` · Logged by ${escapeHtml(line.createdByName)}` : ''}${line.createdAt ? `<br><strong>Entered:</strong> ${escapeHtml(formatDateTime(line.createdAt))}` : ''}</p>
+              <div style="max-height:110px;overflow-y:auto;margin-bottom:4px;">${ptsHtml}</div>
             </div>
           `)
           .addTo(map);
@@ -937,10 +1231,16 @@
     if (!src) return;
     const features = Object.keys(savedLines).map(id => {
       const l = savedLines[id];
+      const pts = Array.isArray(l.points) && l.points.length >= 2
+        ? l.points
+        : [{ lat: l.lat1, lng: l.lng1 }, { lat: l.lat2, lng: l.lng2 }];
       return {
         type: 'Feature',
         properties: { id },
-        geometry: { type: 'LineString', coordinates: [[l.lng1, l.lat1], [l.lng2, l.lat2]] }
+        geometry: {
+          type: 'LineString',
+          coordinates: pts.map(p => [Number(p.lng), Number(p.lat)])
+        }
       };
     });
     src.setData({ type: 'FeatureCollection', features });
@@ -949,8 +1249,7 @@
   // Custom raster styles fully replace the style on setStyle(), so re-add our line layer/source afterwards.
   function reapplyHtLayers(){
     ensureHtMapLayers();
-    // If a line is mid-draw (not yet saved), redraw its preview + point markers too.
-    if (htPointA && htPointB){
+    if (htPoints.length >= 2){
       drawPreviewLine();
     }
   }
@@ -966,23 +1265,111 @@
     return new maplibregl.Marker({ element: el }).setLngLat(lngLat).addTo(map);
   }
 
+  function syncHtMarkersFromPoints() {
+    for (const m of htMarkers) m.remove();
+    htMarkers = [];
+    htPoints.forEach((pt, idx) => {
+      htMarkers.push(makeHtPointMarker(String(idx + 1), [pt.lng, pt.lat]));
+    });
+    if (htPointCountEl) {
+      htPointCountEl.textContent = htPoints.length + (htPoints.length === 1 ? ' point' : ' points');
+    }
+  }
+
+  function syncPointsFromDraftRows() {
+    const valid = [];
+    for (const row of htDraftRows) {
+      const lat = parseFloat(row.lat);
+      const lng = parseFloat(row.lng);
+      if (isValidLatLng(lat, lng)) {
+        valid.push({ lat, lng });
+      }
+    }
+    htPoints = valid;
+    syncHtMarkersFromPoints();
+    if (htPoints.length >= 2) {
+      ensureHtMapLayers();
+      drawPreviewLine();
+    } else {
+      const src = map.getSource('ht-preview-source');
+      if (src) src.setData({ type: 'FeatureCollection', features: [] });
+      htSaveBtn.style.display = 'none';
+      htHint.textContent =
+        htPoints.length === 1
+          ? 'Point 1 set. Click more points on the map or enter coordinates below.'
+          : 'Click any number of points on the map (minimum 2), or add coordinates below.';
+    }
+  }
+
+  function renderHtPointsList() {
+    if (!htPointsListEl) return;
+    htPointsListEl.innerHTML = '';
+    htDraftRows.forEach((row, idx) => {
+      const div = document.createElement('div');
+      div.className = 'ht-point-row';
+
+      const numBadge = document.createElement('span');
+      numBadge.className = 'ht-pt-num';
+      numBadge.textContent = String(idx + 1);
+
+      const latInput = document.createElement('input');
+      latInput.type = 'number';
+      latInput.step = 'any';
+      latInput.placeholder = `P${idx + 1} Lat`;
+      latInput.value = row.lat;
+      latInput.addEventListener('input', () => {
+        htDraftRows[idx].lat = latInput.value;
+        syncPointsFromDraftRows();
+      });
+
+      const lngInput = document.createElement('input');
+      lngInput.type = 'number';
+      lngInput.step = 'any';
+      lngInput.placeholder = `P${idx + 1} Lng`;
+      lngInput.value = row.lng;
+      lngInput.addEventListener('input', () => {
+        htDraftRows[idx].lng = lngInput.value;
+        syncPointsFromDraftRows();
+      });
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'ht-pt-del';
+      delBtn.title = 'Remove point';
+      delBtn.textContent = '×';
+      delBtn.disabled = htDraftRows.length <= 2;
+      delBtn.addEventListener('click', () => {
+        if (htDraftRows.length <= 2) return;
+        htDraftRows.splice(idx, 1);
+        renderHtPointsList();
+        syncPointsFromDraftRows();
+      });
+
+      div.appendChild(numBadge);
+      div.appendChild(latInput);
+      div.appendChild(lngInput);
+      div.appendChild(delBtn);
+      htPointsListEl.appendChild(div);
+    });
+  }
+
   function updateLinesCount(){
     const n = Object.keys(savedLines).length;
     lineCountEl.textContent = n + (n === 1 ? ' line logged' : ' lines logged');
   }
 
   function clearHtDrawing(){
-    if (htMarkerA) { htMarkerA.remove(); htMarkerA = null; }
-    if (htMarkerB) { htMarkerB.remove(); htMarkerB = null; }
-    htPointA = null;
-    htPointB = null;
-    htLatA.value = ''; htLngA.value = '';
-    htLatB.value = ''; htLngB.value = '';
+    for (const m of htMarkers) m.remove();
+    htMarkers = [];
+    htPoints = [];
+    htDraftRows = [{ lat: '', lng: '' }, { lat: '', lng: '' }];
     htLineName.value = '';
     htSaveBtn.style.display = 'none';
     const src = map.getSource('ht-preview-source');
     if (src) src.setData({ type: 'FeatureCollection', features: [] });
-    htHint.textContent = 'Click two points on the map, or type in both points\' coordinates below, then draw the line.';
+    if (htPointCountEl) htPointCountEl.textContent = '0 points';
+    htHint.textContent = 'Click any number of points on the map (minimum 2), or add coordinates below.';
+    renderHtPointsList();
   }
 
   function drawPreviewLine(){
@@ -995,39 +1382,70 @@
         paint: { 'line-color': '#B23A2E', 'line-width': 3, 'line-dasharray': [2, 1.5] }
       });
     }
-    if (!htPointA || !htPointB) return;
+    if (htPoints.length < 2) return;
     map.getSource('ht-preview-source').setData({
       type: 'FeatureCollection',
       features: [{
         type: 'Feature',
         properties: {},
-        geometry: { type: 'LineString', coordinates: [[htPointA.lng, htPointA.lat], [htPointB.lng, htPointB.lat]] }
+        geometry: {
+          type: 'LineString',
+          coordinates: htPoints.map(p => [p.lng, p.lat])
+        }
       }]
     });
     htSaveBtn.style.display = 'inline-block';
-    htHint.textContent = 'Line drawn — save it to log this high tension line, or cancel to discard.';
+    htHint.textContent = `${htPoints.length} points connected — click map to keep adding points, or Save.`;
   }
 
   function handleHtLineClick(lngLat){
-    if (!htPointA){
-      htPointA = { lat: lngLat.lat, lng: lngLat.lng };
-      htLatA.value = lngLat.lat.toFixed(5);
-      htLngA.value = lngLat.lng.toFixed(5);
-      if (htMarkerA) htMarkerA.remove();
-      htMarkerA = makeHtPointMarker('A', [lngLat.lng, lngLat.lat]);
-      htHint.textContent = 'Point A set. Now click the second point on the map (point B).';
-    } else if (!htPointB){
-      htPointB = { lat: lngLat.lat, lng: lngLat.lng };
-      htLatB.value = lngLat.lat.toFixed(5);
-      htLngB.value = lngLat.lng.toFixed(5);
-      if (htMarkerB) htMarkerB.remove();
-      htMarkerB = makeHtPointMarker('B', [lngLat.lng, lngLat.lat]);
-      drawPreviewLine();
+    const latStr = lngLat.lat.toFixed(5);
+    const lngStr = lngLat.lng.toFixed(5);
+    const emptyIdx = htDraftRows.findIndex(r => String(r.lat).trim() === '' && String(r.lng).trim() === '');
+    if (emptyIdx !== -1) {
+      htDraftRows[emptyIdx] = { lat: latStr, lng: lngStr };
     } else {
-      // Both points already set — start over with a fresh point A
-      clearHtDrawing();
-      handleHtLineClick(lngLat);
+      htDraftRows.push({ lat: latStr, lng: lngStr });
     }
+    renderHtPointsList();
+    syncPointsFromDraftRows();
+    if (htPointsListEl) {
+      htPointsListEl.scrollTop = htPointsListEl.scrollHeight;
+    }
+  }
+
+  renderHtPointsList();
+
+  if (htAddPointBtn) {
+    htAddPointBtn.addEventListener('click', () => {
+      htDraftRows.push({ lat: '', lng: '' });
+      renderHtPointsList();
+      if (htPointsListEl) {
+        htPointsListEl.scrollTop = htPointsListEl.scrollHeight;
+      }
+    });
+  }
+
+  if (htUndoPointBtn) {
+    htUndoPointBtn.addEventListener('click', () => {
+      // Find last non-empty row or pop if > 2 rows
+      let lastFilled = -1;
+      for (let i = htDraftRows.length - 1; i >= 0; i--) {
+        if (String(htDraftRows[i].lat).trim() !== '' || String(htDraftRows[i].lng).trim() !== '') {
+          lastFilled = i;
+          break;
+        }
+      }
+      if (htDraftRows.length > 2 && lastFilled === htDraftRows.length - 1) {
+        htDraftRows.pop();
+      } else if (lastFilled !== -1) {
+        htDraftRows[lastFilled] = { lat: '', lng: '' };
+      } else if (htDraftRows.length > 2) {
+        htDraftRows.pop();
+      }
+      renderHtPointsList();
+      syncPointsFromDraftRows();
+    });
   }
 
   htLineModeBtn.addEventListener('click', function(){
@@ -1037,36 +1455,54 @@
     if (htLineMode){
       if (tempMarker) { tempMarker.remove(); tempMarker = null; }
       ensureHtMapLayers();
+      renderHtPointsList();
     } else {
       clearHtDrawing();
     }
   });
 
   htDrawBtn.addEventListener('click', function(){
-    const lat1 = parseFloat(htLatA.value), lng1 = parseFloat(htLngA.value);
-    const lat2 = parseFloat(htLatB.value), lng2 = parseFloat(htLngB.value);
-    if ([lat1, lng1, lat2, lng2].some(isNaN) || lat1 < -90 || lat1 > 90 || lat2 < -90 || lat2 > 90 || lng1 < -180 || lng1 > 180 || lng2 < -180 || lng2 > 180){
-      alert('Please enter valid Latitude (-90 to 90) and Longitude (-180 to 180) for both points.');
+    const parsed = [];
+    for (let i = 0; i < htDraftRows.length; i++) {
+      const r = htDraftRows[i];
+      const latEmpty = String(r.lat).trim() === '';
+      const lngEmpty = String(r.lng).trim() === '';
+      if (latEmpty && lngEmpty) continue;
+      const lat = parseFloat(r.lat);
+      const lng = parseFloat(r.lng);
+      if (!isValidLatLng(lat, lng)) {
+        alert(`Please enter valid Latitude (-90 to 90) and Longitude (-180 to 180) for Point ${i + 1}.`);
+        return;
+      }
+      parsed.push({ lat, lng });
+    }
+    if (parsed.length < 2) {
+      alert('Please enter or click at least 2 valid points to draw a high tension line.');
       return;
     }
-    if (htMarkerA) htMarkerA.remove();
-    if (htMarkerB) htMarkerB.remove();
-    htPointA = { lat: lat1, lng: lng1 };
-    htPointB = { lat: lat2, lng: lng2 };
-    htMarkerA = makeHtPointMarker('A', [lng1, lat1]);
-    htMarkerB = makeHtPointMarker('B', [lng2, lat2]);
+    htPoints = parsed;
+    syncHtMarkersFromPoints();
     ensureHtMapLayers();
     drawPreviewLine();
-    const bounds = new maplibregl.LngLatBounds([lng1, lat1], [lng1, lat1]).extend([lng2, lat2]);
+    const bounds = new maplibregl.LngLatBounds(
+      [parsed[0].lng, parsed[0].lat],
+      [parsed[0].lng, parsed[0].lat]
+    );
+    parsed.forEach(p => bounds.extend([p.lng, p.lat]));
     map.fitBounds(bounds, { padding: 80, maxZoom: 15, duration: 600 });
   });
 
   htSaveBtn.addEventListener('click', async function(){
-    if (!htPointA || !htPointB) return;
+    if (htPoints.length < 2) {
+      alert('Add at least 2 points before saving.');
+      return;
+    }
+    if (!currentUser) {
+      openAuthModal('login', 'Sign in to save this high tension line.', () => htSaveBtn.click());
+      return;
+    }
 
     const name = htLineName.value.trim();
-    const lat1 = htPointA.lat, lng1 = htPointA.lng;
-    const lat2 = htPointB.lat, lng2 = htPointB.lng;
 
     htSaveBtn.disabled = true;
     htSaveBtn.textContent = 'Saving…';
@@ -1074,18 +1510,24 @@
     try {
       const fd = new FormData();
       fd.append('name', name);
-      fd.append('lat1', String(lat1));
-      fd.append('lng1', String(lng1));
-      fd.append('lat2', String(lat2));
-      fd.append('lng2', String(lng2));
+      fd.append('points', JSON.stringify(htPoints));
+      fd.append('lat1', String(htPoints[0].lat));
+      fd.append('lng1', String(htPoints[0].lng));
+      fd.append('lat2', String(htPoints[htPoints.length - 1].lat));
+      fd.append('lng2', String(htPoints[htPoints.length - 1].lng));
 
       const res = await fetch('/submit-line', { method: 'POST', body: fd });
       const data = await res.json();
+      if (res.status === 401) {
+        htSaveBtn.disabled = false;
+        htSaveBtn.textContent = 'Save high tension line';
+        openAuthModal('login', data.error || 'Please sign in first.');
+        return;
+      }
       if (!res.ok || !data.success) {
         throw new Error(data.error || ('HTTP ' + res.status));
       }
-      
-      // Reload lines from DB to get the real ID
+
       await loadLines();
     } catch (err) {
       console.error('Save failed', err);
@@ -1123,7 +1565,7 @@
       const res = await fetch('/lines');
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const lines = await res.json();
-      
+
       const liveIds = new Set();
       for (const row of lines) {
         const id = String(row.id);
@@ -1132,10 +1574,15 @@
           name: row.name,
           lat1: row.lat1, lng1: row.lng1,
           lat2: row.lat2, lng2: row.lng2,
+          points: Array.isArray(row.points) && row.points.length >= 2
+            ? row.points
+            : [{ lat: row.lat1, lng: row.lng1 }, { lat: row.lat2, lng: row.lng2 }],
+          createdByName: row.created_by_name || null,
+          createdAt: row.created_at || null,
           loggedAt: new Date(row.created_at).getTime()
         };
       }
-      
+
       for (const id of Object.keys(savedLines)) {
         if (!liveIds.has(id)) delete savedLines[id];
       }
@@ -1639,7 +2086,98 @@
     }
   }
 
+  function clearFleetMarkers() {
+    if (fleetPollTimer) {
+      clearInterval(fleetPollTimer);
+      fleetPollTimer = null;
+    }
+    followedEsn = null;
+    latestFleetTrails = {};
+    for (const esn of Object.keys(aircraftMarkers)) {
+      if (aircraftMarkers[esn].animFrame) cancelAnimationFrame(aircraftMarkers[esn].animFrame);
+      if (aircraftMarkers[esn].popup.isOpen()) aircraftMarkers[esn].popup.remove();
+      aircraftMarkers[esn].marker.remove();
+      delete aircraftMarkers[esn];
+    }
+    const src = map.getSource('aircraft-trails-source');
+    if (src) src.setData({ type: 'FeatureCollection', features: [] });
+  }
+
+  function renderFleetLockedState() {
+    if (!fleetListEl) return;
+    if (fleetRefreshBtn) fleetRefreshBtn.style.display = 'none';
+    if (fleetToggleBtn) fleetToggleBtn.classList.remove('active');
+
+    if (!currentUser) {
+      if (fleetCountEl) fleetCountEl.textContent = 'Fleet locked (login required)';
+      fleetListEl.innerHTML = `
+        <div class="fleet-lock-card">
+          <span>🔒 Sign in to request or view the live aircraft fleet.</span>
+          <button type="button" class="fleet-lock-btn" id="fleetSignInBtn">Sign In</button>
+        </div>
+      `;
+      const btn = document.getElementById('fleetSignInBtn');
+      if (btn) {
+        btn.addEventListener('click', () => openAuthModal('login', 'Sign in to access the Live Aircraft Fleet.'));
+      }
+      return;
+    }
+
+    if (!canViewFleet()) {
+      if (fleetCountEl) fleetCountEl.textContent = 'Fleet locked (approval required)';
+      if (currentUser.fleet_requested) {
+        fleetListEl.innerHTML = `
+          <div class="fleet-lock-card">
+            <span>⏳ Fleet access requested. Waiting for the Authorizer to approve your account.</span>
+          </div>
+        `;
+      } else {
+        fleetListEl.innerHTML = `
+          <div class="fleet-lock-card">
+            <span>🔒 Authorizer approval is required to view live aircraft positions.</span>
+            <button type="button" class="fleet-lock-btn" id="requestFleetAccessBtn">Request Access</button>
+          </div>
+        `;
+        const btn = document.getElementById('requestFleetAccessBtn');
+        if (btn) {
+          btn.addEventListener('click', requestFleetAccess);
+        }
+      }
+    }
+  }
+
+  async function requestFleetAccess() {
+    try {
+      const res = await fetch('/auth/request-fleet', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Request failed');
+      if (data.user) currentUser = data.user;
+      renderFleetLockedState();
+    } catch (err) {
+      alert('Could not request access: ' + err.message);
+    }
+  }
+
+  function refreshFleetAccessState() {
+    if (canViewFleet()) {
+      if (fleetRefreshBtn) fleetRefreshBtn.style.display = 'inline-block';
+      setFleetVisibility(fleetVisible);
+      startFleetPolling();
+    } else {
+      clearFleetMarkers();
+      if (fleetPanel) fleetPanel.classList.remove('hidden');
+      renderFleetLockedState();
+    }
+  }
+
   function setFleetVisibility(visible) {
+    if (!canViewFleet()) {
+      fleetVisible = false;
+      if (fleetToggleBtn) fleetToggleBtn.classList.remove('active');
+      if (fleetPanel) fleetPanel.classList.remove('hidden');
+      renderFleetLockedState();
+      return;
+    }
     fleetVisible = visible;
     if (fleetToggleBtn) fleetToggleBtn.classList.toggle('active', visible);
     if (fleetPanel) fleetPanel.classList.toggle('hidden', !visible);
@@ -1655,8 +2193,18 @@
   }
 
   async function loadLiveFleet(force = false) {
+    if (!canViewFleet()) {
+      clearFleetMarkers();
+      renderFleetLockedState();
+      return;
+    }
     try {
       const res = await fetch(force ? '/aircraft?force=1' : '/aircraft');
+      if (res.status === 401 || res.status === 403) {
+        clearFleetMarkers();
+        await fetchAuthMe();
+        return;
+      }
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const payload = await res.json();
 
@@ -1687,23 +2235,33 @@
   }
 
   function startFleetPolling() {
+    if (!canViewFleet()) return;
     loadLiveFleet();
     if (fleetPollTimer) clearInterval(fleetPollTimer);
     fleetPollTimer = setInterval(() => {
-      if (fleetVisible && !document.hidden) {
+      if (fleetVisible && !document.hidden && canViewFleet()) {
         loadLiveFleet();
       }
     }, FLEET_POLL_INTERVAL_MS);
   }
 
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && fleetVisible) {
+    if (!document.hidden && fleetVisible && canViewFleet()) {
       loadLiveFleet();
     }
   });
 
   if (fleetToggleBtn) {
     fleetToggleBtn.addEventListener('click', () => {
+      if (!currentUser) {
+        openAuthModal('login', 'Sign in to view the Live Aircraft Fleet (Authorizer approval required).');
+        return;
+      }
+      if (!canViewFleet()) {
+        if (fleetPanel) fleetPanel.classList.remove('hidden');
+        renderFleetLockedState();
+        return;
+      }
       setFleetVisibility(!fleetVisible);
       if (fleetVisible) loadLiveFleet();
     });
@@ -1711,18 +2269,361 @@
 
   if (fleetRefreshBtn) {
     fleetRefreshBtn.addEventListener('click', () => {
-      loadLiveFleet(true);
+      if (canViewFleet()) loadLiveFleet(true);
     });
   }
 
-  map.on('load', function(){
+  // --- AUTH, FORGOT PASSWORD & AUTHORIZER UI HANDLERS ---
+  if (authBtn) {
+    authBtn.addEventListener('click', () => {
+      if (!currentUser) {
+        openAuthModal('login');
+      } else {
+        openAccountModal();
+      }
+    });
+  }
+
+  function openAccountModal() {
+    if (!currentUser) return;
+    const fleetStatus = currentUser.role === 'authorizer'
+      ? 'Approved (Authorizer)'
+      : currentUser.fleet_access
+        ? 'Approved'
+        : currentUser.fleet_requested
+          ? 'Pending Authorizer approval'
+          : 'Not approved';
+    accountDetails.innerHTML = `
+      <div class="account-row"><span class="account-row-label">Name</span><span>${escapeHtml(currentUser.name)}</span></div>
+      <div class="account-row"><span class="account-row-label">Email</span><span>${escapeHtml(currentUser.email)}</span></div>
+      <div class="account-row"><span class="account-row-label">Role</span><span>${currentUser.role === 'authorizer' ? 'Authorizer' : 'User'}</span></div>
+      <div class="account-row"><span class="account-row-label">Live Fleet</span><span>${escapeHtml(fleetStatus)}</span></div>
+      ${!canViewFleet() && !currentUser.fleet_requested ? `<button type="button" class="btn btn-primary" id="acctReqFleetBtn" style="margin-top:6px;">Request Live Fleet Access</button>` : ''}
+    `;
+    const reqBtn = document.getElementById('acctReqFleetBtn');
+    if (reqBtn) {
+      reqBtn.addEventListener('click', async () => {
+        await requestFleetAccess();
+        openAccountModal();
+      });
+    }
+    accountOverlay.classList.add('open');
+  }
+
+  document.getElementById('authModalCloseX').addEventListener('click', closeAuthModal);
+  document.getElementById('authCancelBtn1').addEventListener('click', closeAuthModal);
+  document.getElementById('authCancelBtn2').addEventListener('click', closeAuthModal);
+  document.getElementById('showRegisterBtn').addEventListener('click', () => { clearAuthFeedback(); showAuthView('register'); });
+  document.getElementById('showLoginBtn1').addEventListener('click', () => { clearAuthFeedback(); showAuthView('login'); });
+  document.getElementById('showLoginBtn2').addEventListener('click', () => { clearAuthFeedback(); showAuthView('login'); });
+  document.getElementById('showForgotBtn').addEventListener('click', () => {
+    clearAuthFeedback();
+    document.getElementById('forgotStep2').style.display = 'none';
+    showAuthView('forgot');
+  });
+
+  if (regClaimAuthorizer) {
+    regClaimAuthorizer.addEventListener('change', () => {
+      regAuthorizerKeyWrap.style.display =
+        regClaimAuthorizer.checked && authMeta.requiresSetupKey ? 'block' : 'none';
+    });
+  }
+
+  document.getElementById('loginForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    clearAuthFeedback();
+    const btn = document.getElementById('loginSubmitBtn');
+    btn.disabled = true;
+    btn.textContent = 'Signing in…';
+    try {
+      const res = await fetch('/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: document.getElementById('loginEmail').value.trim(),
+          password: document.getElementById('loginPassword').value
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Sign in failed');
+
+      const nextAction = pendingActionAfterLogin;
+      closeAuthModal();
+      document.getElementById('loginForm').reset();
+      await fetchAuthMe();
+      if (nextAction) nextAction();
+    } catch (err) {
+      authError.textContent = err.message;
+      authError.style.display = 'block';
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Sign In';
+    }
+  });
+
+  document.getElementById('registerForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    clearAuthFeedback();
+    const btn = document.getElementById('registerSubmitBtn');
+    btn.disabled = true;
+    btn.textContent = 'Creating…';
+    try {
+      const res = await fetch('/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: document.getElementById('regName').value.trim(),
+          email: document.getElementById('regEmail').value.trim(),
+          password: document.getElementById('regPassword').value,
+          security_question: document.getElementById('regSecQuestion').value.trim(),
+          security_answer: document.getElementById('regSecAnswer').value.trim(),
+          claim_authorizer: regClaimAuthorizer ? regClaimAuthorizer.checked : false,
+          authorizer_key: document.getElementById('regAuthorizerKey').value.trim()
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Registration failed');
+
+      const nextAction = pendingActionAfterLogin;
+      closeAuthModal();
+      document.getElementById('registerForm').reset();
+      await fetchAuthMe();
+      if (nextAction) nextAction();
+    } catch (err) {
+      authError.textContent = err.message;
+      authError.style.display = 'block';
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Create Account';
+    }
+  });
+
+  document.getElementById('forgotLookupBtn').addEventListener('click', async () => {
+    clearAuthFeedback();
+    const email = document.getElementById('forgotEmail').value.trim();
+    if (!email) {
+      authError.textContent = 'Enter your account email first.';
+      authError.style.display = 'block';
+      return;
+    }
+    try {
+      const res = await fetch('/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'lookup', email })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Lookup failed');
+
+      document.getElementById('forgotStep2').style.display = 'block';
+      const qBox = document.getElementById('forgotQuestionBox');
+      if (data.hasSecurityQuestion && data.securityQuestion) {
+        document.getElementById('forgotQuestionText').textContent = data.securityQuestion;
+        qBox.style.display = 'block';
+      } else {
+        qBox.style.display = 'none';
+      }
+    } catch (err) {
+      authError.textContent = err.message;
+      authError.style.display = 'block';
+    }
+  });
+
+  document.getElementById('forgotResetByQuestionBtn').addEventListener('click', async () => {
+    clearAuthFeedback();
+    try {
+      const res = await fetch('/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'verify-question',
+          email: document.getElementById('forgotEmail').value.trim(),
+          security_answer: document.getElementById('forgotSecAnswer').value.trim(),
+          new_password: document.getElementById('forgotNewPassQ').value
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Reset failed');
+      authSuccess.textContent = data.message || 'Password updated!';
+      authSuccess.style.display = 'block';
+      showAuthView('login');
+    } catch (err) {
+      authError.textContent = err.message;
+      authError.style.display = 'block';
+    }
+  });
+
+  document.getElementById('forgotRequestCodeBtn').addEventListener('click', async () => {
+    clearAuthFeedback();
+    try {
+      const res = await fetch('/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'request-reset',
+          email: document.getElementById('forgotEmail').value.trim()
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not request reset');
+      authSuccess.textContent = data.message || 'Reset request submitted.';
+      authSuccess.style.display = 'block';
+    } catch (err) {
+      authError.textContent = err.message;
+      authError.style.display = 'block';
+    }
+  });
+
+  document.getElementById('forgotResetByCodeBtn').addEventListener('click', async () => {
+    clearAuthFeedback();
+    try {
+      const res = await fetch('/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'reset-with-code',
+          email: document.getElementById('forgotEmail').value.trim(),
+          reset_code: document.getElementById('forgotResetCode').value.trim(),
+          new_password: document.getElementById('forgotNewPassCode').value
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Reset failed');
+      authSuccess.textContent = data.message || 'Password updated!';
+      authSuccess.style.display = 'block';
+      showAuthView('login');
+    } catch (err) {
+      authError.textContent = err.message;
+      authError.style.display = 'block';
+    }
+  });
+
+  document.getElementById('accountCloseX').addEventListener('click', () => accountOverlay.classList.remove('open'));
+  document.getElementById('accountCloseBtn').addEventListener('click', () => accountOverlay.classList.remove('open'));
+  document.getElementById('logoutBtn').addEventListener('click', async () => {
+    await fetch('/auth/logout', { method: 'POST' });
+    accountOverlay.classList.remove('open');
+    await fetchAuthMe();
+  });
+
+  // Authorizer panel
+  const generatedCodesByUser = {};
+  async function loadAuthorizerUsers() {
+    authorizerUsersList.innerHTML = '<p class="fleet-empty">Loading users…</p>';
+    try {
+      const res = await fetch('/auth/users');
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to load users');
+      const users = data.users || [];
+      if (users.length === 0) {
+        authorizerUsersList.innerHTML = '<p class="fleet-empty">No users registered yet.</p>';
+        return;
+      }
+      authorizerUsersList.innerHTML = '';
+      for (const u of users) {
+        const isSelfAuth = u.role === 'authorizer';
+        const hasFleet = isSelfAuth || u.fleet_access === 1;
+        const fleetPill = hasFleet
+          ? '<span class="auth-pill ok">Fleet: Approved</span>'
+          : u.fleet_requested === 1
+            ? '<span class="auth-pill pending">Fleet: Requested</span>'
+            : '<span class="auth-pill off">Fleet: No Access</span>';
+
+        const card = document.createElement('div');
+        card.className = 'authorizer-user-card';
+        card.innerHTML = `
+          <div class="auth-user-top">
+            <div>
+              <div class="auth-user-name">${escapeHtml(u.name)}</div>
+              <div class="auth-user-email">${escapeHtml(u.email)}</div>
+            </div>
+            <div class="auth-user-badges">
+              ${isSelfAuth ? '<span class="auth-pill role">Authorizer</span>' : ''}
+              ${fleetPill}
+              ${u.reset_requested === 1 ? '<span class="auth-pill pending">Reset Requested</span>' : ''}
+            </div>
+          </div>
+          ${generatedCodesByUser[u.id] ? `<div class="reset-code-banner">One-time reset code: <strong>${escapeHtml(generatedCodesByUser[u.id])}</strong> (valid 30 min)</div>` : ''}
+          <div class="auth-user-actions">
+            ${!isSelfAuth ? `
+              <button type="button" class="pop-btn ${hasFleet ? 'pop-btn-del' : 'pop-btn-edit'}" data-fleet-uid="${u.id}" data-grant="${hasFleet ? '0' : '1'}">
+                ${hasFleet ? 'Revoke Fleet Access' : 'Approve Fleet Access'}
+              </button>
+            ` : ''}
+            <button type="button" class="pop-btn" style="border:1px solid var(--line-strong);background:#fff;color:var(--ink);" data-reset-uid="${u.id}">
+              🔑 Generate Reset Code
+            </button>
+          </div>
+        `;
+        authorizerUsersList.appendChild(card);
+      }
+
+      authorizerUsersList.querySelectorAll('[data-fleet-uid]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const uid = Number(btn.getAttribute('data-fleet-uid'));
+          const grant = btn.getAttribute('data-grant') === '1';
+          btn.disabled = true;
+          try {
+            const res = await fetch('/auth/users', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action: 'set-fleet-access', user_id: uid, fleet_access: grant })
+            });
+            const d = await res.json();
+            if (!res.ok) throw new Error(d.error || 'Update failed');
+            await loadAuthorizerUsers();
+            await refreshAuthorizerBadge();
+          } catch (err) {
+            alert(err.message);
+            btn.disabled = false;
+          }
+        });
+      });
+
+      authorizerUsersList.querySelectorAll('[data-reset-uid]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const uid = Number(btn.getAttribute('data-reset-uid'));
+          btn.disabled = true;
+          try {
+            const res = await fetch('/auth/users', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action: 'generate-reset-code', user_id: uid })
+            });
+            const d = await res.json();
+            if (!res.ok) throw new Error(d.error || 'Could not generate code');
+            generatedCodesByUser[uid] = d.reset_code;
+            await loadAuthorizerUsers();
+            await refreshAuthorizerBadge();
+          } catch (err) {
+            alert(err.message);
+            btn.disabled = false;
+          }
+        });
+      });
+    } catch (err) {
+      authorizerUsersList.innerHTML = `<p class="fleet-empty" style="color:var(--red);">${escapeHtml(err.message)}</p>`;
+    }
+  }
+
+  if (authorizerBtn) {
+    authorizerBtn.addEventListener('click', () => {
+      authorizerOverlay.classList.add('open');
+      loadAuthorizerUsers();
+    });
+  }
+  document.getElementById('authorizerCloseX').addEventListener('click', () => authorizerOverlay.classList.remove('open'));
+  document.getElementById('authorizerCloseBtn').addEventListener('click', () => authorizerOverlay.classList.remove('open'));
+  document.getElementById('authorizerRefreshBtn').addEventListener('click', loadAuthorizerUsers);
+
+  map.on('load', async function(){
     // Cables are NOT auto-loaded on startup — they are lazy-loaded on first toggle click
     ensureHtMapLayers();
     ensureAircraftTrailLayers();
+    await fetchAuthMe();
     loadPins();
     loadLines();
     loadCameras();
-    startFleetPolling();
 
     // Deep-link: if URL has ?lat=&lng=&zoom= (from submissions list), fly to that location
     const urlParams = new URLSearchParams(window.location.search);

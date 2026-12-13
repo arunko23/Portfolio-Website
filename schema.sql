@@ -1,7 +1,36 @@
+DROP TABLE IF EXISTS submission_logs;
+DROP TABLE IF EXISTS sessions;
+DROP TABLE IF EXISTS users;
 DROP TABLE IF EXISTS submissions;
 DROP TABLE IF EXISTS locations;
 DROP TABLE IF EXISTS risks;
 DROP TABLE IF EXISTS ht_lines;
+
+CREATE TABLE users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    email TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    password_salt TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'user', -- 'authorizer' or 'user'
+    fleet_access INTEGER NOT NULL DEFAULT 0,
+    fleet_requested INTEGER NOT NULL DEFAULT 0,
+    security_question TEXT,
+    security_answer_hash TEXT,
+    security_answer_salt TEXT,
+    reset_token TEXT,
+    reset_token_expires_at TEXT,
+    reset_requested INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE sessions (
+    token TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    expires_at TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
 
 CREATE TABLE ht_lines (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -10,6 +39,9 @@ CREATE TABLE ht_lines (
     lng1 REAL NOT NULL,
     lat2 REAL NOT NULL,
     lng2 REAL NOT NULL,
+    points TEXT, -- JSON array of { lat, lng } for any number of vertices
+    created_by_user_id INTEGER,
+    created_by_name TEXT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -44,13 +76,35 @@ CREATE TABLE submissions (
     size_risk_id INTEGER NOT NULL,
     remarks TEXT,
     image_url TEXT,
+    created_by_user_id INTEGER,
+    created_by_name TEXT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT,
     FOREIGN KEY (location_id) REFERENCES locations(id),
     FOREIGN KEY (obstacle_risk_id) REFERENCES risks(id),
     FOREIGN KEY (burnout_risk_id) REFERENCES risks(id),
     FOREIGN KEY (animal_risk_id) REFERENCES risks(id),
     FOREIGN KEY (security_risk_id) REFERENCES risks(id),
     FOREIGN KEY (size_risk_id) REFERENCES risks(id)
+);
+
+CREATE TABLE submission_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    submission_id INTEGER NOT NULL,
+    action TEXT NOT NULL, -- 'created' or 'updated'
+    sector_name TEXT NOT NULL,
+    pic TEXT NOT NULL,
+    obstacle_risk TEXT NOT NULL,
+    burnout_risk TEXT NOT NULL,
+    animal_risk TEXT NOT NULL,
+    security_risk TEXT NOT NULL,
+    size_risk TEXT NOT NULL,
+    remarks TEXT,
+    image_url TEXT,
+    logged_by_user_id INTEGER,
+    logged_by_name TEXT,
+    logged_at TEXT NOT NULL,
+    FOREIGN KEY (submission_id) REFERENCES submissions(id) ON DELETE CASCADE
 );
 
 -- Seed initial risks data

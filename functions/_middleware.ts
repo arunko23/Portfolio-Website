@@ -16,8 +16,8 @@ export const onRequest: PagesFunction = async (context) => {
     return new Response(null, {
       headers: {
         "Access-Control-Allow-Origin": "*",
-        "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-        "Access-Control-Allow-Headers": "Content-Type",
+        "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+        "Access-Control-Allow-Headers": "Content-Type, Authorization",
       },
     });
   }
@@ -28,8 +28,8 @@ export const onRequest: PagesFunction = async (context) => {
   // Add CORS headers to the response
   const corsHeaders = new Headers(response.headers);
   corsHeaders.set("Access-Control-Allow-Origin", "*");
-  corsHeaders.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-  corsHeaders.set("Access-Control-Allow-Headers", "Content-Type");
+  corsHeaders.set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+  corsHeaders.set("Access-Control-Allow-Headers", "Content-Type, Authorization");
 
   return new Response(response.body, {
     status: response.status,

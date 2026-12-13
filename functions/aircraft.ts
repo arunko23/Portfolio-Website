@@ -1,4 +1,6 @@
-interface Env {
+import { AuthEnv, getSessionUser, jsonResponse } from "./_shared/auth";
+
+interface Env extends AuthEnv {
   DB: D1Database;
   // v2track AFF JSON credentials — stored as Cloudflare Pages encrypted secrets:
   //   wrangler pages secret put V2TRACK_USER
@@ -356,6 +358,33 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
   const { request, env } = context;
 
   try {
+    const authUser = await getSessionUser(request, env);
+    if (!authUser) {
+      return jsonResponse(
+        {
+          error: "Login required to view live fleet",
+          authRequired: true,
+          aircraft: [],
+          trails: {},
+          servers: [],
+        },
+        401
+      );
+    }
+    if (authUser.role !== "authorizer" && authUser.fleet_access !== 1) {
+      return jsonResponse(
+        {
+          error: "Live fleet access requires authorizer approval",
+          accessDenied: true,
+          fleetRequested: authUser.fleet_requested === 1,
+          aircraft: [],
+          trails: {},
+          servers: [],
+        },
+        403
+      );
+    }
+
     await ensureV2TrackTables(env.DB);
 
     const user = env.V2TRACK_USER?.trim();

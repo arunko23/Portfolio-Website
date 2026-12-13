@@ -276,9 +276,11 @@
   }
 
   /* MapLibre Popup Styling */
-  .maplibregl-popup-content{ border-radius:8px; font-family:'Inter',sans-serif; padding:12px 14px; width:240px !important; box-shadow:0 4px 14px rgba(0,0,0,0.18); }
+  .maplibregl-popup-content{ border-radius:8px; font-family:'Inter',sans-serif; padding:12px 14px; width:280px !important; max-width:calc(100vw - 36px) !important; max-height:68vh; overflow-y:auto; box-shadow:0 4px 14px rgba(0,0,0,0.18); }
   .pop-title{ font-family:'Fraunces',serif; font-weight:600; font-size:16px; margin:0 0 2px; color:var(--ink); }
-  .pop-pic{ font-size:12px; color:var(--ink-soft); margin:0 0 8px; }
+  .pop-pic{ font-size:12px; color:var(--ink-soft); margin:0 0 6px; }
+  .pop-meta-time{ font-size:11px; color:var(--ink-soft); margin:0 0 8px; line-height:1.45; }
+  .pop-meta-time strong{ color:var(--ink); }
   .risk-row{ display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px; }
   .risk-chip{ font-size:10.5px; font-weight:700; letter-spacing:.02em; padding:3px 7px; border-radius:5px; }
   .risk-low{ background:var(--green-bg); color:var(--green); }
@@ -287,9 +289,12 @@
   .pop-notes{ font-size:12.5px; color:var(--ink-soft); line-height:1.4; margin:0 0 8px; white-space:pre-wrap; }
   .pop-photo{ width:100%; border-radius:6px; margin-bottom:8px; display:block; border:1px solid var(--line); }
   .pop-coords{ font-size:10.5px; color:#8B8878; margin-bottom:8px; font-family:monospace; }
+  .pop-actions{ display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px; }
   .pop-btn{ font-family:'Inter',sans-serif; font-size:12px; font-weight:600; border:none; border-radius:6px; padding:6px 10px; cursor:pointer; }
   .pop-btn-add{ background:var(--amber); color:#fff; }
   .pop-btn-add:hover{ background:#B96C15; }
+  .pop-btn-edit{ background:var(--navy); color:#fff; }
+  .pop-btn-edit:hover{ background:var(--navy-dark); }
   .pop-btn-del{ background:transparent; color:#A32D2D; border:1px solid #E8C8C8; }
   .pop-btn-del:hover{ background:#FCEBEB; }
   .pop-close{
@@ -669,11 +674,11 @@
   label{ display:block; font-size:12px; font-weight:700; color:var(--ink-soft); margin:0 0 5px; letter-spacing:.02em; text-transform:uppercase; }
   .field{ margin-bottom:1rem; }
   .field-row{ display:grid; grid-template-columns:1fr 1fr; gap:12px; }
-  input[type=text], input[type=number], select, textarea{
+  input[type=text], input[type=number], input[type=email], input[type=password], select, textarea{
     width:100%; font-family:'Inter',sans-serif; font-size:14px; padding:9px 11px;
     border:1px solid var(--line-strong); border-radius:8px; background:#fff; color:var(--ink);
   }
-  input[type=text]:focus, input[type=number]:focus, select:focus, textarea:focus{ outline:none; border-color:var(--navy); box-shadow:0 0 0 3px rgba(27,58,75,0.12); }
+  input[type=text]:focus, input[type=number]:focus, input[type=email]:focus, input[type=password]:focus, select:focus, textarea:focus{ outline:none; border-color:var(--navy); box-shadow:0 0 0 3px rgba(27,58,75,0.12); }
   textarea{ resize:vertical; min-height:64px; font-family:'Inter',sans-serif; }
   .file-drop{ border:1.5px dashed var(--line-strong); border-radius:8px; padding:12px; text-align:center; font-size:13px; color:var(--ink-soft); cursor:pointer; position:relative; }
   .file-drop input{ position:absolute; inset:0; opacity:0; cursor:pointer; }
@@ -959,4 +964,422 @@
     text-align: right;
     font-variant-numeric: tabular-nums;
   }
-</style>
+
+  /* ── Header Auth & Authorizer Badges ── */
+  .auth-hdr-btn, .authorizer-hdr-btn {
+    cursor: pointer;
+    font-family: 'Inter', sans-serif;
+  }
+  .authorizer-hdr-btn {
+    border-color: #0F766E;
+    color: #0F766E;
+    background: #F0FDFA;
+  }
+  .authorizer-hdr-btn:hover {
+    background: #CCFBF1;
+  }
+  .hdr-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 17px;
+    height: 17px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--red);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+  }
+
+  /* ── Multi-Point High Tension Line Panel ── */
+  .ht-header-row {
+    width: 100%;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .ht-point-badge {
+    flex-shrink: 0;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--red);
+    background: var(--red-bg);
+    padding: 3px 8px;
+    border-radius: 999px;
+  }
+  .ht-points-list {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 210px;
+    overflow-y: auto;
+    padding-right: 2px;
+  }
+  .ht-point-row {
+    display: grid;
+    grid-template-columns: 24px 1fr 1fr 26px;
+    gap: 6px;
+    align-items: center;
+    background: #FAF8F4;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 6px;
+  }
+  .ht-pt-num {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--red);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .ht-point-row input[type=number] {
+    padding: 6px 8px;
+    font-size: 12.5px;
+  }
+  .ht-pt-del {
+    width: 24px;
+    height: 24px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--ink-soft);
+    font-size: 14px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .ht-pt-del:hover:not(:disabled) {
+    background: var(--red-bg);
+    color: var(--red);
+  }
+  .ht-pt-del:disabled {
+    opacity: 0.3;
+    cursor: default;
+  }
+  .ht-point-actions {
+    width: 100%;
+    display: flex;
+    gap: 8px;
+  }
+  .ht-mini-btn {
+    flex: 1;
+    padding: 6px 10px;
+    border-radius: 7px;
+    border: 1px dashed var(--line-strong);
+    background: #fff;
+    color: var(--navy);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: 'Inter', sans-serif;
+  }
+  .ht-mini-btn:hover {
+    background: var(--cream);
+    border-color: var(--navy);
+  }
+  .ht-btn-row {
+    width: 100%;
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  /* ── Hazard Log History inside Popup ── */
+  .pop-logs-wrap {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
+  }
+  .pop-logs-title {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--navy);
+    margin: 0 0 6px;
+  }
+  .pop-log-item {
+    background: #FAF8F4;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 7px 8px;
+    margin-bottom: 6px;
+    font-size: 11.5px;
+    line-height: 1.4;
+  }
+  .pop-log-item:last-child {
+    margin-bottom: 0;
+  }
+  .pop-log-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 3px;
+  }
+  .pop-log-badge {
+    font-size: 9.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    padding: 1px 6px;
+    border-radius: 4px;
+  }
+  .pop-log-badge.created {
+    background: #E0E7FF;
+    color: #3730A3;
+  }
+  .pop-log-badge.updated {
+    background: #FEF3C7;
+    color: #92400E;
+  }
+  .pop-log-time {
+    font-size: 10.5px;
+    color: var(--ink-soft);
+  }
+  .pop-log-meta {
+    color: var(--ink);
+    font-weight: 600;
+    margin-bottom: 2px;
+  }
+  .pop-log-risks {
+    color: var(--ink-soft);
+    font-size: 10.5px;
+  }
+  .pop-log-remarks {
+    margin-top: 3px;
+    color: var(--ink-soft);
+    white-space: pre-wrap;
+  }
+
+  /* ── Fleet Lock Card ── */
+  .fleet-lock-card {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: var(--ink-soft);
+  }
+  .fleet-lock-btn {
+    background: #0F766E;
+    color: #fff;
+    border: none;
+    border-radius: 7px;
+    padding: 5px 11px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: 'Inter', sans-serif;
+    white-space: nowrap;
+  }
+  .fleet-lock-btn:hover {
+    background: #0D5E58;
+  }
+
+  /* ── Auth & Authorizer Modals ── */
+  .modal-x-btn {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    border: none;
+    background: transparent;
+    font-size: 24px;
+    cursor: pointer;
+    color: var(--ink-soft);
+    line-height: 1;
+  }
+  .modal-x-btn:hover { color: var(--ink); }
+  .auth-modal { max-width: 430px; }
+  .authorizer-modal { max-width: 560px; }
+  .auth-notice {
+    background: #E0F2FE;
+    color: #075985;
+    border: 1px solid #BAE6FD;
+    border-radius: 8px;
+    padding: 8px 11px;
+    font-size: 12.5px;
+    font-weight: 600;
+    margin: 0 0 12px;
+  }
+  .auth-error {
+    background: var(--red-bg);
+    color: var(--red);
+    border: 1px solid #F0B8B4;
+    border-radius: 8px;
+    padding: 8px 11px;
+    font-size: 12.5px;
+    font-weight: 600;
+    margin: 0 0 12px;
+  }
+  .auth-success {
+    background: var(--green-bg);
+    color: var(--green);
+    border: 1px solid #B7E4C7;
+    border-radius: 8px;
+    padding: 8px 11px;
+    font-size: 12.5px;
+    font-weight: 600;
+    margin: 0 0 12px;
+  }
+  .auth-inline-row {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: -6px;
+    margin-bottom: 6px;
+  }
+  .auth-link-btn {
+    background: none;
+    border: none;
+    padding: 0;
+    color: var(--navy);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: 'Inter', sans-serif;
+    text-decoration: underline;
+  }
+  .auth-link-btn:hover { color: var(--navy-dark); }
+  .auth-switch {
+    margin: 14px 0 0;
+    text-align: center;
+    font-size: 13px;
+    color: var(--ink-soft);
+  }
+  .authorizer-setup-box {
+    background: #F0FDFA;
+    border: 1px solid #99F6E4;
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin-bottom: 12px;
+  }
+  .checkbox-label {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 0;
+    font-size: 12.5px;
+    font-weight: 500;
+    text-transform: none;
+    color: var(--ink);
+    cursor: pointer;
+  }
+  .checkbox-label input {
+    margin-top: 2px;
+    flex-shrink: 0;
+  }
+  .forgot-lookup-row {
+    display: flex;
+    gap: 8px;
+  }
+  .forgot-lookup-row input { flex: 1; }
+  .forgot-box {
+    background: #FAF8F4;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 12px;
+    margin-top: 10px;
+  }
+  .forgot-box-title {
+    margin: 0 0 6px;
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--navy);
+  }
+  .forgot-q-text {
+    margin: 0 0 10px;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .account-details {
+    margin: 10px 0 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font-size: 13.5px;
+  }
+  .account-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 7px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .account-row-label {
+    color: var(--ink-soft);
+    font-weight: 600;
+  }
+  .authorizer-users-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-height: 55vh;
+    overflow-y: auto;
+  }
+  .authorizer-user-card {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 10px 12px;
+    background: #FAF8F4;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .auth-user-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .auth-user-name {
+    font-weight: 700;
+    font-size: 14px;
+    color: var(--ink);
+  }
+  .auth-user-email {
+    font-size: 12px;
+    color: var(--ink-soft);
+  }
+  .auth-user-badges {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .auth-pill {
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+  }
+  .auth-pill.ok { background: var(--green-bg); color: var(--green); }
+  .auth-pill.pending { background: var(--yellow-bg); color: var(--yellow); }
+  .auth-pill.off { background: #E2E8F0; color: #475569; }
+  .auth-pill.role { background: #E0E7FF; color: #3730A3; }
+  .auth-user-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .reset-code-banner {
+    background: #FEF3C7;
+    border: 1px solid #F59E0B;
+    color: #78350F;
+    border-radius: 7px;
+    padding: 6px 10px;
+    font-size: 12.5px;
+    font-weight: 600;
+  }

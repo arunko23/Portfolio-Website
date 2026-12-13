@@ -74,9 +74,6 @@
   const drawerCloseBtn = document.getElementById('drawerCloseBtn');
   if (drawerCloseBtn) drawerCloseBtn.addEventListener('click', () => setPanelOpen(false));
 
-  // Panel starts open on desktop/tablet, collapsed on small screens so the map is visible first.
-  setPanelOpen(window.innerWidth > MOBILE_BREAKPOINT);
-
   // Keep MapLibre's canvas correctly sized as the panel opens/closes and the window resizes.
   window.addEventListener('resize', () => map.resize());
   controlPanel.addEventListener('transitionend', (e) => {
@@ -1300,17 +1297,20 @@
   const htPickMapBtn = document.getElementById('htPickMapBtn');
 
   function syncHtFloatingBar() {
-    if (!htFloatingBar || typeof htLineMode === 'undefined') return;
-    const showBar = htLineMode && !isPanelOpen();
-    htFloatingBar.style.display = showBar ? 'flex' : 'none';
-    if (htBarStatus) {
+    const bar = document.getElementById('htFloatingBar');
+    if (!bar) return;
+    const showBar = Boolean(htLineMode) && !isPanelOpen();
+    bar.style.display = showBar ? 'flex' : 'none';
+    const statusEl = document.getElementById('htBarStatus');
+    if (statusEl) {
       const n = Array.isArray(htPoints) ? htPoints.length : 0;
-      htBarStatus.textContent = n === 0
+      statusEl.textContent = n === 0
         ? '⚡ Tap map to add points'
         : `⚡ ${n} ${n === 1 ? 'point' : 'points'} — tap map for more`;
     }
-    if (htBarReviewBtn) {
-      htBarReviewBtn.textContent = (Array.isArray(htPoints) && htPoints.length >= 2) ? 'Review & Save' : 'Open Panel';
+    const reviewEl = document.getElementById('htBarReviewBtn');
+    if (reviewEl) {
+      reviewEl.textContent = (Array.isArray(htPoints) && htPoints.length >= 2) ? 'Review & Save' : 'Open Panel';
     }
   }
 
@@ -3037,6 +3037,9 @@
       handleAssistantQuery(chip.getAttribute('data-q') || chip.textContent);
     });
   });
+
+  // Panel starts open on desktop/tablet, collapsed on small screens so the map is visible first.
+  setPanelOpen(window.innerWidth > MOBILE_BREAKPOINT);
 
   map.on('load', async function(){
     // Cables are NOT auto-loaded on startup — they are lazy-loaded on first toggle click

@@ -1,13 +1,13 @@
 {
-  "name": "Kailash MapLocate",
+  "name": "MapLocate",
   "short_name": "MapLocate",
   "description": "Live helicopter fleet tracking and sector hazard log",
-  "start_url": "/maplocate",
+  "start_url": "/MapLocate",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#F7F5EF",
-  "theme_color": "#1B3A4B",
+  "background_color": "#F8F9FA",
+  "theme_color": "#1A73E8",
   "icons": [
     {
       "src": "/icons/maplocate-192.png",

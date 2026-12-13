@@ -12,6 +12,7 @@ import android.provider.MediaStore;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
+import android.webkit.CookieManager;
 import android.webkit.GeolocationPermissions;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -42,8 +43,22 @@ import java.util.Locale;
 
 public class MainActivity extends AppCompatActivity {
 
-    private static final String MAPLOCATE_URL = "https://arun-koirala.com.np/maplocate";
+    private static final String MAPLOCATE_URL = "https://arun-koirala.com.np/MapLocate";
     private static final String ALLOWED_HOST = "arun-koirala.com.np";
+
+    private boolean isAllowedMapLocatePath(String path) {
+        if (path == null) return false;
+        String p = path.toLowerCase(Locale.US);
+        return p.equals("/maplocate")
+                || p.equals("/maplocate.html")
+                || p.equals("/log")
+                || p.equals("/log.html")
+                || p.equals("/fleet")
+                || p.equals("/fleet.html")
+                || p.equals("/admin")
+                || p.equals("/admin.html")
+                || p.startsWith("/auth/");
+    }
 
     private static final int REQ_LOCATION = 1001;
     private static final int REQ_CAMERA = 1002;
@@ -87,13 +102,22 @@ public class MainActivity extends AppCompatActivity {
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
 
+        CookieManager cookieManager = CookieManager.getInstance();
+        cookieManager.setAcceptCookie(true);
+        cookieManager.setAcceptThirdPartyCookies(webView, true);
+
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 String host = uri.getHost();
                 if (host != null && (host.equalsIgnoreCase(ALLOWED_HOST) || host.endsWith("." + ALLOWED_HOST))) {
-                    return false;
+                    if (isAllowedMapLocatePath(uri.getPath())) {
+                        return false;
+                    }
+                    // Keep the APK strictly inside MapLocate instead of opening portfolio pages
+                    view.loadUrl(MAPLOCATE_URL);
+                    return true;
                 }
                 try {
                     Intent external = new Intent(Intent.ACTION_VIEW, uri);

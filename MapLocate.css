@@ -430,7 +430,48 @@
   .panel-drag-handle{ display:none; }
   .gm-drawer-mobile-hdr { display: none; }
 
-  /* ── Bird Strike Panel & Markers ── */
+  /* ── Bird Strike Drawer Button, Panel & Markers ── */
+  .bird-drawer-btn {
+    width: 100%;
+    justify-content: center;
+    border: 1px solid #F6D8B8;
+    background: #FFF9F2;
+    color: #B06000;
+    box-shadow: none;
+    height: 36px;
+  }
+  .bird-drawer-btn:hover { background: #FEF3E6; }
+  .bird-drawer-btn.active { background: #E37400; border-color: #E37400; color: #fff; }
+  .ht-floating-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    width: 380px;
+    max-width: 100%;
+    background: #FFF8F7;
+    border: 1.5px solid #EA4335;
+    border-radius: 12px;
+    padding: 7px 10px;
+    box-shadow: var(--gm-shadow);
+    pointer-events: auto;
+  }
+  .ht-bar-status { font-size: 12px; font-weight: 600; color: var(--red); }
+  .ht-bar-actions { display: flex; align-items: center; gap: 6px; }
+  .ht-bar-btn {
+    border: 1px solid var(--line);
+    background: #fff;
+    color: var(--ink);
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .ht-bar-btn.primary { background: #EA4335; border-color: #EA4335; color: #fff; }
+  .ht-bar-btn.danger { color: var(--red); border-color: #F5C2C0; padding: 4px 8px; }
   .bird-panel { display: none; flex-direction: column; align-items: stretch; gap: 8px; }
   .bird-panel.open { display: flex; border-color: #E37400; border-width: 1.5px; background: #FFF9F2; }
   .bird-list { display: flex; flex-direction: column; gap: 6px; max-height: 180px; overflow-y: auto; }
@@ -462,7 +503,7 @@
     position: absolute;
     left: 14px;
     bottom: 66px;
-    z-index: 44;
+    z-index: 30;
     width: 58px;
     height: 58px;
     border-radius: 12px;
@@ -496,7 +537,7 @@
     position: absolute;
     left: 14px;
     bottom: 18px;
-    z-index: 44;
+    z-index: 30;
     height: 40px;
     padding: 0 15px;
     border-radius: 20px;

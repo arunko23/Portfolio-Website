@@ -63,6 +63,7 @@
     controlPanel.classList.toggle('collapsed', !open);
     const isMobile = window.innerWidth <= MOBILE_BREAKPOINT;
     panelBackdrop.classList.toggle('visible', open && isMobile);
+    if (typeof syncHtFloatingBar === 'function') syncHtFloatingBar();
   }
   function isPanelOpen(){
     return !controlPanel.classList.contains('collapsed');
@@ -1288,6 +1289,37 @@
     if (htPointCountEl) {
       htPointCountEl.textContent = htPoints.length + (htPoints.length === 1 ? ' point' : ' points');
     }
+    syncHtFloatingBar();
+  }
+
+  const htFloatingBar = document.getElementById('htFloatingBar');
+  const htBarStatus = document.getElementById('htBarStatus');
+  const htBarUndoBtn = document.getElementById('htBarUndoBtn');
+  const htBarReviewBtn = document.getElementById('htBarReviewBtn');
+  const htBarCancelBtn = document.getElementById('htBarCancelBtn');
+  const htPickMapBtn = document.getElementById('htPickMapBtn');
+
+  function syncHtFloatingBar() {
+    if (!htFloatingBar || typeof htLineMode === 'undefined') return;
+    const showBar = htLineMode && !isPanelOpen();
+    htFloatingBar.style.display = showBar ? 'flex' : 'none';
+    if (htBarStatus) {
+      const n = Array.isArray(htPoints) ? htPoints.length : 0;
+      htBarStatus.textContent = n === 0
+        ? '⚡ Tap map to add points'
+        : `⚡ ${n} ${n === 1 ? 'point' : 'points'} — tap map for more`;
+    }
+    if (htBarReviewBtn) {
+      htBarReviewBtn.textContent = (Array.isArray(htPoints) && htPoints.length >= 2) ? 'Review & Save' : 'Open Panel';
+    }
+  }
+
+  function exitHtLineMode() {
+    htLineMode = false;
+    if (htLineModeBtn) htLineModeBtn.classList.remove('active');
+    if (htLinePanel) htLinePanel.classList.remove('open');
+    clearHtDrawing();
+    syncHtFloatingBar();
   }
 
   function syncPointsFromDraftRows() {
@@ -1463,19 +1495,48 @@
   }
 
   htLineModeBtn.addEventListener('click', function(){
-    htLineMode = !htLineMode;
-    htLineModeBtn.classList.toggle('active', htLineMode);
-    htLinePanel.classList.toggle('open', htLineMode);
-    if (htLineMode){
+    if (!htLineMode) {
+      htLineMode = true;
+      htLineModeBtn.classList.add('active');
+      htLinePanel.classList.add('open');
       if (typeof birdStrikeMode !== 'undefined' && birdStrikeMode) setBirdStrikeMode(false);
       setPanelOpen(true);
       if (tempMarker) { tempMarker.remove(); tempMarker = null; }
       ensureHtMapLayers();
       renderHtPointsList();
+      syncHtFloatingBar();
+      return;
+    }
+
+    // Already in High Tension Line mode:
+    // If the panel was minimized (e.g. on phone after tapping map points), re-open it WITHOUT clearing the drawn line!
+    if (!isPanelOpen()) {
+      setPanelOpen(true);
+      return;
+    }
+
+    // If panel is already open and points exist, minimize so user can tap more points on map instead of losing their line
+    if (htPoints.length > 0) {
+      setPanelOpen(false);
     } else {
-      clearHtDrawing();
+      exitHtLineMode();
     }
   });
+
+  if (htPickMapBtn) {
+    htPickMapBtn.addEventListener('click', () => {
+      setPanelOpen(false);
+    });
+  }
+  if (htBarUndoBtn && htUndoPointBtn) {
+    htBarUndoBtn.addEventListener('click', () => htUndoPointBtn.click());
+  }
+  if (htBarReviewBtn) {
+    htBarReviewBtn.addEventListener('click', () => setPanelOpen(true));
+  }
+  if (htBarCancelBtn) {
+    htBarCancelBtn.addEventListener('click', () => exitHtLineMode());
+  }
 
   htDrawBtn.addEventListener('click', function(){
     const parsed = [];
@@ -1554,11 +1615,11 @@
     }
 
     htSaveBtn.disabled = false;
-    htSaveBtn.textContent = 'Save high tension line';
-    clearHtDrawing();
+    htSaveBtn.textContent = 'Save line';
+    exitHtLineMode();
   });
 
-  htCancelBtn.addEventListener('click', clearHtDrawing);
+  htCancelBtn.addEventListener('click', exitHtLineMode);
 
   window.deleteHtLine = async function(id){
     try {
@@ -2602,7 +2663,7 @@
     if (birdStrikeModeBtn) birdStrikeModeBtn.classList.toggle('active', active);
     if (birdStrikePanel) birdStrikePanel.classList.toggle('open', active);
     if (active) {
-      if (htLineMode && htLineModeBtn) htLineModeBtn.click();
+      if (htLineMode) exitHtLineMode();
       setPanelOpen(true);
     }
   }

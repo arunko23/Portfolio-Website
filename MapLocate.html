@@ -10,7 +10,7 @@
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="MapLocate.css?v=24" />
+<link rel="stylesheet" href="MapLocate.css?v=26" />
 </head>
 <body>
 
@@ -90,7 +90,16 @@
       <button type="button" class="gm-chip fleet-btn" id="fleetToggleBtn"><span class="fleet-dot"></span>Live fleet</button>
       <button type="button" class="gm-chip" id="kmzToggleBtn"><span class="ht-bolt">🔌</span>Cables</button>
       <button type="button" class="gm-chip" id="htLineModeBtn"><span class="ht-bolt">⚡</span>High tension line</button>
-      <button type="button" class="gm-chip bird-chip" id="birdStrikeModeBtn"><span>🦅</span>Bird strike</button>
+    </div>
+
+    <!-- Compact floating HT bar shown when HT mode is active and drawer is minimized -->
+    <div class="ht-floating-bar" id="htFloatingBar" style="display:none;">
+      <span class="ht-bar-status" id="htBarStatus">⚡ Tap map to add points (0)</span>
+      <div class="ht-bar-actions">
+        <button type="button" class="ht-bar-btn" id="htBarUndoBtn">↶ Undo</button>
+        <button type="button" class="ht-bar-btn primary" id="htBarReviewBtn">Review &amp; Save</button>
+        <button type="button" class="ht-bar-btn danger" id="htBarCancelBtn" title="Cancel line">✕</button>
+      </div>
     </div>
 
     <!-- Collapsible Left Card Drawer -->
@@ -110,6 +119,8 @@
           <span class="count" id="kmzCount" style="color:#B06000;"></span>
         </div>
       </div>
+
+      <button type="button" class="gm-chip bird-chip bird-drawer-btn" id="birdStrikeModeBtn"><span>🦅</span>Bird strike (log or view)</button>
 
       <!-- Bird Strike logging & quick browse panel -->
       <div class="search-panel bird-panel" id="birdStrikePanel">
@@ -145,6 +156,7 @@
         <div class="ht-point-actions">
           <button type="button" class="ht-mini-btn" id="htAddPointBtn">+ Add point</button>
           <button type="button" class="ht-mini-btn" id="htUndoPointBtn">↶ Undo last</button>
+          <button type="button" class="ht-mini-btn" id="htPickMapBtn">📍 Pick on map</button>
         </div>
 
         <div class="field" style="width:100%; margin-bottom:0;">
@@ -472,6 +484,6 @@
 </div>
 
 <script src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
-<script src="MapLocate.js?v=23"></script>
+<script src="MapLocate.js?v=26"></script>
 </body>
 </html>

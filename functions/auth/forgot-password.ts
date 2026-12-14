@@ -9,6 +9,7 @@ import {
   verifySecret,
 } from "../_shared/auth";
 import { ensureAppTables } from "../_shared/db";
+import { hasEmailProvider, sendEmail } from "../_shared/email";
 
 const RESET_CODE_TTL_MS = 30 * 60 * 1000; // 30 minutes
 
@@ -17,12 +18,12 @@ async function sendResetEmail(
   toEmail: string,
   userName: string,
   code: string
-): Promise<{ sent: boolean; provider?: string; errorDetail?: string }> {
+) {
   const subject = "MapLocate Password Reset Code";
-  const textBody =
+  const text =
     `Hello ${userName},\n\nYour MapLocate password reset code is: ${code}\n\n` +
     `This code expires in 30 minutes. If you did not request this, you can ignore this email.`;
-  const htmlBody = `
+  const html = `
     <div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:20px;border:1px solid #dadce0;border-radius:10px;">
       <h2 style="color:#1a73e8;margin:0 0 12px;">MapLocate Password Reset</h2>
       <p style="color:#3c4043;font-size:14px;">Hello ${userName},</p>
@@ -33,117 +34,14 @@ async function sendResetEmail(
       <p style="color:#5f6368;font-size:12px;">If you did not request a password reset, you can safely ignore this message.</p>
     </div>
   `;
-
-  // 1. Google Apps Script Gmail Webhook (sends directly from your own Gmail account)
-  const gmailWebhook = env.GMAIL_WEBHOOK_URL?.trim();
-  if (gmailWebhook) {
-    try {
-      const initialRes = await fetch(gmailWebhook, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "User-Agent": "Mozilla/5.0 (compatible; MapLocate/1.0)",
-        },
-        body: JSON.stringify({ to: toEmail, subject, text: textBody, html: htmlBody, code }),
-        redirect: "manual",
-      });
-
-      if (initialRes.status >= 300 && initialRes.status < 400) {
-        const location = initialRes.headers.get("Location") || "";
-        if (location.includes("accounts.google.com")) {
-          return {
-            sent: false,
-            provider: "gmail",
-            errorDetail: "Apps Script redirected to Google Sign-In. Ensure URL ends in /exec and 'Who has access' is set to 'Anyone'.",
-          };
-        }
-        if (location) {
-          const followRes = await fetch(location, {
-            method: "GET",
-            headers: { "User-Agent": "Mozilla/5.0 (compatible; MapLocate/1.0)" },
-          });
-          if (followRes.ok) return { sent: true, provider: "gmail" };
-          // Note: Apps Script executes doPost() before returning the 302 to script.googleusercontent.com
-          if (location.includes("script.googleusercontent.com")) {
-            return { sent: true, provider: "gmail" };
-          }
-          const followTxt = (await followRes.text()).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-          return {
-            sent: false,
-            provider: "gmail",
-            errorDetail: `Gmail redirect HTTP ${followRes.status}: ${followTxt.slice(0, 80)}`,
-          };
-        }
-      }
-
-      if (initialRes.ok) return { sent: true, provider: "gmail" };
-      const errTxt = await initialRes.text();
-      const cleanErr = errTxt.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-      return {
-        sent: false,
-        provider: "gmail",
-        errorDetail: `Gmail webhook HTTP ${initialRes.status}: ${cleanErr.slice(0, 80)}`,
-      };
-    } catch (err) {
-      return { sent: false, provider: "gmail", errorDetail: err instanceof Error ? err.message : String(err) };
-    }
-  }
-
-  // 2. Brevo API (supports verified Gmail sender for up to 300 emails/day free)
-  const brevoKey = env.BREVO_API_KEY?.trim();
-  if (brevoKey) {
-    try {
-      const fromEmail = env.BREVO_FROM_EMAIL?.trim() || env.AUTHORIZER_EMAIL?.trim() || toEmail;
-      const res = await fetch("https://api.brevo.com/v3/smtp/email", {
-        method: "POST",
-        headers: {
-          "api-key": brevoKey,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          sender: { name: "MapLocate", email: fromEmail },
-          to: [{ email: toEmail, name: userName }],
-          subject,
-          htmlContent: htmlBody,
-          textContent: textBody,
-        }),
-      });
-      if (res.ok) return { sent: true, provider: "brevo" };
-      const errTxt = await res.text();
-      return { sent: false, provider: "brevo", errorDetail: `Brevo ${res.status}: ${errTxt.slice(0, 120)}` };
-    } catch (err) {
-      return { sent: false, provider: "brevo", errorDetail: err instanceof Error ? err.message : String(err) };
-    }
-  }
-
-  // 3. Resend API
-  const resendKey = env.RESEND_API_KEY?.trim();
-  if (resendKey) {
-    try {
-      const fromEmail = env.RESEND_FROM_EMAIL?.trim() || "MapLocate <onboarding@resend.dev>";
-      const res = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${resendKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          from: fromEmail,
-          to: [toEmail],
-          subject,
-          text: textBody,
-          html: htmlBody,
-        }),
-      });
-      if (res.ok) return { sent: true, provider: "resend" };
-      const errTxt = await res.text();
-      return { sent: false, provider: "resend", errorDetail: `Resend ${res.status}: ${errTxt.slice(0, 120)}` };
-    } catch (err) {
-      return { sent: false, provider: "resend", errorDetail: err instanceof Error ? err.message : String(err) };
-    }
-  }
-
-  return { sent: false };
+  return sendEmail(env, {
+    to: toEmail,
+    toName: userName,
+    subject,
+    text,
+    html,
+    extraPayload: { code },
+  });
 }
 
 export const onRequestPost: PagesFunction<AuthEnv> = async (context) => {
@@ -173,9 +71,7 @@ export const onRequestPost: PagesFunction<AuthEnv> = async (context) => {
       if (!user) {
         return errorResponse("No account found for that email", 404);
       }
-      const canEmailReset = Boolean(
-        env.GMAIL_WEBHOOK_URL?.trim() || env.BREVO_API_KEY?.trim() || env.RESEND_API_KEY?.trim()
-      );
+      const canEmailReset = hasEmailProvider(env);
       return jsonResponse({
         exists: true,
         hasSecurityQuestion: Boolean(user.security_question && user.security_answer_hash),

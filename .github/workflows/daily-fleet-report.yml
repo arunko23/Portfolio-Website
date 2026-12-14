@@ -1,0 +1,72 @@
+name: Daily Fleet Flying Hours Email
+
+on:
+  schedule:
+    # 12:45 NPT (07:00 UTC) — mid-day v2track telemetry sync
+    - cron: '0 7 * * *'
+    # 19:00 NPT (13:15 UTC) — end-of-day v2track sync & flying-hours email
+    - cron: '15 13 * * *'
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'Action to run (send or poll)'
+        required: true
+        default: 'send'
+        type: choice
+        options:
+          - send
+          - poll
+      date:
+        description: 'Optional NPT date (YYYY-MM-DD, blank = today in NPT)'
+        required: false
+        default: ''
+
+jobs:
+  daily-flight-report:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Trigger MapLocate daily flight job
+        env:
+          DEVELOPER_ADMIN_KEY: ${{ secrets.DEVELOPER_ADMIN_KEY }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          SCHEDULE_EXPR: ${{ github.event.schedule }}
+          DISPATCH_ACTION: ${{ inputs.action }}
+          DISPATCH_DATE: ${{ inputs.date }}
+        run: |
+          if [ -z "$DEVELOPER_ADMIN_KEY" ] && [ -z "$CRON_SECRET" ]; then
+            echo "::error::Add DEVELOPER_ADMIN_KEY (or CRON_SECRET) under GitHub Repo Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+
+          ACTION="send"
+          if [ -n "$DISPATCH_ACTION" ]; then
+            ACTION="$DISPATCH_ACTION"
+          elif [ "$SCHEDULE_EXPR" = "0 7 * * *" ]; then
+            ACTION="poll"
+          fi
+
+          if [ -n "$DISPATCH_DATE" ]; then
+            PAYLOAD=$(printf '{"action":"%s","date":"%s"}' "$ACTION" "$DISPATCH_DATE")
+          else
+            PAYLOAD=$(printf '{"action":"%s"}' "$ACTION")
+          fi
+
+          AUTH_HEADER="X-Developer-Key: $DEVELOPER_ADMIN_KEY"
+          if [ -n "$CRON_SECRET" ]; then
+            AUTH_HEADER="X-Cron-Key: $CRON_SECRET"
+          fi
+
+          HTTP_CODE=$(curl -sS -o response.json -w "%{http_code}" \
+            -X POST "https://arun-koirala.com.np/daily-flight-report" \
+            -H "Content-Type: application/json" \
+            -H "$AUTH_HEADER" \
+            -d "$PAYLOAD")
+
+          cat response.json
+          echo ""
+          echo "HTTP status: $HTTP_CODE"
+
+          if [ "$HTTP_CODE" -lt 200 ] || [ "$HTTP_CODE" -ge 300 ]; then
+            exit 1
+          fi

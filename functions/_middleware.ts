@@ -20,7 +20,7 @@ export const onRequest: PagesFunction = async (context) => {
       headers: {
         "Access-Control-Allow-Origin": "*",
         "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-        "Access-Control-Allow-Headers": "Content-Type, Authorization",
+        "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Developer-Key, X-Cron-Key",
       },
     });
   }
@@ -32,7 +32,7 @@ export const onRequest: PagesFunction = async (context) => {
   const corsHeaders = new Headers(response.headers);
   corsHeaders.set("Access-Control-Allow-Origin", "*");
   corsHeaders.set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
-  corsHeaders.set("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  corsHeaders.set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Developer-Key, X-Cron-Key");
 
   return new Response(response.body, {
     status: response.status,

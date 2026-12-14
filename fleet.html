@@ -256,6 +256,92 @@
     width: 100%;
     margin-bottom: 14px;
   }
+  .report-controls {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-bottom: 14px;
+  }
+  .report-date-input {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 8px 12px;
+    font-size: 13.5px;
+    font-family: inherit;
+    background: #fff;
+    color: var(--ink);
+  }
+  .fleet-hours-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  .hours-box {
+    background: #F8F9FA;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 14px;
+  }
+  .hours-box-reg {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--ink-soft);
+    letter-spacing: 0.04em;
+  }
+  .hours-box-val {
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--blue);
+    margin: 4px 0 2px;
+  }
+  .hours-box-meta {
+    font-size: 12.5px;
+    color: var(--ink-soft);
+  }
+  .report-table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    margin-bottom: 14px;
+  }
+  .report-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+  .report-table th {
+    background: #F1F3F4;
+    color: var(--ink-soft);
+    font-weight: 600;
+    text-align: left;
+    padding: 9px 12px;
+    white-space: nowrap;
+  }
+  .report-table td {
+    padding: 9px 12px;
+    border-top: 1px solid #E8EAED;
+  }
+  .section-mini-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink);
+    margin: 12px 0 8px;
+  }
+  .diag-details {
+    margin-top: 10px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 10px 12px;
+    background: #FAFAFA;
+  }
+  .diag-details summary {
+    cursor: pointer;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink-soft);
+  }
   @media (max-width: 640px) {
     header { padding: 10px 14px; }
     .hdr-left h1 { font-size: 16px; }
@@ -317,6 +403,85 @@
       </div>
     </div>
 
+    <div class="card" id="flightReportCard">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+        <div>
+          <h2 style="margin-bottom:2px;">Daily Flying Hours Report (9N-AMT &amp; 9N-AML)</h2>
+          <p class="card-sub" style="margin-bottom:0;">
+            Airborne flight time only (excludes engine start &amp; ground idle). Sent automatically at <strong>19:00 NPT</strong> to all accounts with Live Fleet access.
+          </p>
+        </div>
+        <span class="pill none" id="reportEmailBadge">Checking…</span>
+      </div>
+
+      <div class="report-controls">
+        <button type="button" class="btn btn-primary" id="reportSendTillNowBtn">✉ Email Today's Hours (Till Now)</button>
+        <input type="date" id="reportDateInput" class="report-date-input" />
+        <button type="button" class="btn" id="reportLoadBtn">Load</button>
+        <button type="button" class="btn" id="reportSyncBtn">↻ Sync v2track &amp; Recalculate</button>
+        <input type="email" id="reportTestEmail" class="input" style="max-width:240px;padding:8px 12px;font-size:13px;" placeholder="Test email (optional)" />
+        <button type="button" class="btn" id="reportTestBtn">Send Test Email</button>
+        <button type="button" class="btn" id="reportSendAllBtn">Email Selected Date</button>
+      </div>
+
+      <div id="reportDeliveryNote" style="font-size:12.5px;color:var(--ink-soft);margin-bottom:12px;"></div>
+      <div id="reportActionMsg" class="status-msg" style="margin-top:0;margin-bottom:12px;"></div>
+
+      <div class="fleet-hours-grid" id="reportAircraftGrid"></div>
+
+      <div class="section-mini-title">Pilot Flying Hours</div>
+      <div class="report-table-wrap">
+        <table class="report-table">
+          <thead>
+            <tr>
+              <th>Pilot</th>
+              <th>Total Flying</th>
+              <th>9N-AMT</th>
+              <th>9N-AML</th>
+              <th>Flights</th>
+            </tr>
+          </thead>
+          <tbody id="reportPilotsBody"></tbody>
+        </table>
+      </div>
+
+      <details class="diag-details" id="reportLegsDetails">
+        <summary id="reportLegsSummary">Flight Legs Detail (0 legs)</summary>
+        <div class="report-table-wrap" style="margin-top:10px;margin-bottom:0;">
+          <table class="report-table">
+            <thead>
+              <tr>
+                <th>Aircraft</th>
+                <th>Takeoff → Landing (NPT)</th>
+                <th>Pilot</th>
+                <th>Flying Time</th>
+                <th>Method</th>
+              </tr>
+            </thead>
+            <tbody id="reportLegsBody"></tbody>
+          </table>
+        </div>
+      </details>
+
+      <details class="diag-details" id="reportDiagDetails">
+        <summary id="reportDiagSummary">v2track Event Codes &amp; Speed Diagnostics</summary>
+        <div class="report-table-wrap" style="margin-top:10px;margin-bottom:0;">
+          <table class="report-table">
+            <thead>
+              <tr>
+                <th>Aircraft</th>
+                <th>v2EventCode</th>
+                <th>rpt</th>
+                <th>Points</th>
+                <th>Speed Range (kt)</th>
+              </tr>
+            </thead>
+            <tbody id="reportDiagBody"></tbody>
+          </table>
+        </div>
+      </details>
+    </div>
+
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
         <div>
@@ -346,8 +511,31 @@
   const filterInput = document.getElementById('filterInput');
   const usersList = document.getElementById('usersList');
 
+  const reportDateInput = document.getElementById('reportDateInput');
+  const reportLoadBtn = document.getElementById('reportLoadBtn');
+  const reportSyncBtn = document.getElementById('reportSyncBtn');
+  const reportTestEmail = document.getElementById('reportTestEmail');
+  const reportTestBtn = document.getElementById('reportTestBtn');
+  const reportSendTillNowBtn = document.getElementById('reportSendTillNowBtn');
+  const reportSendAllBtn = document.getElementById('reportSendAllBtn');
+  const reportEmailBadge = document.getElementById('reportEmailBadge');
+  const reportDeliveryNote = document.getElementById('reportDeliveryNote');
+  const reportActionMsg = document.getElementById('reportActionMsg');
+  const reportAircraftGrid = document.getElementById('reportAircraftGrid');
+  const reportPilotsBody = document.getElementById('reportPilotsBody');
+  const reportLegsSummary = document.getElementById('reportLegsSummary');
+  const reportLegsBody = document.getElementById('reportLegsBody');
+  const reportDiagSummary = document.getElementById('reportDiagSummary');
+  const reportDiagBody = document.getElementById('reportDiagBody');
+
   let allUsers = [];
   const generatedCodes = {};
+
+  function getTodayNptStr() {
+    const npt = new Date(Date.now() + (5 * 60 + 45) * 60 * 1000);
+    return npt.toISOString().slice(0, 10);
+  }
+  reportDateInput.value = getTodayNptStr();
 
   function esc(str) {
     const d = document.createElement('div');
@@ -384,6 +572,7 @@
       allUsers = data.users || [];
       renderStats();
       renderUsers();
+      loadDailyReport(false);
     } catch (err) {
       unlockCard.style.display = 'block';
       unlockMsg.className = 'status-msg err';
@@ -511,6 +700,206 @@
 
   filterInput.addEventListener('input', renderUsers);
   document.getElementById('refreshBtn').addEventListener('click', loadUsers);
+
+  function showReportMsg(type, text) {
+    if (!text) {
+      reportActionMsg.className = 'status-msg';
+      reportActionMsg.style.display = 'none';
+      reportActionMsg.textContent = '';
+      return;
+    }
+    reportActionMsg.className = 'status-msg ' + (type === 'ok' ? 'ok' : 'err');
+    reportActionMsg.style.display = 'block';
+    reportActionMsg.textContent = text;
+  }
+
+  function renderDailyReport(data) {
+    const report = data.report;
+    const recipients = data.recipients || [];
+    const lastSent = data.lastSent;
+
+    if (lastSent && lastSent.recipients_count > 0) {
+      reportEmailBadge.className = 'pill approved';
+      reportEmailBadge.textContent = `Emailed (${lastSent.recipients_count})`;
+    } else if (data.emailConfigured) {
+      reportEmailBadge.className = 'pill pending';
+      reportEmailBadge.textContent = 'Scheduled 19:00 NPT';
+    } else {
+      reportEmailBadge.className = 'pill none';
+      reportEmailBadge.textContent = 'Email Not Configured';
+    }
+
+    const recListText = recipients.length > 0
+      ? recipients.map(r => `${r.name} <${r.email}>`).join(', ')
+      : 'None';
+    const sentNote = lastSent && lastSent.sent_at
+      ? `Last emailed: ${new Date(lastSent.sent_at).toLocaleString()} (${lastSent.recipients_count} sent, ${lastSent.failed_count || 0} failed). `
+      : 'Not emailed yet for this date. ';
+    reportDeliveryNote.textContent = `${sentNote}Live Fleet recipients (${recipients.length}): ${recListText}`;
+
+    reportAircraftGrid.innerHTML = '';
+    for (const ac of (report.aircraft || [])) {
+      const methodLabel = ac.methodUsed === 'takeoff_landing_events'
+        ? 'Takeoff/Landing events'
+        : ac.methodUsed === 'speed_threshold'
+          ? 'Speed > 10 kt (airborne)'
+          : 'No flights recorded';
+      const box = document.createElement('div');
+      box.className = 'hours-box';
+      box.innerHTML = `
+        <div class="hours-box-reg">${esc(ac.aircraft)}</div>
+        <div class="hours-box-val">${esc(ac.hhmmText)}</div>
+        <div class="hours-box-meta">${esc(ac.decimalHours)} hrs &middot; ${ac.flightCount} flight${ac.flightCount === 1 ? '' : 's'} &middot; ${esc(methodLabel)}</div>
+      `;
+      reportAircraftGrid.appendChild(box);
+    }
+
+    const fleetBox = document.createElement('div');
+    fleetBox.className = 'hours-box';
+    fleetBox.innerHTML = `
+      <div class="hours-box-reg">FLEET TOTAL</div>
+      <div class="hours-box-val" style="color:var(--green);">${esc(report.totalFleetHhmm)}</div>
+      <div class="hours-box-meta">${esc(report.totalFleetDecimalHours)} hrs combined</div>
+    `;
+    reportAircraftGrid.appendChild(fleetBox);
+
+    const pilots = report.pilots || [];
+    if (pilots.length === 0) {
+      reportPilotsBody.innerHTML = '<tr><td colspan="5" style="color:var(--ink-soft);">No airborne flights recorded for 9N-AMT or 9N-AML on this date.</td></tr>';
+    } else {
+      reportPilotsBody.innerHTML = pilots.map(p => `
+        <tr>
+          <td><strong>${esc(p.pilot)}</strong></td>
+          <td><strong>${esc(p.hhmmText)}</strong> <span style="color:var(--ink-soft);">(${esc(p.decimalHours)}h)</span></td>
+          <td>${p.byAircraft['9N-AMT'].totalMs > 0 ? `${esc(p.byAircraft['9N-AMT'].hhmmText)}` : '&mdash;'}</td>
+          <td>${p.byAircraft['9N-AML'].totalMs > 0 ? `${esc(p.byAircraft['9N-AML'].hhmmText)}` : '&mdash;'}</td>
+          <td>${p.flightCount}</td>
+        </tr>
+      `).join('');
+    }
+
+    const allLegs = (report.aircraft || [])
+      .flatMap(a => a.legs || [])
+      .sort((a, b) => a.takeoffMs - b.takeoffMs);
+    reportLegsSummary.textContent = `Flight Legs Detail (${allLegs.length} leg${allLegs.length === 1 ? '' : 's'})`;
+    if (allLegs.length === 0) {
+      reportLegsBody.innerHTML = '<tr><td colspan="5" style="color:var(--ink-soft);">No flight legs detected.</td></tr>';
+    } else {
+      reportLegsBody.innerHTML = allLegs.map(leg => `
+        <tr>
+          <td><strong>${esc(leg.aircraft)}</strong></td>
+          <td>${esc(leg.takeoffNpt)} &rarr; ${esc(leg.landingNpt)}</td>
+          <td>${esc(leg.pilot)}</td>
+          <td>${esc(leg.durationText)} (${esc(leg.decimalHours)}h)</td>
+          <td>${leg.method === 'takeoff_landing_events' ? 'Events' : 'Speed > 10 kt'}</td>
+        </tr>
+      `).join('');
+    }
+
+    const events = report.eventsObserved || [];
+    reportDiagSummary.textContent = `v2track Event Codes & Speed Diagnostics (${events.length} event types)`;
+    if (events.length === 0) {
+      reportDiagBody.innerHTML = '<tr><td colspan="5" style="color:var(--ink-soft);">No v2track positions stored for this date yet. Click "Sync v2track & Recalculate" to pull telemetry.</td></tr>';
+    } else {
+      reportDiagBody.innerHTML = events.map(ev => `
+        <tr>
+          <td><strong>${esc(ev.aircraft)}</strong></td>
+          <td>${ev.eventCode !== null && ev.eventCode !== undefined ? esc(String(ev.eventCode)) : '&mdash;'}</td>
+          <td>${ev.rpt ? esc(ev.rpt) : '&mdash;'}</td>
+          <td>${ev.count}</td>
+          <td>${ev.minSpdKt !== null ? `${Math.round(ev.minSpdKt)} &ndash; ${Math.round(ev.maxSpdKt)} kt` : '&mdash;'}</td>
+        </tr>
+      `).join('');
+    }
+  }
+
+  async function loadDailyReport(syncNow) {
+    const dateVal = reportDateInput.value || getTodayNptStr();
+    if (syncNow) {
+      reportSyncBtn.disabled = true;
+      showReportMsg('', '');
+    }
+    try {
+      const qs = new URLSearchParams({ date: dateVal });
+      if (syncNow) qs.set('sync', '1');
+      const res = await fetch('/daily-flight-report?' + qs.toString(), {
+        headers: getAuthHeaders(),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to load daily flight report');
+      renderDailyReport(data);
+      if (syncNow) {
+        showReportMsg('ok', `Synced v2track telemetry and recalculated flying hours for ${dateVal}.`);
+      }
+    } catch (err) {
+      showReportMsg('err', err.message);
+    } finally {
+      reportSyncBtn.disabled = false;
+    }
+  }
+
+  async function sendDailyReport(action) {
+    if (action === 'send-till-now') {
+      reportDateInput.value = getTodayNptStr();
+    }
+    const dateVal = reportDateInput.value || getTodayNptStr();
+    const testEmail = reportTestEmail.value.trim();
+    if (action === 'send-till-now') {
+      const nptNow = new Date(Date.now() + (5 * 60 + 45) * 60 * 1000).toISOString().slice(11, 16);
+      if (!confirm(`Email today's flying hours (${dateVal} till ${nptNow} NPT) to all accounts with Live Fleet access?`)) {
+        return;
+      }
+    } else if (action === 'send') {
+      if (!confirm(`Email flying-hours report for ${dateVal} to all accounts with Live Fleet access?`)) {
+        return;
+      }
+    }
+    reportTestBtn.disabled = true;
+    reportSendTillNowBtn.disabled = true;
+    reportSendAllBtn.disabled = true;
+    showReportMsg('', '');
+    try {
+      const res = await fetch('/daily-flight-report', {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          action,
+          date: dateVal,
+          force: action === 'send' || action === 'send-till-now',
+          manual: true,
+          testEmail: testEmail || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to send report');
+      if (data.report) renderDailyReport(data);
+      if (data.failedCount > 0) {
+        const errDetails = (data.failures || []).map(f => `${f.email}: ${f.error}`).join('; ');
+        showReportMsg('err', `Sent ${data.sentCount}, failed ${data.failedCount} (${errDetails})`);
+      } else {
+        if (action === 'send-test') {
+          showReportMsg('ok', `Test daily report emailed (${data.sentCount} sent).`);
+        } else if (action === 'send-till-now') {
+          const tillText = data.asOfNpt ? ` till ${data.asOfNpt} NPT` : '';
+          showReportMsg('ok', `Today's flying hours (${dateVal}${tillText}) emailed to ${data.sentCount} Live Fleet account(s).`);
+        } else {
+          showReportMsg('ok', `Flying-hours report for ${dateVal} emailed to ${data.sentCount} Live Fleet account(s).`);
+        }
+      }
+    } catch (err) {
+      showReportMsg('err', err.message);
+    } finally {
+      reportTestBtn.disabled = false;
+      reportSendTillNowBtn.disabled = false;
+      reportSendAllBtn.disabled = false;
+    }
+  }
+
+  reportLoadBtn.addEventListener('click', () => loadDailyReport(false));
+  reportSyncBtn.addEventListener('click', () => loadDailyReport(true));
+  reportTestBtn.addEventListener('click', () => sendDailyReport('send-test'));
+  reportSendTillNowBtn.addEventListener('click', () => sendDailyReport('send-till-now'));
+  reportSendAllBtn.addEventListener('click', () => sendDailyReport('send'));
 
   loadUsers();
 </script>

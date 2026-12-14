@@ -8,14 +8,18 @@ import {
 import { ensureAppTables } from "./_shared/db";
 import { hasEmailProvider, sendEmail } from "./_shared/email";
 import {
-  computeDailyFlightSummary,
-  DailyFlightReportData,
   ensureV2TrackTables,
   formatNptTime,
   getNptDayUtcBounds,
+  getNptRetentionInfo,
+  getPreviousMonthRangeNpt,
+  getPreviousWeekRangeNpt,
   getTodayNptDate,
+  loadFlightSummaryForRange,
   pollAndSyncV2Track,
-  PositionRow,
+  pruneExpiredTelemetry,
+  RangeFlightReportData,
+  shiftNptDate,
 } from "./_shared/v2track";
 
 interface ReportEnv extends AuthEnv {
@@ -119,27 +123,7 @@ async function loadFleetRecipients(db: D1Database): Promise<RecipientRow[]> {
   return results || [];
 }
 
-async function loadPositionsForNptDay(
-  db: D1Database,
-  nptDate: string
-): Promise<PositionRow[]> {
-  const bounds = getNptDayUtcBounds(nptDate);
-  const { results } = await db
-    .prepare(
-      `SELECT esn, unit_id, v2_trip_id, v2_sequence, pos_time, data_ctr_time,
-              lat, lng, alt, spd, cog, rpt, src, fix, v2_event_code,
-              v2_tx_method, v2_near_name, v2_near_distance, v2_near_bearing,
-              v2_dist_travelled, v2_pilot_name
-       FROM v2track_positions
-       WHERE pos_time >= ? AND pos_time < ?
-       ORDER BY esn ASC, pos_time ASC, v2_sequence ASC`
-    )
-    .bind(bounds.startIso, bounds.endIso)
-    .all<PositionRow>();
-  return results || [];
-}
-
-function renderAircraftCardHtml(ac: DailyFlightReportData["aircraft"][number]): string {
+function renderAircraftCardHtml(ac: RangeFlightReportData["aircraft"][number]): string {
   const plural = ac.flightCount === 1 ? "" : "s";
   return `
       <div style="flex:1 1 200px;background:#f8f9fa;border:1px solid #dadce0;border-radius:10px;padding:14px;">
@@ -149,7 +133,7 @@ function renderAircraftCardHtml(ac: DailyFlightReportData["aircraft"][number]): 
       </div>`;
 }
 
-function renderPilotRowHtml(p: DailyFlightReportData["pilots"][number]): string {
+function renderPilotRowHtml(p: RangeFlightReportData["pilots"][number]): string {
   const amtText = p.byAircraft["9N-AMT"].totalMs > 0 ? escapeHtml(p.byAircraft["9N-AMT"].hhmmText) : "&mdash;";
   const amlText = p.byAircraft["9N-AML"].totalMs > 0 ? escapeHtml(p.byAircraft["9N-AML"].hhmmText) : "&mdash;";
   return `
@@ -161,7 +145,7 @@ function renderPilotRowHtml(p: DailyFlightReportData["pilots"][number]): string 
           </tr>`;
 }
 
-function renderLegRowHtml(leg: DailyFlightReportData["aircraft"][number]["legs"][number]): string {
+function renderLegRowHtml(leg: RangeFlightReportData["aircraft"][number]["legs"][number]): string {
   return `
             <tr>
               <td style="padding:8px 10px;border-top:1px solid #e8eaed;font-weight:600;">${escapeHtml(leg.aircraft)}</td>
@@ -171,18 +155,55 @@ function renderLegRowHtml(leg: DailyFlightReportData["aircraft"][number]["legs"]
             </tr>`;
 }
 
-function buildDailyReportEmail(
-  report: DailyFlightReportData,
-  options?: { isTest?: boolean; asOfNpt?: string | null }
+function renderDailyBreakdownRowHtml(day: RangeFlightReportData["dailyBreakdown"][number]): string {
+  const amtText = day.byAircraft["9N-AMT"].totalMs > 0 ? escapeHtml(day.byAircraft["9N-AMT"].hhmmText) : "&mdash;";
+  const amlText = day.byAircraft["9N-AML"].totalMs > 0 ? escapeHtml(day.byAircraft["9N-AML"].hhmmText) : "&mdash;";
+  return `
+            <tr>
+              <td style="padding:8px 10px;border-top:1px solid #e8eaed;font-weight:600;">${escapeHtml(day.nptDate)}</td>
+              <td style="padding:8px 10px;border-top:1px solid #e8eaed;">${amtText}</td>
+              <td style="padding:8px 10px;border-top:1px solid #e8eaed;">${amlText}</td>
+              <td style="padding:8px 10px;border-top:1px solid #e8eaed;font-weight:600;">${escapeHtml(day.hhmmText)} (${escapeHtml(day.decimalHours)}h)</td>
+              <td style="padding:8px 10px;border-top:1px solid #e8eaed;">${day.flightCount}</td>
+            </tr>`;
+}
+
+function buildReportEmail(
+  report: RangeFlightReportData,
+  options?: {
+    isTest?: boolean;
+    asOfNpt?: string | null;
+    periodKind?: "daily" | "weekly" | "monthly" | "range";
+    periodTitle?: string;
+  }
 ): { subject: string; text: string; html: string } {
   const isTest = Boolean(options?.isTest);
   const asOfNpt = options?.asOfNpt || null;
+  const periodKind = options?.periodKind || (report.daysCount > 1 ? "range" : "daily");
   const prefix = isTest ? "[TEST] " : "";
   const timeSuffix = asOfNpt ? ` (till ${asOfNpt} NPT)` : "";
-  const subject = `${prefix}MapLocate Daily Flying Hours (${report.nptDate}${timeSuffix}) — 9N-AMT & 9N-AML`;
+
+  let subject = `${prefix}MapLocate Daily Flying Hours (${report.startDate}${timeSuffix}) — 9N-AMT & 9N-AML`;
+  let heading = `${prefix}Daily Helicopter Flying Hours`;
+  let subtitle = `Date: <strong>${escapeHtml(report.startDate)}</strong>${asOfNpt ? ` &middot; <strong>Till ${escapeHtml(asOfNpt)} NPT</strong>` : " (Nepal Time)"}`;
+
+  if (periodKind === "weekly") {
+    subject = `${prefix}MapLocate Weekly Flying Hours (${report.startDate} to ${report.endDate}) — 9N-AMT & 9N-AML`;
+    heading = `${prefix}Weekly Helicopter Flying Hours Summary`;
+    subtitle = `Previous Week: <strong>${escapeHtml(report.startDate)} to ${escapeHtml(report.endDate)}</strong> (7 days, Nepal Time)`;
+  } else if (periodKind === "monthly") {
+    const label = options?.periodTitle || `${report.startDate} to ${report.endDate}`;
+    subject = `${prefix}MapLocate Monthly Flying Hours (${label}) — 9N-AMT & 9N-AML`;
+    heading = `${prefix}Monthly Helicopter Flying Hours Summary — ${escapeHtml(label)}`;
+    subtitle = `Period: <strong>${escapeHtml(report.startDate)} to ${escapeHtml(report.endDate)}</strong> (${report.daysCount} days, Nepal Time)`;
+  } else if (periodKind === "range") {
+    subject = `${prefix}MapLocate Flying Hours (${report.startDate} to ${report.endDate}) — 9N-AMT & 9N-AML`;
+    heading = `${prefix}Helicopter Flying Hours Summary`;
+    subtitle = `Period: <strong>${escapeHtml(report.startDate)} to ${escapeHtml(report.endDate)}</strong> (${report.daysCount} days, Nepal Time)`;
+  }
 
   const lines: string[] = [];
-  lines.push(`MapLocate Daily Helicopter Flying Hours — ${report.nptDate}${timeSuffix} (NPT)`);
+  lines.push(`${heading.replace(/<[^>]*>/g, "")} (${report.startDate}${report.daysCount > 1 ? ` to ${report.endDate}` : timeSuffix})`);
   lines.push("Airborne flying time only (excludes engine start & ground idle).");
   lines.push("");
   lines.push("AIRCRAFT FLYING HOURS:");
@@ -197,7 +218,7 @@ function buildDailyReportEmail(
   lines.push("");
   lines.push("PILOT FLYING HOURS:");
   if (report.pilots.length === 0) {
-    lines.push("- No airborne flights recorded for 9N-AMT or 9N-AML on this date.");
+    lines.push("- No airborne flights recorded for 9N-AMT or 9N-AML in this period.");
   } else {
     for (const p of report.pilots) {
       const splitParts: string[] = [];
@@ -217,12 +238,22 @@ function buildDailyReportEmail(
   const allLegs = report.aircraft
     .flatMap((a) => a.legs)
     .sort((a, b) => a.takeoffMs - b.takeoffMs);
-  if (allLegs.length > 0) {
+  const activeDays = report.dailyBreakdown.filter((d) => d.totalMs > 0);
+
+  if (report.daysCount === 1 && allLegs.length > 0) {
     lines.push("");
     lines.push("FLIGHT LEGS (NPT):");
     for (const leg of allLegs) {
       lines.push(
         `- ${leg.aircraft} | ${leg.takeoffNpt} - ${leg.landingNpt} NPT (${leg.durationText} / ${leg.decimalHours} hrs) | Pilot: ${leg.pilot}`
+      );
+    }
+  } else if (report.daysCount > 1 && activeDays.length > 0) {
+    lines.push("");
+    lines.push("DAILY BREAKDOWN (ACTIVE DAYS):");
+    for (const day of activeDays) {
+      lines.push(
+        `- ${day.nptDate}: ${day.hhmmText} (9N-AMT: ${day.byAircraft["9N-AMT"].hhmmText}, 9N-AML: ${day.byAircraft["9N-AML"].hhmmText}, ${day.flightCount} flight(s))`
       );
     }
   }
@@ -231,14 +262,13 @@ function buildDailyReportEmail(
 
   const pilotRowsHtml =
     report.pilots.length === 0
-      ? `<tr><td colspan="4" style="padding:12px;color:#5f6368;text-align:center;">No airborne flights recorded for 9N-AMT or 9N-AML on ${escapeHtml(report.nptDate)}.</td></tr>`
+      ? `<tr><td colspan="4" style="padding:12px;color:#5f6368;text-align:center;">No airborne flights recorded for 9N-AMT or 9N-AML in this period.</td></tr>`
       : report.pilots.map(renderPilotRowHtml).join("");
 
-  const legRowsHtml = allLegs.map(renderLegRowHtml).join("");
-  const legsHtml =
-    allLegs.length === 0
-      ? ""
-      : `
+  let detailSectionHtml = "";
+  if (report.daysCount === 1 && allLegs.length > 0) {
+    const legRowsHtml = allLegs.map(renderLegRowHtml).join("");
+    detailSectionHtml = `
       <h3 style="margin:22px 0 8px;font-size:14px;color:#202124;">Flight Legs Detail (NPT)</h3>
       <table style="width:100%;border-collapse:collapse;border:1px solid #dadce0;border-radius:8px;overflow:hidden;font-size:12.5px;">
         <thead>
@@ -253,12 +283,31 @@ function buildDailyReportEmail(
           ${legRowsHtml}
         </tbody>
       </table>`;
+  } else if (report.daysCount > 1 && activeDays.length > 0) {
+    const dayRowsHtml = activeDays.map(renderDailyBreakdownRowHtml).join("");
+    detailSectionHtml = `
+      <h3 style="margin:22px 0 8px;font-size:14px;color:#202124;">Daily Flying Breakdown</h3>
+      <table style="width:100%;border-collapse:collapse;border:1px solid #dadce0;border-radius:8px;overflow:hidden;font-size:12.5px;">
+        <thead>
+          <tr style="background:#f1f3f4;text-align:left;color:#5f6368;">
+            <th style="padding:8px 10px;">Date (NPT)</th>
+            <th style="padding:8px 10px;">9N-AMT</th>
+            <th style="padding:8px 10px;">9N-AML</th>
+            <th style="padding:8px 10px;">Day Total</th>
+            <th style="padding:8px 10px;">Flights</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${dayRowsHtml}
+        </tbody>
+      </table>`;
+  }
 
   const html = `
     <div style="font-family:Arial,sans-serif;max-width:620px;margin:0 auto;padding:20px;background:#ffffff;border:1px solid #dadce0;border-radius:12px;">
-      <h2 style="margin:0 0 4px;color:#202124;font-size:19px;">${prefix}Daily Helicopter Flying Hours</h2>
+      <h2 style="margin:0 0 4px;color:#202124;font-size:19px;">${heading}</h2>
       <p style="margin:0 0 16px;color:#5f6368;font-size:13px;">
-        Date: <strong>${escapeHtml(report.nptDate)}</strong>${asOfNpt ? ` &middot; <strong>Till ${escapeHtml(asOfNpt)} NPT</strong>` : " (Nepal Time)"} &middot; Airborne flight time only (excludes engine start &amp; ground idle)
+        ${subtitle} &middot; Airborne flight time only (excludes engine start &amp; ground idle)
       </p>
 
       <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px;">
@@ -284,10 +333,10 @@ function buildDailyReportEmail(
         </tbody>
       </table>
 
-      ${legsHtml}
+      ${detailSectionHtml}
 
       <p style="margin:18px 0 0;font-size:11.5px;color:#5f6368;">
-        Sent automatically to accounts with MapLocate Live Fleet access. Source: v2track telemetry.
+        Sent to accounts with MapLocate Live Fleet access. Source: v2track telemetry.
       </p>
     </div>
   `;
@@ -305,8 +354,10 @@ export const onRequestGet: PagesFunction<ReportEnv> = async (context) => {
     }
 
     const url = new URL(request.url);
-    const nptDate = url.searchParams.get("date")?.trim() || getTodayNptDate();
-    const bounds = getNptDayUtcBounds(nptDate);
+    const todayNpt = getTodayNptDate();
+    const singleDate = url.searchParams.get("date")?.trim();
+    const startDate = url.searchParams.get("start")?.trim() || singleDate || todayNpt;
+    const endDate = url.searchParams.get("end")?.trim() || singleDate || startDate;
     const shouldSync = url.searchParams.get("sync") === "1";
 
     const v2User = env.V2TRACK_USER?.trim();
@@ -315,34 +366,39 @@ export const onRequestGet: PagesFunction<ReportEnv> = async (context) => {
 
     let syncResult = null;
     if (shouldSync && v2User && v2Pw) {
+      const twoDaysAgo = shiftNptDate(todayNpt, -2);
+      const syncFromDate = startDate > twoDaysAgo ? startDate : twoDaysAgo;
+      const syncStartBounds = getNptDayUtcBounds(syncFromDate);
       syncResult = await pollAndSyncV2Track(env.DB, v2User, v2Pw, {
         force: true,
-        sinceOverride: bounds.startIso,
-        maxPagesPerServer: 25,
-        skipPrune: true,
+        sinceOverride: syncStartBounds.startIso,
+        maxPagesPerServer: 8,
       });
+    } else if (shouldSync) {
+      await pruneExpiredTelemetry(env.DB);
     }
 
-    const rows = await loadPositionsForNptDay(env.DB, bounds.nptDate);
-    const report = computeDailyFlightSummary(rows, bounds.nptDate);
+    const report = await loadFlightSummaryForRange(env.DB, startDate, endDate);
     const recipients = await loadFleetRecipients(env.DB);
+    const reportKey = startDate === endDate ? startDate : `range:${startDate}:${endDate}`;
     const lastSent = await env.DB.prepare(
-      "SELECT report_date, sent_at, recipients_count, failed_count FROM daily_flight_reports WHERE report_date = ?"
+      "SELECT report_date, sent_at, recipients_count, failed_count, trigger_source, scheduled_sent_at FROM daily_flight_reports WHERE report_date = ?"
     )
-      .bind(bounds.nptDate)
+      .bind(reportKey)
       .first<SentLogRow>();
 
     return jsonResponse({
       report,
       recipients,
       lastSent: lastSent || null,
+      retentionInfo: getNptRetentionInfo(),
       emailConfigured: hasEmailProvider(env),
       v2trackConfigured,
       synced: syncResult,
     });
   } catch (error) {
     console.error("daily-flight-report GET error:", error);
-    const msg = error instanceof Error ? error.message : "Failed to load daily flight report";
+    const msg = error instanceof Error ? error.message : "Failed to load flight report";
     return errorResponse(msg, 500);
   }
 };
@@ -357,8 +413,10 @@ export const onRequestPost: PagesFunction<ReportEnv> = async (context) => {
     }
 
     let body: {
-      action?: "poll" | "send" | "send-till-now" | "send-test";
+      action?: "poll" | "cleanup" | "send" | "send-till-now" | "send-weekly" | "send-monthly" | "send-test";
       date?: string;
+      startDate?: string;
+      endDate?: string;
       force?: boolean;
       manual?: boolean;
       testEmail?: string;
@@ -371,43 +429,82 @@ export const onRequestPost: PagesFunction<ReportEnv> = async (context) => {
 
     const action = body.action || "send";
     const todayNpt = getTodayNptDate();
-    const nptDate = action === "send-till-now" ? todayNpt : body.date?.trim() || todayNpt;
-    const bounds = getNptDayUtcBounds(nptDate);
     const force = Boolean(body.force);
-    const isManual = action === "send-till-now" || Boolean(body.manual);
-    const triggerSource = isManual ? "manual" : "scheduled";
-
     const v2User = env.V2TRACK_USER?.trim();
     const v2Pw = env.V2TRACK_PW?.trim();
 
+    if (action === "cleanup") {
+      const cleanup = await pruneExpiredTelemetry(env.DB);
+      return jsonResponse({ success: true, cleanup, retentionInfo: getNptRetentionInfo() });
+    }
+
     if (action === "poll") {
       if (!v2User || !v2Pw) {
-        return errorResponse("v2track credentials are not configured", 400);
+        const cleanup = await pruneExpiredTelemetry(env.DB);
+        return jsonResponse({ success: true, cleanup, note: "v2track credentials not configured" });
       }
+      const targetDate = body.date?.trim() || todayNpt;
+      const twoDaysAgo = shiftNptDate(todayNpt, -2);
+      const syncFromDate = targetDate > twoDaysAgo ? targetDate : twoDaysAgo;
+      const bounds = getNptDayUtcBounds(syncFromDate);
       const syncResult = await pollAndSyncV2Track(env.DB, v2User, v2Pw, {
         force: true,
         sinceOverride: bounds.startIso,
-        maxPagesPerServer: 25,
+        maxPagesPerServer: 8,
       });
-      return jsonResponse({ success: true, nptDate: bounds.nptDate, syncResult });
+      return jsonResponse({ success: true, nptDate: targetDate, syncResult });
     }
 
-    if (action !== "send" && action !== "send-till-now" && action !== "send-test") {
+    const validSendActions = ["send", "send-till-now", "send-weekly", "send-monthly", "send-test"];
+    if (!validSendActions.includes(action)) {
       return errorResponse("Invalid action", 400);
     }
+
+    // Resolve reporting period, DB idempotency key, and email title
+    let startDate = body.startDate?.trim() || body.date?.trim() || todayNpt;
+    let endDate = body.endDate?.trim() || body.date?.trim() || startDate;
+    let periodKind: "daily" | "weekly" | "monthly" | "range" =
+      startDate === endDate ? "daily" : "range";
+    let periodTitle: string | undefined;
+    let reportKey = startDate === endDate ? startDate : `range:${startDate}:${endDate}`;
+
+    if (action === "send-till-now") {
+      startDate = todayNpt;
+      endDate = todayNpt;
+      periodKind = "daily";
+      reportKey = todayNpt;
+    } else if (action === "send-weekly") {
+      const week = getPreviousWeekRangeNpt();
+      startDate = week.startDate;
+      endDate = week.endDate;
+      periodKind = "weekly";
+      reportKey = week.weekKey;
+    } else if (action === "send-monthly") {
+      const month = getPreviousMonthRangeNpt();
+      startDate = month.startDate;
+      endDate = month.endDate;
+      periodKind = "monthly";
+      periodTitle = month.monthLabel;
+      reportKey = month.monthKey;
+    }
+
+    const isManual = action === "send-till-now" || Boolean(body.manual);
+    const triggerSource = isManual ? "manual" : "scheduled";
 
     const existing = await env.DB.prepare(
       "SELECT report_date, sent_at, recipients_count, failed_count, trigger_source, scheduled_sent_at FROM daily_flight_reports WHERE report_date = ?"
     )
-      .bind(bounds.nptDate)
+      .bind(reportKey)
       .first<SentLogRow>();
 
-    if (action === "send" && !isManual && !force) {
+    if ((action === "send" || action === "send-weekly" || action === "send-monthly") && !isManual && !force) {
       if (existing && existing.scheduled_sent_at && existing.recipients_count > 0) {
         return jsonResponse({
           success: true,
           alreadySent: true,
-          nptDate: bounds.nptDate,
+          reportKey,
+          startDate,
+          endDate,
           lastSent: existing,
         });
       }
@@ -420,18 +517,24 @@ export const onRequestPost: PagesFunction<ReportEnv> = async (context) => {
       );
     }
 
-    // Sync v2track up to this moment so the full day's telemetry is captured
-    if (v2User && v2Pw) {
+    // Sync recent telemetry before computing (skip pruning on monthly read on Day 1)
+    if (v2User && v2Pw && action !== "send-monthly") {
+      const twoDaysAgo = shiftNptDate(todayNpt, -2);
+      const syncFromDate = startDate > twoDaysAgo ? startDate : twoDaysAgo;
+      const syncBounds = getNptDayUtcBounds(syncFromDate);
       await pollAndSyncV2Track(env.DB, v2User, v2Pw, {
         force: true,
-        sinceOverride: bounds.startIso,
-        maxPagesPerServer: 25,
-        skipPrune: true,
+        sinceOverride: syncBounds.startIso,
+        maxPagesPerServer: 8,
+        skipPrune: action === "send-till-now",
       });
+    } else if (action !== "send-monthly") {
+      await pruneExpiredTelemetry(env.DB);
     }
 
-    const rows = await loadPositionsForNptDay(env.DB, bounds.nptDate);
-    const report = computeDailyFlightSummary(rows, bounds.nptDate);
+    const report = await loadFlightSummaryForRange(env.DB, startDate, endDate, {
+      allowCachedSummaryFallback: action === "send-weekly",
+    });
     const allFleetRecipients = await loadFleetRecipients(env.DB);
 
     let targets: { name: string; email: string }[] = [];
@@ -450,12 +553,15 @@ export const onRequestPost: PagesFunction<ReportEnv> = async (context) => {
     }
 
     const asOfNpt =
-      action === "send-till-now" || (isManual && bounds.nptDate === todayNpt)
+      action === "send-till-now" || (isManual && startDate === todayNpt && endDate === todayNpt)
         ? formatNptTime(Date.now())
         : null;
-    const emailContent = buildDailyReportEmail(report, {
+
+    const emailContent = buildReportEmail(report, {
       isTest: action === "send-test",
       asOfNpt,
+      periodKind,
+      periodTitle,
     });
 
     let sentCount = 0;
@@ -479,7 +585,7 @@ export const onRequestPost: PagesFunction<ReportEnv> = async (context) => {
     }
 
     const sentAt = new Date().toISOString();
-    const recordReport = action === "send" || action === "send-till-now";
+    const recordReport = action !== "send-test";
     const nextScheduledSentAt =
       triggerSource === "scheduled" && sentCount > 0
         ? sentAt
@@ -492,7 +598,7 @@ export const onRequestPost: PagesFunction<ReportEnv> = async (context) => {
          VALUES (?, ?, ?, ?, ?, ?, ?)`
       )
         .bind(
-          bounds.nptDate,
+          reportKey,
           sentAt,
           sentCount,
           failures.length,
@@ -506,16 +612,20 @@ export const onRequestPost: PagesFunction<ReportEnv> = async (context) => {
     return jsonResponse({
       success: sentCount > 0,
       action,
-      nptDate: bounds.nptDate,
+      periodKind,
+      reportKey,
+      startDate,
+      endDate,
       asOfNpt,
       sentCount,
       failedCount: failures.length,
       failures,
       report,
       recipients: allFleetRecipients,
+      retentionInfo: getNptRetentionInfo(),
       lastSent: recordReport
         ? {
-            report_date: bounds.nptDate,
+            report_date: reportKey,
             sent_at: sentAt,
             recipients_count: sentCount,
             failed_count: failures.length,
@@ -526,7 +636,7 @@ export const onRequestPost: PagesFunction<ReportEnv> = async (context) => {
     });
   } catch (error) {
     console.error("daily-flight-report POST error:", error);
-    const msg = error instanceof Error ? error.message : "Failed to process daily flight report";
+    const msg = error instanceof Error ? error.message : "Failed to process flight report";
     return errorResponse(msg, 500);
   }
 };

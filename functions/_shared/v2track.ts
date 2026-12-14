@@ -460,14 +460,13 @@ export async function pollAndSyncV2Track(
   }
 
   if (!options?.skipPrune) {
-    const pruneBefore = new Date(now - 7 * 24 * 60 * 60 * 1000).toISOString();
-    await db.prepare("DELETE FROM v2track_positions WHERE pos_time < ?").bind(pruneBefore).run();
+    await pruneExpiredTelemetry(db, now);
   }
 
   return { polledNow: true, fetchedCount: storedCount, now };
 }
 
-// ── Nepal Time & Daily Flying-Hours Calculation ───────────────────────────────
+// ── Nepal Time & Monthly Retention Helpers ────────────────────────────────────
 
 export function getTodayNptDate(nowMs = Date.now()): string {
   const npt = new Date(nowMs + NPT_OFFSET_MS);
@@ -475,6 +474,166 @@ export function getTodayNptDate(nowMs = Date.now()): string {
   const m = String(npt.getUTCMonth() + 1).padStart(2, "0");
   const d = String(npt.getUTCDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
+}
+
+export function shiftNptDate(nptDate: string, deltaDays: number): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(nptDate || "").trim());
+  if (!match) throw new Error("Invalid date format (expected YYYY-MM-DD)");
+  const utc = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + deltaDays);
+  const d = new Date(utc);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+}
+
+export function enumerateNptDates(startDate: string, endDate: string, maxDays = 62): string[] {
+  const startBounds = getNptDayUtcBounds(startDate);
+  const endBounds = getNptDayUtcBounds(endDate);
+  if (startBounds.startMs > endBounds.startMs) {
+    throw new Error("Start date must be on or before end date");
+  }
+  const dayCount = Math.round((endBounds.startMs - startBounds.startMs) / (24 * 60 * 60 * 1000)) + 1;
+  if (dayCount > maxDays) {
+    throw new Error(`Date range cannot exceed ${maxDays} days`);
+  }
+  const dates: string[] = [];
+  for (let i = 0; i < dayCount; i++) {
+    dates.push(shiftNptDate(startBounds.nptDate, i));
+  }
+  return dates;
+}
+
+export function getPreviousWeekRangeNpt(nowMs = Date.now()): {
+  startDate: string;
+  endDate: string;
+  weekKey: string;
+} {
+  const today = getTodayNptDate(nowMs);
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(today)!;
+  const dow = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]))).getUTCDay();
+  const currentSunday = shiftNptDate(today, -dow);
+  const prevSunday = shiftNptDate(currentSunday, -7);
+  const prevSaturday = shiftNptDate(currentSunday, -1);
+  return {
+    startDate: prevSunday,
+    endDate: prevSaturday,
+    weekKey: `weekly:${currentSunday}`,
+  };
+}
+
+export function getPreviousMonthRangeNpt(nowMs = Date.now()): {
+  monthKey: string;
+  monthLabel: string;
+  startDate: string;
+  endDate: string;
+} {
+  const today = getTodayNptDate(nowMs);
+  const year = Number(today.slice(0, 4));
+  const month = Number(today.slice(5, 7));
+  const prevYear = month === 1 ? year - 1 : year;
+  const prevMonth = month === 1 ? 12 : month - 1;
+  const lastDay = new Date(Date.UTC(prevYear, prevMonth, 0)).getUTCDate();
+  const ym = `${prevYear}-${String(prevMonth).padStart(2, "0")}`;
+  const monthNames = [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+  ];
+  return {
+    monthKey: `monthly:${ym}`,
+    monthLabel: `${monthNames[prevMonth - 1]} ${prevYear}`,
+    startDate: `${ym}-01`,
+    endDate: `${ym}-${String(lastDay).padStart(2, "0")}`,
+  };
+}
+
+export function getCurrentMonthRangeNpt(nowMs = Date.now()): {
+  startDate: string;
+  endDate: string;
+} {
+  const today = getTodayNptDate(nowMs);
+  return {
+    startDate: `${today.slice(0, 7)}-01`,
+    endDate: today,
+  };
+}
+
+export function getNptRetentionInfo(nowMs = Date.now()): {
+  todayNpt: string;
+  dayOfMonth: number;
+  currentMonthStartDate: string;
+  prevMonthStartDate: string;
+  activeCutoffDate: string;
+  activeCutoffIso: string;
+  nextPurgeDate: string;
+} {
+  const todayNpt = getTodayNptDate(nowMs);
+  const year = Number(todayNpt.slice(0, 4));
+  const month = Number(todayNpt.slice(5, 7));
+  const dayOfMonth = Number(todayNpt.slice(8, 10));
+
+  const currentMonthStartDate = `${year}-${String(month).padStart(2, "0")}-01`;
+  const prevYear = month === 1 ? year - 1 : year;
+  const prevMonth = month === 1 ? 12 : month - 1;
+  const prevMonthStartDate = `${prevYear}-${String(prevMonth).padStart(2, "0")}-01`;
+
+  const nextYear = month === 12 ? year + 1 : year;
+  const nextMonth = month === 12 ? 1 : month + 1;
+  const nextMonthSecond = `${nextYear}-${String(nextMonth).padStart(2, "0")}-02`;
+
+  // Keep full previous month throughout the 1st so monthly summary email has complete data;
+  // starting on the 2nd of the month, delete all prior-month telemetry automatically.
+  const activeCutoffDate = dayOfMonth >= 2 ? currentMonthStartDate : prevMonthStartDate;
+  const activeCutoffIso = getNptDayUtcBounds(activeCutoffDate).startIso;
+  const nextPurgeDate = dayOfMonth === 1 ? `${year}-${String(month).padStart(2, "0")}-02` : nextMonthSecond;
+
+  return {
+    todayNpt,
+    dayOfMonth,
+    currentMonthStartDate,
+    prevMonthStartDate,
+    activeCutoffDate,
+    activeCutoffIso,
+    nextPurgeDate,
+  };
+}
+
+/**
+ * Retains full-month telemetry from the 1st through the end of the month (NPT),
+ * keeps it on the 1st of the next month for the monthly summary email,
+ * and deletes previous-month telemetry automatically starting on the 2nd of the next month.
+ */
+export async function pruneExpiredTelemetry(
+  db: D1Database,
+  nowMs = Date.now()
+): Promise<{ deletedPositions: number; activeCutoffDate: string }> {
+  await ensureV2TrackTables(db);
+  const info = getNptRetentionInfo(nowMs);
+
+  const posRes = await db
+    .prepare("DELETE FROM v2track_positions WHERE pos_time < ?")
+    .bind(info.activeCutoffIso)
+    .run();
+
+  if (info.dayOfMonth >= 2) {
+    // Keep up to 7 days of daily report summaries only for cross-month Sunday weekly rollups;
+    // purge everything older than both currentMonthStartDate and 8 days ago.
+    const eightDaysAgo = shiftNptDate(info.todayNpt, -8);
+    const cacheCutoff =
+      eightDaysAgo < info.currentMonthStartDate ? eightDaysAgo : info.currentMonthStartDate;
+
+    await db
+      .prepare(
+        `DELETE FROM daily_flight_reports
+         WHERE (report_date LIKE '2%' AND report_date < ?)
+            OR (report_date LIKE 'weekly:%' AND substr(report_date, 8) < ?)
+            OR (report_date LIKE 'monthly:%' AND substr(report_date, 9) < ?)`
+      )
+      .bind(cacheCutoff, shiftNptDate(info.todayNpt, -45), info.prevMonthStartDate.slice(0, 7))
+      .run();
+  }
+
+  return {
+    deletedPositions: Number(posRes?.meta?.changes || 0),
+    activeCutoffDate: info.activeCutoffDate,
+  };
 }
 
 export function getNptDayUtcBounds(nptDate: string): {
@@ -563,6 +722,7 @@ function cleanPilotName(raw: string | null | undefined): string | null {
 }
 
 export interface FlightLegSummary {
+  nptDate: string;
   aircraft: TargetAircraftReg;
   esn: string;
   tripId: number;
@@ -735,6 +895,7 @@ export function computeDailyFlightSummary(
             legPilot || (legTripId ? tripPilotMap.get(legTripId) : null) || lastKnownPilot || "Unassigned";
           const fmt = formatDurationParts(durationMs);
           acLegs.push({
+            nptDate: bounds.nptDate,
             aircraft: reg,
             esn,
             tripId: legTripId,
@@ -916,5 +1077,248 @@ export function computeDailyFlightSummary(
     aircraft: aircraftSummaries,
     pilots,
     eventsObserved: Array.from(diagMap.values()).sort((a, b) => b.count - a.count),
+  };
+}
+
+export interface DailyBreakdownEntry {
+  nptDate: string;
+  totalMs: number;
+  hhmmText: string;
+  decimalHours: string;
+  flightCount: number;
+  source: "telemetry" | "cached_summary";
+  byAircraft: Record<
+    TargetAircraftReg,
+    { totalMs: number; hhmmText: string; decimalHours: string; flightCount: number }
+  >;
+}
+
+export interface RangeFlightReportData extends DailyFlightReportData {
+  startDate: string;
+  endDate: string;
+  daysCount: number;
+  dailyBreakdown: DailyBreakdownEntry[];
+  retention: {
+    activeCutoffDate: string;
+    nextPurgeDate: string;
+  };
+}
+
+/**
+ * Loads and aggregates flying hours across any NPT date range [startDate .. endDate]
+ * day-by-day so multi-week and full-month reports reconcile cleanly and stay within D1 memory limits.
+ */
+export async function loadFlightSummaryForRange(
+  db: D1Database,
+  startDate: string,
+  endDate: string,
+  options?: { allowCachedSummaryFallback?: boolean }
+): Promise<RangeFlightReportData> {
+  const dates = enumerateNptDates(startDate, endDate);
+  const startBounds = getNptDayUtcBounds(dates[0]);
+  const endBounds = getNptDayUtcBounds(dates[dates.length - 1]);
+  const retention = getNptRetentionInfo();
+
+  const acTotalMs: Record<TargetAircraftReg, number> = { "9N-AMT": 0, "9N-AML": 0 };
+  const acFlightCount: Record<TargetAircraftReg, number> = { "9N-AMT": 0, "9N-AML": 0 };
+  const acPointsCount: Record<TargetAircraftReg, number> = { "9N-AMT": 0, "9N-AML": 0 };
+  const acUnits: Record<TargetAircraftReg, Set<string>> = {
+    "9N-AMT": new Set(),
+    "9N-AML": new Set(),
+  };
+  const acMethods: Record<TargetAircraftReg, Set<string>> = {
+    "9N-AMT": new Set(),
+    "9N-AML": new Set(),
+  };
+  const acLegsMap: Record<TargetAircraftReg, FlightLegSummary[]> = {
+    "9N-AMT": [],
+    "9N-AML": [],
+  };
+
+  const pilotAgg = new Map<
+    string,
+    {
+      totalMs: number;
+      flightCount: number;
+      byAircraftMs: Record<TargetAircraftReg, number>;
+    }
+  >();
+  const diagAgg = new Map<string, EventDiagnosticEntry>();
+  const dailyBreakdown: DailyBreakdownEntry[] = [];
+
+  for (const d of dates) {
+    const bounds = getNptDayUtcBounds(d);
+    const { results } = await db
+      .prepare(
+        `SELECT esn, unit_id, v2_trip_id, v2_sequence, pos_time,
+                spd, rpt, v2_event_code, v2_pilot_name
+         FROM v2track_positions
+         WHERE pos_time >= ? AND pos_time < ?
+         ORDER BY esn ASC, pos_time ASC, v2_sequence ASC`
+      )
+      .bind(bounds.startIso, bounds.endIso)
+      .all<PositionRow>();
+
+    const dayRows = results || [];
+    let dayReport = computeDailyFlightSummary(dayRows, d);
+    let source: "telemetry" | "cached_summary" = "telemetry";
+
+    if (dayRows.length === 0 && options?.allowCachedSummaryFallback) {
+      const cached = await db
+        .prepare("SELECT summary_json FROM daily_flight_reports WHERE report_date = ?")
+        .bind(d)
+        .first<{ summary_json: string }>();
+      if (cached?.summary_json) {
+        try {
+          dayReport = JSON.parse(cached.summary_json) as DailyFlightReportData;
+          source = "cached_summary";
+        } catch {
+          // Keep empty dayReport if cached JSON is unreadable
+        }
+      }
+    }
+
+    let dayFlights = 0;
+    const dayByAc: DailyBreakdownEntry["byAircraft"] = {
+      "9N-AMT": { totalMs: 0, hhmmText: "0h 00m", decimalHours: "0.00", flightCount: 0 },
+      "9N-AML": { totalMs: 0, hhmmText: "0h 00m", decimalHours: "0.00", flightCount: 0 },
+    };
+
+    for (const ac of dayReport.aircraft || []) {
+      const reg = ac.aircraft;
+      acTotalMs[reg] += ac.totalMs || 0;
+      acFlightCount[reg] += ac.flightCount || 0;
+      acPointsCount[reg] += ac.pointsCount || 0;
+      for (const u of ac.rawUnitIds || []) acUnits[reg].add(u);
+      if (ac.methodUsed && ac.methodUsed !== "none") acMethods[reg].add(ac.methodUsed);
+      for (const leg of ac.legs || []) {
+        acLegsMap[reg].push({ ...leg, nptDate: leg.nptDate || d });
+      }
+      dayFlights += ac.flightCount || 0;
+      const acFmt = formatDurationParts(ac.totalMs || 0);
+      dayByAc[reg] = {
+        totalMs: ac.totalMs || 0,
+        hhmmText: acFmt.hhmmText,
+        decimalHours: acFmt.decimalHours,
+        flightCount: ac.flightCount || 0,
+      };
+    }
+
+    for (const p of dayReport.pilots || []) {
+      let entry = pilotAgg.get(p.pilot);
+      if (!entry) {
+        entry = { totalMs: 0, flightCount: 0, byAircraftMs: { "9N-AMT": 0, "9N-AML": 0 } };
+        pilotAgg.set(p.pilot, entry);
+      }
+      entry.totalMs += p.totalMs || 0;
+      entry.flightCount += p.flightCount || 0;
+      entry.byAircraftMs["9N-AMT"] += p.byAircraft?.["9N-AMT"]?.totalMs || 0;
+      entry.byAircraftMs["9N-AML"] += p.byAircraft?.["9N-AML"]?.totalMs || 0;
+    }
+
+    for (const ev of dayReport.eventsObserved || []) {
+      const key = `${ev.aircraft}|${ev.eventCode ?? "null"}|${ev.rpt ?? ""}`;
+      const existing = diagAgg.get(key);
+      if (!existing) {
+        diagAgg.set(key, { ...ev });
+      } else {
+        existing.count += ev.count || 0;
+        if (ev.minSpdKt !== null) {
+          existing.minSpdKt =
+            existing.minSpdKt === null ? ev.minSpdKt : Math.min(existing.minSpdKt, ev.minSpdKt);
+        }
+        if (ev.maxSpdKt !== null) {
+          existing.maxSpdKt =
+            existing.maxSpdKt === null ? ev.maxSpdKt : Math.max(existing.maxSpdKt, ev.maxSpdKt);
+        }
+      }
+    }
+
+    const dayFmt = formatDurationParts(dayReport.totalFleetMs || 0);
+    dailyBreakdown.push({
+      nptDate: d,
+      totalMs: dayReport.totalFleetMs || 0,
+      hhmmText: dayFmt.hhmmText,
+      decimalHours: dayFmt.decimalHours,
+      flightCount: dayFlights,
+      source,
+      byAircraft: dayByAc,
+    });
+  }
+
+  const aircraftSummaries: AircraftDailySummary[] = TARGET_AIRCRAFT.map((reg) => {
+    const ms = acTotalMs[reg];
+    const fmt = formatDurationParts(ms);
+    let methodUsed: "takeoff_landing_events" | "speed_threshold" | "none" = "none";
+    if (acMethods[reg].has("takeoff_landing_events")) {
+      methodUsed = "takeoff_landing_events";
+    } else if (acMethods[reg].has("speed_threshold")) {
+      methodUsed = "speed_threshold";
+    }
+    return {
+      aircraft: reg,
+      totalMs: ms,
+      totalMinutes: fmt.minutes,
+      hhmmText: fmt.hhmmText,
+      decimalHours: fmt.decimalHours,
+      flightCount: acFlightCount[reg],
+      pointsCount: acPointsCount[reg],
+      methodUsed,
+      rawUnitIds: Array.from(acUnits[reg]),
+      legs: acLegsMap[reg].sort((a, b) => a.takeoffMs - b.takeoffMs),
+    };
+  });
+
+  const pilots: PilotDailySummary[] = Array.from(pilotAgg.entries())
+    .map(([pilot, data]) => {
+      const totalFmt = formatDurationParts(data.totalMs);
+      const amtFmt = formatDurationParts(data.byAircraftMs["9N-AMT"]);
+      const amlFmt = formatDurationParts(data.byAircraftMs["9N-AML"]);
+      return {
+        pilot,
+        totalMs: data.totalMs,
+        totalMinutes: totalFmt.minutes,
+        hhmmText: totalFmt.hhmmText,
+        decimalHours: totalFmt.decimalHours,
+        flightCount: data.flightCount,
+        byAircraft: {
+          "9N-AMT": {
+            totalMs: data.byAircraftMs["9N-AMT"],
+            hhmmText: amtFmt.hhmmText,
+            decimalHours: amtFmt.decimalHours,
+          },
+          "9N-AML": {
+            totalMs: data.byAircraftMs["9N-AML"],
+            hhmmText: amlFmt.hhmmText,
+            decimalHours: amlFmt.decimalHours,
+          },
+        },
+      };
+    })
+    .sort((a, b) => b.totalMs - a.totalMs || a.pilot.localeCompare(b.pilot));
+
+  const totalFleetMs = aircraftSummaries.reduce((sum, a) => sum + a.totalMs, 0);
+  const fleetFmt = formatDurationParts(totalFleetMs);
+  const rangeLabel = dates.length === 1 ? dates[0] : `${dates[0]} to ${dates[dates.length - 1]}`;
+
+  return {
+    nptDate: rangeLabel,
+    startDate: dates[0],
+    endDate: dates[dates.length - 1],
+    daysCount: dates.length,
+    startIso: startBounds.startIso,
+    endIso: endBounds.endIso,
+    generatedAtIso: new Date().toISOString(),
+    totalFleetMs,
+    totalFleetHhmm: fleetFmt.hhmmText,
+    totalFleetDecimalHours: fleetFmt.decimalHours,
+    aircraft: aircraftSummaries,
+    pilots,
+    eventsObserved: Array.from(diagAgg.values()).sort((a, b) => b.count - a.count),
+    dailyBreakdown,
+    retention: {
+      activeCutoffDate: retention.activeCutoffDate,
+      nextPurgeDate: retention.nextPurgeDate,
+    },
   };
 }

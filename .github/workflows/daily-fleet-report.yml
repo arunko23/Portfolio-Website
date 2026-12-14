@@ -1,32 +1,41 @@
-name: Daily Fleet Flying Hours Email
+name: Fleet Flying Hours Reports (Daily, Weekly, Monthly)
 
 on:
   schedule:
-    # 12:45 NPT (07:00 UTC) — mid-day v2track telemetry sync
+    # 06:15 NPT on the 2nd of every month (00:30 UTC) — auto-delete prior month's data
+    - cron: '30 0 2 * *'
+    # 10:00 NPT every Sunday (04:15 UTC) — email previous week's total flying hours
+    - cron: '15 4 * * 0'
+    # 10:15 NPT on the 1st of every month (04:30 UTC) — email previous month's total flying hours
+    - cron: '30 4 1 * *'
+    # 12:45 NPT daily (07:00 UTC) — mid-day v2track telemetry sync
     - cron: '0 7 * * *'
-    # 19:00 NPT (13:15 UTC) — end-of-day v2track sync & flying-hours email
+    # 19:00 NPT daily (13:15 UTC) — end-of-day v2track sync & flying-hours email
     - cron: '15 13 * * *'
   workflow_dispatch:
     inputs:
       action:
-        description: 'Action to run (send or poll)'
+        description: 'Action to run'
         required: true
         default: 'send'
         type: choice
         options:
           - send
+          - send-weekly
+          - send-monthly
           - poll
+          - cleanup
       date:
         description: 'Optional NPT date (YYYY-MM-DD, blank = today in NPT)'
         required: false
         default: ''
 
 jobs:
-  daily-flight-report:
+  fleet-flight-report:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Trigger MapLocate daily flight job
+      - name: Trigger MapLocate scheduled flight report job
         env:
           DEVELOPER_ADMIN_KEY: ${{ secrets.DEVELOPER_ADMIN_KEY }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
@@ -42,6 +51,12 @@ jobs:
           ACTION="send"
           if [ -n "$DISPATCH_ACTION" ]; then
             ACTION="$DISPATCH_ACTION"
+          elif [ "$SCHEDULE_EXPR" = "30 0 2 * *" ]; then
+            ACTION="cleanup"
+          elif [ "$SCHEDULE_EXPR" = "15 4 * * 0" ]; then
+            ACTION="send-weekly"
+          elif [ "$SCHEDULE_EXPR" = "30 4 1 * *" ]; then
+            ACTION="send-monthly"
           elif [ "$SCHEDULE_EXPR" = "0 7 * * *" ]; then
             ACTION="poll"
           fi

@@ -452,6 +452,7 @@
             <thead>
               <tr>
                 <th>Aircraft</th>
+                <th>Trip</th>
                 <th>Takeoff → Landing (NPT)</th>
                 <th>Pilot</th>
                 <th>Flying Time</th>
@@ -783,15 +784,16 @@
       .sort((a, b) => a.takeoffMs - b.takeoffMs);
     reportLegsSummary.textContent = `Flight Legs Detail (${allLegs.length} leg${allLegs.length === 1 ? '' : 's'})`;
     if (allLegs.length === 0) {
-      reportLegsBody.innerHTML = '<tr><td colspan="5" style="color:var(--ink-soft);">No flight legs detected.</td></tr>';
+      reportLegsBody.innerHTML = '<tr><td colspan="6" style="color:var(--ink-soft);">No flight legs detected.</td></tr>';
     } else {
       reportLegsBody.innerHTML = allLegs.map(leg => `
         <tr>
           <td><strong>${esc(leg.aircraft)}</strong></td>
+          <td>${leg.tripId ? esc(String(leg.tripId)) : '&mdash;'}</td>
           <td>${esc(leg.takeoffNpt)} &rarr; ${esc(leg.landingNpt)}</td>
           <td>${esc(leg.pilot)}</td>
           <td>${esc(leg.durationText)} (${esc(leg.decimalHours)}h)</td>
-          <td>${leg.method === 'takeoff_landing_events' ? 'Events' : 'Speed > 10 kt'}</td>
+          <td>${leg.method === 'takeoff_landing_events' ? 'Events (2/5)' : 'Speed > 10 kt'}</td>
         </tr>
       `).join('');
     }

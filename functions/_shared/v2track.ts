@@ -82,7 +82,20 @@ const NPT_OFFSET_MS = (5 * 60 + 45) * 60 * 1000; // Nepal Time UTC+05:45
 const TAKEOFF_SPEED_KT = 10;
 const LANDING_SPEED_KT = 7;
 const MAX_SEGMENT_GAP_MS = 20 * 60 * 1000; // 20 minutes
+const MAX_EVENT_GAP_MS = 90 * 60 * 1000; // 90 minutes when explicit takeoff/landing events track same trip
 const MIN_LEG_DURATION_MS = 60 * 1000; // 1 minute
+
+// Hardware v2track AFF JSON event codes observed on 9N-AMT & 9N-AML:
+//   1 = Power On / Engine Start (0 kt)
+//   2 = Takeoff (5-8 kt)
+//   3 = Periodic position
+//   4 = Enroute / Speed threshold
+//   5 = Landing (1-2 kt)
+//  11 = Engine Stop / Stationary (0 kt)
+const V2_EVENT_ENGINE_START = 1;
+const V2_EVENT_TAKEOFF = 2;
+const V2_EVENT_LANDING = 5;
+const V2_EVENT_ENGINE_STOP = 11;
 
 let v2TablesEnsured = false;
 
@@ -319,12 +332,15 @@ async function storeDeduplicatedFeatures(
   if (rows.length === 0) return 0;
 
   const insertSql = `
-    INSERT OR IGNORE INTO v2track_positions (
+    INSERT INTO v2track_positions (
       esn, unit_id, v2_trip_id, v2_sequence, pos_time, data_ctr_time,
       lat, lng, alt, spd, cog, rpt, src, fix,
       v2_event_code, v2_tx_method, v2_near_name, v2_near_distance,
       v2_near_bearing, v2_dist_travelled, v2_pilot_name
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(esn, v2_trip_id, v2_sequence, pos_time) DO UPDATE SET
+      v2_pilot_name = COALESCE(NULLIF(excluded.v2_pilot_name, ''), v2track_positions.v2_pilot_name),
+      v2_event_code = COALESCE(excluded.v2_event_code, v2track_positions.v2_event_code)
   `;
 
   const CHUNK_SIZE = 80;
@@ -523,13 +539,18 @@ export function classifyAircraftRegistration(unitId: string | null | undefined):
 
 type EventKind = "takeoff" | "landing" | "engine_start" | "engine_stop" | "other";
 
-export function classifyRptEvent(rpt: string | null | undefined): EventKind {
+export function classifyRptEvent(rpt: string | null | undefined, eventCode?: number | null): EventKind {
   const txt = String(rpt || "").toLowerCase().trim();
-  if (!txt) return "other";
-  if (/\b(take\s*-?\s*off|tof|airborne|lift\s*-?\s*off)\b/.test(txt)) return "takeoff";
-  if (/\b(land|landing|lnd|touch\s*down|on\s*ground)\b/.test(txt)) return "landing";
-  if (/\b(eng(ine)?\s*start|power\s*on|trip\s*start|start)\b/.test(txt)) return "engine_start";
-  if (/\b(eng(ine)?\s*stop|shutdown|power\s*off|trip\s*end|stop)\b/.test(txt)) return "engine_stop";
+  if (txt) {
+    if (/\b(take\s*-?\s*off|tof|airborne|lift\s*-?\s*off)\b/.test(txt)) return "takeoff";
+    if (/\b(land|landing|lnd|touch\s*down|on\s*ground)\b/.test(txt)) return "landing";
+    if (/\b(eng(ine)?\s*start|power\s*on|trip\s*start|start)\b/.test(txt)) return "engine_start";
+    if (/\b(eng(ine)?\s*stop|shutdown|power\s*off|trip\s*end|stop)\b/.test(txt)) return "engine_stop";
+  }
+  if (eventCode === V2_EVENT_TAKEOFF) return "takeoff";
+  if (eventCode === V2_EVENT_LANDING) return "landing";
+  if (eventCode === V2_EVENT_ENGINE_START) return "engine_start";
+  if (eventCode === V2_EVENT_ENGINE_STOP) return "engine_stop";
   return "other";
 }
 
@@ -675,20 +696,20 @@ export function computeDailyFlightSummary(
         return (a.v2_sequence || 0) - (b.v2_sequence || 0);
       });
 
-      // Map pilot names by tripId and track chronological fallback
+      // Map pilot names by tripId — keep the latest non-null name per trip so mid-trip/takeoff pilot switches win
       const tripPilotMap = new Map<number, string>();
       for (const p of pts) {
         const name = cleanPilotName(p.v2_pilot_name);
-        if (name && !tripPilotMap.has(p.v2_trip_id)) {
+        if (name && p.v2_trip_id) {
           tripPilotMap.set(p.v2_trip_id, name);
         }
       }
 
-      // Check if explicit Takeoff and Landing events exist in `rpt` for this ESN
+      // Check if explicit Takeoff and Landing events exist in `rpt` or `v2_event_code` for this ESN
       let hasTakeoffEvent = false;
       let hasLandingEvent = false;
       for (const p of pts) {
-        const kind = classifyRptEvent(p.rpt);
+        const kind = classifyRptEvent(p.rpt, p.v2_event_code);
         if (kind === "takeoff") hasTakeoffEvent = true;
         if (kind === "landing") hasLandingEvent = true;
       }
@@ -711,7 +732,7 @@ export function computeDailyFlightSummary(
         const durationMs = endMs - legStartMs;
         if (durationMs >= MIN_LEG_DURATION_MS) {
           const resolvedPilot =
-            legPilot || tripPilotMap.get(legTripId) || lastKnownPilot || "Unassigned";
+            legPilot || (legTripId ? tripPilotMap.get(legTripId) : null) || lastKnownPilot || "Unassigned";
           const fmt = formatDurationParts(durationMs);
           acLegs.push({
             aircraft: reg,
@@ -733,18 +754,20 @@ export function computeDailyFlightSummary(
         legPilot = null;
       };
 
+      const maxGap = useEvents ? MAX_EVENT_GAP_MS : MAX_SEGMENT_GAP_MS;
+
       for (const p of pts) {
         const tMs = Date.parse(p.pos_time);
         const pointPilot = cleanPilotName(p.v2_pilot_name);
         if (pointPilot) lastKnownPilot = pointPilot;
 
-        const kind = classifyRptEvent(p.rpt);
+        const kind = classifyRptEvent(p.rpt, p.v2_event_code);
         const spd = p.spd !== null && Number.isFinite(Number(p.spd)) ? Number(p.spd) : null;
 
-        // If an open leg crossed a long telemetry gap (> 20m) or trip ID changed, close at last known airborne point
+        // If an open leg crossed a long telemetry gap or trip ID changed, close at last known airborne point
         if (
           inAir &&
-          ((prevPointMs > 0 && tMs - prevPointMs > MAX_SEGMENT_GAP_MS) ||
+          ((prevPointMs > 0 && tMs - prevPointMs > maxGap) ||
             (p.v2_trip_id !== prevTripId && prevTripId !== 0))
         ) {
           closeLeg(lastAirPointMs || prevPointMs);
@@ -755,16 +778,17 @@ export function computeDailyFlightSummary(
             inAir = true;
             legStartMs = tMs;
             legTripId = p.v2_trip_id;
-            legPilot = pointPilot || tripPilotMap.get(p.v2_trip_id) || lastKnownPilot;
+            legPilot = pointPilot;
             lastAirPointMs = tMs;
           } else if (
             inAir &&
             (kind === "landing" || kind === "engine_stop" || kind === "engine_start")
           ) {
+            if (pointPilot && !legPilot) legPilot = pointPilot;
             // Engine start shouldn't happen while airborne unless landing was missed
             closeLeg(kind === "engine_start" ? lastAirPointMs || prevPointMs : tMs);
           } else if (inAir) {
-            if (!legPilot && pointPilot) legPilot = pointPilot;
+            if (pointPilot) legPilot = pointPilot;
             lastAirPointMs = tMs;
           }
         } else {
@@ -776,11 +800,11 @@ export function computeDailyFlightSummary(
               inAir = true;
               legStartMs = tMs;
               legTripId = p.v2_trip_id;
-              legPilot = pointPilot || tripPilotMap.get(p.v2_trip_id) || lastKnownPilot;
+              legPilot = pointPilot;
               lastAirPointMs = tMs;
             }
           } else {
-            if (!legPilot && pointPilot) legPilot = pointPilot;
+            if (pointPilot) legPilot = pointPilot;
             if (kind === "landing" || (spd !== null && spd <= LANDING_SPEED_KT)) {
               closeLeg(tMs);
             } else {

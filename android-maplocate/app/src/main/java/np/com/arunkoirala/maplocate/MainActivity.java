@@ -112,7 +112,17 @@ public class MainActivity extends AppCompatActivity {
                 Uri uri = request.getUrl();
                 String host = uri.getHost();
                 if (host != null && (host.equalsIgnoreCase(ALLOWED_HOST) || host.endsWith("." + ALLOWED_HOST))) {
-                    if (isAllowedMapLocatePath(uri.getPath())) {
+                    String reqPath = uri.getPath();
+                    if (reqPath != null && reqPath.equalsIgnoreCase("/auth/google")) {
+                        // Google blocks OAuth in embedded WebViews (disallowed_useragent);
+                        // open in a Chrome Custom Tab and return to the APK via maplocate://auth
+                        Uri authUri = uri.buildUpon()
+                                .appendQueryParameter("app", "android")
+                                .build();
+                        openInCustomTab(authUri);
+                        return true;
+                    }
+                    if (isAllowedMapLocatePath(reqPath)) {
                         return false;
                     }
                     // Keep the APK strictly inside MapLocate instead of opening portfolio pages
@@ -202,11 +212,57 @@ public class MainActivity extends AppCompatActivity {
             }
         });
 
-        if (savedInstanceState != null) {
-            webView.restoreState(savedInstanceState);
-        } else {
-            webView.loadUrl(MAPLOCATE_URL);
+        if (!handleAppRedirectIntent(getIntent())) {
+            if (savedInstanceState != null) {
+                webView.restoreState(savedInstanceState);
+            } else {
+                webView.loadUrl(MAPLOCATE_URL);
+            }
         }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleAppRedirectIntent(intent);
+    }
+
+    private void openInCustomTab(Uri target) {
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, target);
+            Bundle extras = new Bundle();
+            extras.putBinder("android.support.customtabs.extra.SESSION", null);
+            intent.putExtras(extras);
+            intent.putExtra("android.support.customtabs.extra.TOOLBAR_COLOR", Color.parseColor("#1A73E8"));
+            startActivity(intent);
+        } catch (Exception e) {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, target));
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private boolean handleAppRedirectIntent(Intent intent) {
+        if (intent == null || intent.getData() == null) return false;
+        Uri data = intent.getData();
+        if (!"maplocate".equalsIgnoreCase(data.getScheme()) || !"auth".equalsIgnoreCase(data.getHost())) {
+            return false;
+        }
+        String code = data.getQueryParameter("code");
+        String authMsg = data.getQueryParameter("auth_msg");
+        intent.setData(null);
+
+        if (code != null && !code.isEmpty()) {
+            webView.loadUrl("https://arun-koirala.com.np/auth/app-session?code=" + Uri.encode(code));
+            return true;
+        }
+        if (authMsg != null && !authMsg.isEmpty()) {
+            webView.loadUrl(MAPLOCATE_URL + "?auth_msg=" + Uri.encode(authMsg));
+            return true;
+        }
+        return false;
     }
 
     private LinearLayout buildErrorOverlay() {

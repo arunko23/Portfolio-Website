@@ -103,6 +103,13 @@ export async function ensureAppTables(db: D1Database): Promise<void> {
         created_at TEXT NOT NULL
       )
     `),
+    db.prepare(`
+      CREATE TABLE IF NOT EXISTS auth_handoffs (
+        code TEXT PRIMARY KEY,
+        session_token TEXT NOT NULL,
+        expires_at TEXT NOT NULL
+      )
+    `),
   ]);
 
   const userCols = await getTableColumns(db, "users");

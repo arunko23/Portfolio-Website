@@ -15,14 +15,19 @@ export const onRequestGet: PagesFunction<AuthEnv> = async (context) => {
   const clientId = env.GOOGLE_CLIENT_ID?.trim();
   const clientSecret = env.GOOGLE_CLIENT_SECRET?.trim();
 
+  const isAndroidApp = url.searchParams.get("app") === "android";
+
   if (!clientId || !clientSecret) {
+    if (isAndroidApp) {
+      return Response.redirect("maplocate://auth?auth_msg=google_not_configured", 302);
+    }
     return Response.redirect(
       `${url.origin}/MapLocate.html?auth_msg=google_not_configured`,
       302
     );
   }
 
-  const state = randomHex(24);
+  const state = (isAndroidApp ? "android." : "") + randomHex(24);
   const redirectUri = `${url.origin}/auth/google-callback`;
 
   const authUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");

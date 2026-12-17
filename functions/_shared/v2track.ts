@@ -789,8 +789,48 @@ export interface DailyFlightReportData {
   eventsObserved: EventDiagnosticEntry[];
 }
 
+function buildPilotSummaries(
+  pilotMap: Map<
+    string,
+    {
+      totalMs: number;
+      flightCount: number;
+      byAircraftMs: Record<TargetAircraftReg, number>;
+    }
+  >
+): PilotDailySummary[] {
+  return Array.from(pilotMap.entries())
+    .map(([pilot, data]) => {
+      const totalFmt = formatDurationParts(data.totalMs);
+      const byAircraft = createAircraftRecord(() => ({
+        totalMs: 0,
+        hhmmText: "0h 00m",
+        decimalHours: "0.00",
+      }));
+      for (const reg of TARGET_AIRCRAFT) {
+        const ms = data.byAircraftMs[reg] || 0;
+        const fmt = formatDurationParts(ms);
+        byAircraft[reg] = {
+          totalMs: ms,
+          hhmmText: fmt.hhmmText,
+          decimalHours: fmt.decimalHours,
+        };
+      }
+      return {
+        pilot,
+        totalMs: data.totalMs,
+        totalMinutes: totalFmt.minutes,
+        hhmmText: totalFmt.hhmmText,
+        decimalHours: totalFmt.decimalHours,
+        flightCount: data.flightCount,
+        byAircraft,
+      };
+    })
+    .sort((a, b) => b.totalMs - a.totalMs || a.pilot.localeCompare(b.pilot));
+}
+
 /**
- * Computes flying-only hours (excluding engine-start & ground idle) for 9N-AMT and 9N-AML
+ * Computes flying-only hours (excluding engine-start & ground idle) for 9N-AMT, 9N-AML, and 9N-AJJ
  * from an array of v2track position rows.
  */
 export function computeDailyFlightSummary(
@@ -1016,46 +1056,6 @@ export function computeDailyFlightSummary(
 
     allLegs.push(...acLegs);
   }
-
-function buildPilotSummaries(
-  pilotMap: Map<
-    string,
-    {
-      totalMs: number;
-      flightCount: number;
-      byAircraftMs: Record<TargetAircraftReg, number>;
-    }
-  >
-): PilotDailySummary[] {
-  return Array.from(pilotMap.entries())
-    .map(([pilot, data]) => {
-      const totalFmt = formatDurationParts(data.totalMs);
-      const byAircraft = createAircraftRecord(() => ({
-        totalMs: 0,
-        hhmmText: "0h 00m",
-        decimalHours: "0.00",
-      }));
-      for (const reg of TARGET_AIRCRAFT) {
-        const ms = data.byAircraftMs[reg] || 0;
-        const fmt = formatDurationParts(ms);
-        byAircraft[reg] = {
-          totalMs: ms,
-          hhmmText: fmt.hhmmText,
-          decimalHours: fmt.decimalHours,
-        };
-      }
-      return {
-        pilot,
-        totalMs: data.totalMs,
-        totalMinutes: totalFmt.minutes,
-        hhmmText: totalFmt.hhmmText,
-        decimalHours: totalFmt.decimalHours,
-        flightCount: data.flightCount,
-        byAircraft,
-      };
-    })
-    .sort((a, b) => b.totalMs - a.totalMs || a.pilot.localeCompare(b.pilot));
-}
 
   const pilotMap = new Map<
     string,

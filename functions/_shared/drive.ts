@@ -126,6 +126,15 @@ export function buildReportCsv(report: RangeFlightReportData): string {
   return lines.join("\r\n");
 }
 
+function cleanHtmlError(raw: string): string {
+  return String(raw || "")
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 async function callAppsScriptPost(
   webhookUrl: string,
   payload: Record<string, unknown>
@@ -143,6 +152,7 @@ async function callAppsScriptPost(
 
     let bodyText = "";
     let status = initialRes.status;
+    let trace = `POST=${initialRes.status}`;
 
     if (initialRes.status >= 300 && initialRes.status < 400) {
       const location = initialRes.headers.get("Location") || "";
@@ -153,11 +163,17 @@ async function callAppsScriptPost(
         };
       }
       if (location) {
+        try {
+          trace += `->${new URL(location).hostname}`;
+        } catch {
+          trace += "->redirect";
+        }
         const followRes = await fetch(location, {
           method: "GET",
           headers: { "User-Agent": "Mozilla/5.0 (compatible; MapLocate/1.0)" },
         });
         status = followRes.status;
+        trace += `(${status})`;
         bodyText = await followRes.text();
       }
     } else {
@@ -165,8 +181,8 @@ async function callAppsScriptPost(
     }
 
     if (status < 200 || status >= 300) {
-      const clean = bodyText.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-      return { ok: false, error: `Apps Script HTTP ${status}: ${clean.slice(0, 140)}` };
+      const clean = cleanHtmlError(bodyText);
+      return { ok: false, error: `Apps Script [${trace}]: ${clean.slice(0, 220)}` };
     }
 
     try {
@@ -177,13 +193,13 @@ async function callAppsScriptPost(
       return {
         ok: false,
         data: parsed,
-        error: String(parsed?.error || "Apps Script did not confirm Drive save (update Code.gs with save_archive support)"),
+        error: String(parsed?.error || "Apps Script did not confirm Drive save (deploy New version of Code.gs)"),
       };
     } catch {
-      const clean = bodyText.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+      const clean = cleanHtmlError(bodyText);
       return {
         ok: false,
-        error: `Unexpected Apps Script response (update Code.gs with Drive support): ${clean.slice(0, 120)}`,
+        error: `Apps Script returned HTML instead of JSON [${trace}]: ${clean.slice(0, 220) || "Check Manage deployments -> New version"}`,
       };
     }
   } catch (err) {
@@ -207,11 +223,19 @@ async function callAppsScriptGet(
     });
     const text = await res.text();
     if (!res.ok) {
-      const clean = text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-      return { ok: false, error: `Apps Script GET HTTP ${res.status}: ${clean.slice(0, 120)}` };
+      const clean = cleanHtmlError(text);
+      return { ok: false, error: `Apps Script GET HTTP ${res.status}: ${clean.slice(0, 200)}` };
     }
-    const parsed = JSON.parse(text) as Record<string, unknown>;
-    return { ok: parsed?.ok === true, data: parsed, error: parsed?.error ? String(parsed.error) : undefined };
+    try {
+      const parsed = JSON.parse(text) as Record<string, unknown>;
+      return { ok: parsed?.ok === true, data: parsed, error: parsed?.error ? String(parsed.error) : undefined };
+    } catch {
+      const clean = cleanHtmlError(text);
+      return {
+        ok: false,
+        error: `Apps Script GET returned HTML instead of JSON: ${clean.slice(0, 200)}`,
+      };
+    }
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }

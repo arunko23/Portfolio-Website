@@ -20,6 +20,7 @@ import {
   pruneExpiredTelemetry,
   RangeFlightReportData,
   shiftNptDate,
+  TARGET_AIRCRAFT,
 } from "./_shared/v2track";
 
 interface ReportEnv extends AuthEnv {
@@ -134,14 +135,16 @@ function renderAircraftCardHtml(ac: RangeFlightReportData["aircraft"][number]): 
 }
 
 function renderPilotRowHtml(p: RangeFlightReportData["pilots"][number]): string {
-  const amtText = p.byAircraft["9N-AMT"].totalMs > 0 ? escapeHtml(p.byAircraft["9N-AMT"].hhmmText) : "&mdash;";
-  const amlText = p.byAircraft["9N-AML"].totalMs > 0 ? escapeHtml(p.byAircraft["9N-AML"].hhmmText) : "&mdash;";
+  const aircraftCells = TARGET_AIRCRAFT.map((reg) => {
+    const stat = p.byAircraft?.[reg];
+    const cellText = stat && stat.totalMs > 0 ? escapeHtml(stat.hhmmText) : "&mdash;";
+    return `<td style="padding:10px 12px;border-top:1px solid #e8eaed;color:#3c4043;">${cellText}</td>`;
+  }).join("");
   return `
           <tr>
             <td style="padding:10px 12px;border-top:1px solid #e8eaed;font-weight:600;color:#202124;">${escapeHtml(p.pilot)}</td>
             <td style="padding:10px 12px;border-top:1px solid #e8eaed;color:#137333;font-weight:700;">${escapeHtml(p.hhmmText)} <span style="font-weight:400;color:#5f6368;">(${escapeHtml(p.decimalHours)} hrs)</span></td>
-            <td style="padding:10px 12px;border-top:1px solid #e8eaed;color:#3c4043;">${amtText}</td>
-            <td style="padding:10px 12px;border-top:1px solid #e8eaed;color:#3c4043;">${amlText}</td>
+            ${aircraftCells}
           </tr>`;
 }
 
@@ -156,17 +159,21 @@ function renderLegRowHtml(leg: RangeFlightReportData["aircraft"][number]["legs"]
 }
 
 function renderDailyBreakdownRowHtml(day: RangeFlightReportData["dailyBreakdown"][number]): string {
-  const amtText = day.byAircraft["9N-AMT"].totalMs > 0 ? escapeHtml(day.byAircraft["9N-AMT"].hhmmText) : "&mdash;";
-  const amlText = day.byAircraft["9N-AML"].totalMs > 0 ? escapeHtml(day.byAircraft["9N-AML"].hhmmText) : "&mdash;";
+  const aircraftCells = TARGET_AIRCRAFT.map((reg) => {
+    const stat = day.byAircraft?.[reg];
+    const cellText = stat && stat.totalMs > 0 ? escapeHtml(stat.hhmmText) : "&mdash;";
+    return `<td style="padding:8px 10px;border-top:1px solid #e8eaed;">${cellText}</td>`;
+  }).join("");
   return `
             <tr>
               <td style="padding:8px 10px;border-top:1px solid #e8eaed;font-weight:600;">${escapeHtml(day.nptDate)}</td>
-              <td style="padding:8px 10px;border-top:1px solid #e8eaed;">${amtText}</td>
-              <td style="padding:8px 10px;border-top:1px solid #e8eaed;">${amlText}</td>
+              ${aircraftCells}
               <td style="padding:8px 10px;border-top:1px solid #e8eaed;font-weight:600;">${escapeHtml(day.hhmmText)} (${escapeHtml(day.decimalHours)}h)</td>
               <td style="padding:8px 10px;border-top:1px solid #e8eaed;">${day.flightCount}</td>
             </tr>`;
 }
+
+const FLEET_REG_LIST_TEXT = "9N-AMT, 9N-AML & 9N-AJJ";
 
 function buildReportEmail(
   report: RangeFlightReportData,
@@ -183,21 +190,21 @@ function buildReportEmail(
   const prefix = isTest ? "[TEST] " : "";
   const timeSuffix = asOfNpt ? ` (till ${asOfNpt} NPT)` : "";
 
-  let subject = `${prefix}MapLocate Daily Flying Hours (${report.startDate}${timeSuffix}) — 9N-AMT & 9N-AML`;
+  let subject = `${prefix}MapLocate Daily Flying Hours (${report.startDate}${timeSuffix}) — ${FLEET_REG_LIST_TEXT}`;
   let heading = `${prefix}Daily Helicopter Flying Hours`;
   let subtitle = `Date: <strong>${escapeHtml(report.startDate)}</strong>${asOfNpt ? ` &middot; <strong>Till ${escapeHtml(asOfNpt)} NPT</strong>` : " (Nepal Time)"}`;
 
   if (periodKind === "weekly") {
-    subject = `${prefix}MapLocate Weekly Flying Hours (${report.startDate} to ${report.endDate}) — 9N-AMT & 9N-AML`;
+    subject = `${prefix}MapLocate Weekly Flying Hours (${report.startDate} to ${report.endDate}) — ${FLEET_REG_LIST_TEXT}`;
     heading = `${prefix}Weekly Helicopter Flying Hours Summary`;
     subtitle = `Previous Week: <strong>${escapeHtml(report.startDate)} to ${escapeHtml(report.endDate)}</strong> (7 days, Nepal Time)`;
   } else if (periodKind === "monthly") {
     const label = options?.periodTitle || `${report.startDate} to ${report.endDate}`;
-    subject = `${prefix}MapLocate Monthly Flying Hours (${label}) — 9N-AMT & 9N-AML`;
+    subject = `${prefix}MapLocate Monthly Flying Hours (${label}) — ${FLEET_REG_LIST_TEXT}`;
     heading = `${prefix}Monthly Helicopter Flying Hours Summary — ${escapeHtml(label)}`;
     subtitle = `Period: <strong>${escapeHtml(report.startDate)} to ${escapeHtml(report.endDate)}</strong> (${report.daysCount} days, Nepal Time)`;
   } else if (periodKind === "range") {
-    subject = `${prefix}MapLocate Flying Hours (${report.startDate} to ${report.endDate}) — 9N-AMT & 9N-AML`;
+    subject = `${prefix}MapLocate Flying Hours (${report.startDate} to ${report.endDate}) — ${FLEET_REG_LIST_TEXT}`;
     heading = `${prefix}Helicopter Flying Hours Summary`;
     subtitle = `Period: <strong>${escapeHtml(report.startDate)} to ${escapeHtml(report.endDate)}</strong> (${report.daysCount} days, Nepal Time)`;
   }
@@ -218,15 +225,15 @@ function buildReportEmail(
   lines.push("");
   lines.push("PILOT FLYING HOURS:");
   if (report.pilots.length === 0) {
-    lines.push("- No airborne flights recorded for 9N-AMT or 9N-AML in this period.");
+    lines.push(`- No airborne flights recorded for ${FLEET_REG_LIST_TEXT} in this period.`);
   } else {
     for (const p of report.pilots) {
       const splitParts: string[] = [];
-      if (p.byAircraft["9N-AMT"].totalMs > 0) {
-        splitParts.push(`9N-AMT: ${p.byAircraft["9N-AMT"].hhmmText}`);
-      }
-      if (p.byAircraft["9N-AML"].totalMs > 0) {
-        splitParts.push(`9N-AML: ${p.byAircraft["9N-AML"].hhmmText}`);
+      for (const reg of TARGET_AIRCRAFT) {
+        const stat = p.byAircraft?.[reg];
+        if (stat && stat.totalMs > 0) {
+          splitParts.push(`${reg}: ${stat.hhmmText}`);
+        }
       }
       const splitText = splitParts.length > 0 ? ` [${splitParts.join(", ")}]` : "";
       lines.push(
@@ -252,18 +259,29 @@ function buildReportEmail(
     lines.push("");
     lines.push("DAILY BREAKDOWN (ACTIVE DAYS):");
     for (const day of activeDays) {
+      const acLineParts = TARGET_AIRCRAFT.map(
+        (reg) => `${reg}: ${day.byAircraft?.[reg]?.hhmmText || "0h 00m"}`
+      ).join(", ");
       lines.push(
-        `- ${day.nptDate}: ${day.hhmmText} (9N-AMT: ${day.byAircraft["9N-AMT"].hhmmText}, 9N-AML: ${day.byAircraft["9N-AML"].hhmmText}, ${day.flightCount} flight(s))`
+        `- ${day.nptDate}: ${day.hhmmText} (${acLineParts}, ${day.flightCount} flight(s))`
       );
     }
   }
 
   const aircraftCardsHtml = report.aircraft.map(renderAircraftCardHtml).join("");
+  const emptyPilotCols = 2 + TARGET_AIRCRAFT.length;
 
   const pilotRowsHtml =
     report.pilots.length === 0
-      ? `<tr><td colspan="4" style="padding:12px;color:#5f6368;text-align:center;">No airborne flights recorded for 9N-AMT or 9N-AML in this period.</td></tr>`
+      ? `<tr><td colspan="${emptyPilotCols}" style="padding:12px;color:#5f6368;text-align:center;">No airborne flights recorded for ${escapeHtml(FLEET_REG_LIST_TEXT)} in this period.</td></tr>`
       : report.pilots.map(renderPilotRowHtml).join("");
+
+  const breakdownHeaderCols = TARGET_AIRCRAFT.map(
+    (reg) => `<th style="padding:8px 10px;">${escapeHtml(reg)}</th>`
+  ).join("");
+  const pilotHeaderCols = TARGET_AIRCRAFT.map(
+    (reg) => `<th style="padding:9px 12px;">${escapeHtml(reg)}</th>`
+  ).join("");
 
   let detailSectionHtml = "";
   if (report.daysCount === 1 && allLegs.length > 0) {
@@ -291,8 +309,7 @@ function buildReportEmail(
         <thead>
           <tr style="background:#f1f3f4;text-align:left;color:#5f6368;">
             <th style="padding:8px 10px;">Date (NPT)</th>
-            <th style="padding:8px 10px;">9N-AMT</th>
-            <th style="padding:8px 10px;">9N-AML</th>
+            ${breakdownHeaderCols}
             <th style="padding:8px 10px;">Day Total</th>
             <th style="padding:8px 10px;">Flights</th>
           </tr>
@@ -304,7 +321,7 @@ function buildReportEmail(
   }
 
   const html = `
-    <div style="font-family:Arial,sans-serif;max-width:620px;margin:0 auto;padding:20px;background:#ffffff;border:1px solid #dadce0;border-radius:12px;">
+    <div style="font-family:Arial,sans-serif;max-width:640px;margin:0 auto;padding:20px;background:#ffffff;border:1px solid #dadce0;border-radius:12px;">
       <h2 style="margin:0 0 4px;color:#202124;font-size:19px;">${heading}</h2>
       <p style="margin:0 0 16px;color:#5f6368;font-size:13px;">
         ${subtitle} &middot; Airborne flight time only (excludes engine start &amp; ground idle)
@@ -324,8 +341,7 @@ function buildReportEmail(
           <tr style="background:#f1f3f4;text-align:left;color:#5f6368;">
             <th style="padding:9px 12px;">Pilot</th>
             <th style="padding:9px 12px;">Total Flying</th>
-            <th style="padding:9px 12px;">9N-AMT</th>
-            <th style="padding:9px 12px;">9N-AML</th>
+            ${pilotHeaderCols}
           </tr>
         </thead>
         <tbody>

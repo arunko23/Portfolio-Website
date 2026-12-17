@@ -406,7 +406,7 @@
     <div class="card" id="flightReportCard">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
         <div>
-          <h2 style="margin-bottom:2px;">Flying Hours Report (9N-AMT &amp; 9N-AML)</h2>
+          <h2 style="margin-bottom:2px;">Flying Hours Report (9N-AMT, 9N-AML &amp; 9N-AJJ)</h2>
           <p class="card-sub" style="margin-bottom:0;">
             Airborne flight time only (excludes engine start &amp; ground idle). Auto-emails: daily <strong>19:00 NPT</strong>, weekly <strong>Sunday 10:00 NPT</strong>, monthly <strong>1st of month</strong>. Previous month telemetry auto-clears on the <strong>2nd</strong> of the next month.
           </p>
@@ -447,6 +447,7 @@
               <th>Total Flying</th>
               <th>9N-AMT</th>
               <th>9N-AML</th>
+              <th>9N-AJJ</th>
               <th>Flights</th>
             </tr>
           </thead>
@@ -463,6 +464,7 @@
                 <th>Date (NPT)</th>
                 <th>9N-AMT</th>
                 <th>9N-AML</th>
+                <th>9N-AJJ</th>
                 <th>Day Total</th>
                 <th>Flights</th>
               </tr>
@@ -838,14 +840,15 @@
 
     const pilots = report.pilots || [];
     if (pilots.length === 0) {
-      reportPilotsBody.innerHTML = '<tr><td colspan="5" style="color:var(--ink-soft);">No airborne flights recorded for 9N-AMT or 9N-AML on this date.</td></tr>';
+      reportPilotsBody.innerHTML = '<tr><td colspan="6" style="color:var(--ink-soft);">No airborne flights recorded for 9N-AMT, 9N-AML, or 9N-AJJ on this date/range.</td></tr>';
     } else {
       reportPilotsBody.innerHTML = pilots.map(p => `
         <tr>
           <td><strong>${esc(p.pilot)}</strong></td>
           <td><strong>${esc(p.hhmmText)}</strong> <span style="color:var(--ink-soft);">(${esc(p.decimalHours)}h)</span></td>
-          <td>${p.byAircraft['9N-AMT'].totalMs > 0 ? `${esc(p.byAircraft['9N-AMT'].hhmmText)}` : '&mdash;'}</td>
-          <td>${p.byAircraft['9N-AML'].totalMs > 0 ? `${esc(p.byAircraft['9N-AML'].hhmmText)}` : '&mdash;'}</td>
+          <td>${p.byAircraft?.['9N-AMT']?.totalMs > 0 ? esc(p.byAircraft['9N-AMT'].hhmmText) : '&mdash;'}</td>
+          <td>${p.byAircraft?.['9N-AML']?.totalMs > 0 ? esc(p.byAircraft['9N-AML'].hhmmText) : '&mdash;'}</td>
+          <td>${p.byAircraft?.['9N-AJJ']?.totalMs > 0 ? esc(p.byAircraft['9N-AJJ'].hhmmText) : '&mdash;'}</td>
           <td>${p.flightCount}</td>
         </tr>
       `).join('');
@@ -859,8 +862,9 @@
       reportDailyBreakdownBody.innerHTML = dailyRows.map(day => `
         <tr>
           <td><strong>${esc(day.nptDate)}</strong></td>
-          <td>${day.byAircraft['9N-AMT'].totalMs > 0 ? esc(day.byAircraft['9N-AMT'].hhmmText) : '&mdash;'}</td>
-          <td>${day.byAircraft['9N-AML'].totalMs > 0 ? esc(day.byAircraft['9N-AML'].hhmmText) : '&mdash;'}</td>
+          <td>${day.byAircraft?.['9N-AMT']?.totalMs > 0 ? esc(day.byAircraft['9N-AMT'].hhmmText) : '&mdash;'}</td>
+          <td>${day.byAircraft?.['9N-AML']?.totalMs > 0 ? esc(day.byAircraft['9N-AML'].hhmmText) : '&mdash;'}</td>
+          <td>${day.byAircraft?.['9N-AJJ']?.totalMs > 0 ? esc(day.byAircraft['9N-AJJ'].hhmmText) : '&mdash;'}</td>
           <td><strong>${esc(day.hhmmText)}</strong> <span style="color:var(--ink-soft);">(${esc(day.decimalHours)}h)</span></td>
           <td>${day.flightCount}</td>
         </tr>

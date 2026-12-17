@@ -71,8 +71,14 @@ export const V2TRACK_SERVERS = [
   "api3.v2track.com",
 ] as const;
 
-export const TARGET_AIRCRAFT = ["9N-AMT", "9N-AML"] as const;
+export const TARGET_AIRCRAFT = ["9N-AMT", "9N-AML", "9N-AJJ"] as const;
 export type TargetAircraftReg = (typeof TARGET_AIRCRAFT)[number];
+
+function createAircraftRecord<T>(init: () => T): Record<TargetAircraftReg, T> {
+  const out = {} as Record<TargetAircraftReg, T>;
+  for (const reg of TARGET_AIRCRAFT) out[reg] = init();
+  return out;
+}
 
 const POLL_COOLDOWN_MS = 15_000;
 const INITIAL_LOOKBACK_MS = 24 * 60 * 60 * 1000;
@@ -693,6 +699,7 @@ export function classifyAircraftRegistration(unitId: string | null | undefined):
   if (up.includes("HB") || up.includes("HEARTBEAT")) return null;
   if (/(?:^|[^A-Z0-9])(9N[-\s]?AMT|AMT)(?:$|[^A-Z0-9])/.test(up)) return "9N-AMT";
   if (/(?:^|[^A-Z0-9])(9N[-\s]?AML|AML)(?:$|[^A-Z0-9])/.test(up)) return "9N-AML";
+  if (/(?:^|[^A-Z0-9])(9N[-\s]?AJJ|AJJ)(?:$|[^A-Z0-9])/.test(up)) return "9N-AJJ";
   return null;
 }
 
@@ -1010,7 +1017,46 @@ export function computeDailyFlightSummary(
     allLegs.push(...acLegs);
   }
 
-  // Aggregate pilot flying hours across both aircraft
+function buildPilotSummaries(
+  pilotMap: Map<
+    string,
+    {
+      totalMs: number;
+      flightCount: number;
+      byAircraftMs: Record<TargetAircraftReg, number>;
+    }
+  >
+): PilotDailySummary[] {
+  return Array.from(pilotMap.entries())
+    .map(([pilot, data]) => {
+      const totalFmt = formatDurationParts(data.totalMs);
+      const byAircraft = createAircraftRecord(() => ({
+        totalMs: 0,
+        hhmmText: "0h 00m",
+        decimalHours: "0.00",
+      }));
+      for (const reg of TARGET_AIRCRAFT) {
+        const ms = data.byAircraftMs[reg] || 0;
+        const fmt = formatDurationParts(ms);
+        byAircraft[reg] = {
+          totalMs: ms,
+          hhmmText: fmt.hhmmText,
+          decimalHours: fmt.decimalHours,
+        };
+      }
+      return {
+        pilot,
+        totalMs: data.totalMs,
+        totalMinutes: totalFmt.minutes,
+        hhmmText: totalFmt.hhmmText,
+        decimalHours: totalFmt.decimalHours,
+        flightCount: data.flightCount,
+        byAircraft,
+      };
+    })
+    .sort((a, b) => b.totalMs - a.totalMs || a.pilot.localeCompare(b.pilot));
+}
+
   const pilotMap = new Map<
     string,
     {
@@ -1026,7 +1072,7 @@ export function computeDailyFlightSummary(
       entry = {
         totalMs: 0,
         flightCount: 0,
-        byAircraftMs: { "9N-AMT": 0, "9N-AML": 0 },
+        byAircraftMs: createAircraftRecord(() => 0),
       };
       pilotMap.set(leg.pilot, entry);
     }
@@ -1035,33 +1081,7 @@ export function computeDailyFlightSummary(
     entry.byAircraftMs[leg.aircraft] += leg.durationMs;
   }
 
-  const pilots: PilotDailySummary[] = Array.from(pilotMap.entries())
-    .map(([pilot, data]) => {
-      const totalFmt = formatDurationParts(data.totalMs);
-      const amtFmt = formatDurationParts(data.byAircraftMs["9N-AMT"]);
-      const amlFmt = formatDurationParts(data.byAircraftMs["9N-AML"]);
-      return {
-        pilot,
-        totalMs: data.totalMs,
-        totalMinutes: totalFmt.minutes,
-        hhmmText: totalFmt.hhmmText,
-        decimalHours: totalFmt.decimalHours,
-        flightCount: data.flightCount,
-        byAircraft: {
-          "9N-AMT": {
-            totalMs: data.byAircraftMs["9N-AMT"],
-            hhmmText: amtFmt.hhmmText,
-            decimalHours: amtFmt.decimalHours,
-          },
-          "9N-AML": {
-            totalMs: data.byAircraftMs["9N-AML"],
-            hhmmText: amlFmt.hhmmText,
-            decimalHours: amlFmt.decimalHours,
-          },
-        },
-      };
-    })
-    .sort((a, b) => b.totalMs - a.totalMs || a.pilot.localeCompare(b.pilot));
+  const pilots = buildPilotSummaries(pilotMap);
 
   const totalFleetMs = aircraftSummaries.reduce((sum, a) => sum + a.totalMs, 0);
   const fleetFmt = formatDurationParts(totalFleetMs);
@@ -1119,21 +1139,12 @@ export async function loadFlightSummaryForRange(
   const endBounds = getNptDayUtcBounds(dates[dates.length - 1]);
   const retention = getNptRetentionInfo();
 
-  const acTotalMs: Record<TargetAircraftReg, number> = { "9N-AMT": 0, "9N-AML": 0 };
-  const acFlightCount: Record<TargetAircraftReg, number> = { "9N-AMT": 0, "9N-AML": 0 };
-  const acPointsCount: Record<TargetAircraftReg, number> = { "9N-AMT": 0, "9N-AML": 0 };
-  const acUnits: Record<TargetAircraftReg, Set<string>> = {
-    "9N-AMT": new Set(),
-    "9N-AML": new Set(),
-  };
-  const acMethods: Record<TargetAircraftReg, Set<string>> = {
-    "9N-AMT": new Set(),
-    "9N-AML": new Set(),
-  };
-  const acLegsMap: Record<TargetAircraftReg, FlightLegSummary[]> = {
-    "9N-AMT": [],
-    "9N-AML": [],
-  };
+  const acTotalMs = createAircraftRecord(() => 0);
+  const acFlightCount = createAircraftRecord(() => 0);
+  const acPointsCount = createAircraftRecord(() => 0);
+  const acUnits = createAircraftRecord(() => new Set<string>());
+  const acMethods = createAircraftRecord(() => new Set<string>());
+  const acLegsMap = createAircraftRecord(() => [] as FlightLegSummary[]);
 
   const pilotAgg = new Map<
     string,
@@ -1179,13 +1190,16 @@ export async function loadFlightSummaryForRange(
     }
 
     let dayFlights = 0;
-    const dayByAc: DailyBreakdownEntry["byAircraft"] = {
-      "9N-AMT": { totalMs: 0, hhmmText: "0h 00m", decimalHours: "0.00", flightCount: 0 },
-      "9N-AML": { totalMs: 0, hhmmText: "0h 00m", decimalHours: "0.00", flightCount: 0 },
-    };
+    const dayByAc = createAircraftRecord(() => ({
+      totalMs: 0,
+      hhmmText: "0h 00m",
+      decimalHours: "0.00",
+      flightCount: 0,
+    }));
 
     for (const ac of dayReport.aircraft || []) {
       const reg = ac.aircraft;
+      if (!(reg in acTotalMs)) continue;
       acTotalMs[reg] += ac.totalMs || 0;
       acFlightCount[reg] += ac.flightCount || 0;
       acPointsCount[reg] += ac.pointsCount || 0;
@@ -1207,13 +1221,18 @@ export async function loadFlightSummaryForRange(
     for (const p of dayReport.pilots || []) {
       let entry = pilotAgg.get(p.pilot);
       if (!entry) {
-        entry = { totalMs: 0, flightCount: 0, byAircraftMs: { "9N-AMT": 0, "9N-AML": 0 } };
+        entry = {
+          totalMs: 0,
+          flightCount: 0,
+          byAircraftMs: createAircraftRecord(() => 0),
+        };
         pilotAgg.set(p.pilot, entry);
       }
       entry.totalMs += p.totalMs || 0;
       entry.flightCount += p.flightCount || 0;
-      entry.byAircraftMs["9N-AMT"] += p.byAircraft?.["9N-AMT"]?.totalMs || 0;
-      entry.byAircraftMs["9N-AML"] += p.byAircraft?.["9N-AML"]?.totalMs || 0;
+      for (const reg of TARGET_AIRCRAFT) {
+        entry.byAircraftMs[reg] += p.byAircraft?.[reg]?.totalMs || 0;
+      }
     }
 
     for (const ev of dayReport.eventsObserved || []) {
@@ -1269,33 +1288,7 @@ export async function loadFlightSummaryForRange(
     };
   });
 
-  const pilots: PilotDailySummary[] = Array.from(pilotAgg.entries())
-    .map(([pilot, data]) => {
-      const totalFmt = formatDurationParts(data.totalMs);
-      const amtFmt = formatDurationParts(data.byAircraftMs["9N-AMT"]);
-      const amlFmt = formatDurationParts(data.byAircraftMs["9N-AML"]);
-      return {
-        pilot,
-        totalMs: data.totalMs,
-        totalMinutes: totalFmt.minutes,
-        hhmmText: totalFmt.hhmmText,
-        decimalHours: totalFmt.decimalHours,
-        flightCount: data.flightCount,
-        byAircraft: {
-          "9N-AMT": {
-            totalMs: data.byAircraftMs["9N-AMT"],
-            hhmmText: amtFmt.hhmmText,
-            decimalHours: amtFmt.decimalHours,
-          },
-          "9N-AML": {
-            totalMs: data.byAircraftMs["9N-AML"],
-            hhmmText: amlFmt.hhmmText,
-            decimalHours: amlFmt.decimalHours,
-          },
-        },
-      };
-    })
-    .sort((a, b) => b.totalMs - a.totalMs || a.pilot.localeCompare(b.pilot));
+  const pilots = buildPilotSummaries(pilotAgg);
 
   const totalFleetMs = aircraftSummaries.reduce((sum, a) => sum + a.totalMs, 0);
   const fleetFmt = formatDurationParts(totalFleetMs);

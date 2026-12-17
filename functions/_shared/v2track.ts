@@ -404,8 +404,7 @@ async function storeDeduplicatedFeatures(
       r.eventCode === V2_EVENT_ENGINE_STOP ||
       r.eventCode === 4 ||
       classifyRptEvent(r.rpt, r.eventCode) !== "other" ||
-      (r.spd !== null && r.spd > 5) ||
-      r.tripId > 0;
+      (r.spd !== null && r.spd > 5);
     if (!isStartSignal) continue;
     const prev = latestStartByAc.get(reg);
     if (!prev || r.posTime > prev.posTime) {
@@ -1507,7 +1506,7 @@ export interface AircraftGroundRunStatus {
 
 /**
  * Returns idle-day status for each fleet helicopter (backfilling from v2track_positions
- * if needed) and flags any tracked aircraft not started for >= 5 days.
+ * if needed) and flags any tracked aircraft not flown or started for more than 5 days.
  */
 export async function getAircraftGroundRunStatuses(
   db: D1Database,
@@ -1519,12 +1518,12 @@ export async function getAircraftGroundRunStatuses(
 }> {
   await ensureV2TrackTables(db);
 
-  // Backfill from existing v2track_positions if an aircraft already has stored telemetry
+  // Backfill from existing v2track_positions (only real flights or engine start/stop events, ignoring parked heartbeats)
   const { results: posMaxRows } = await db
     .prepare(
       `SELECT unit_id, MAX(pos_time) AS max_pos
        FROM v2track_positions
-       WHERE (v2_event_code IN (1, 2, 4, 5, 11) OR spd > 5 OR v2_trip_id > 0)
+       WHERE (v2_event_code IN (1, 2, 4, 5, 11) OR spd > 5)
        GROUP BY unit_id`
     )
     .all<{ unit_id: string; max_pos: string }>();
@@ -1540,10 +1539,22 @@ export async function getAircraftGroundRunStatuses(
       db
         .prepare(
           `INSERT INTO aircraft_activity_state (aircraft, last_started_at, last_started_npt, last_event_note, updated_at)
-           VALUES (?, ?, ?, 'telemetry', ?)
+           VALUES (?, ?, ?, 'telemetry_v2', ?)
            ON CONFLICT(aircraft) DO UPDATE SET
-             last_started_at = CASE WHEN excluded.last_started_at > aircraft_activity_state.last_started_at THEN excluded.last_started_at ELSE aircraft_activity_state.last_started_at END,
-             last_started_npt = CASE WHEN excluded.last_started_at > aircraft_activity_state.last_started_at THEN excluded.last_started_npt ELSE aircraft_activity_state.last_started_npt END,
+             last_started_at = CASE
+               WHEN aircraft_activity_state.last_event_note = 'telemetry' THEN excluded.last_started_at
+               WHEN excluded.last_started_at > aircraft_activity_state.last_started_at THEN excluded.last_started_at
+               ELSE aircraft_activity_state.last_started_at
+             END,
+             last_started_npt = CASE
+               WHEN aircraft_activity_state.last_event_note = 'telemetry' THEN excluded.last_started_npt
+               WHEN excluded.last_started_at > aircraft_activity_state.last_started_at THEN excluded.last_started_npt
+               ELSE aircraft_activity_state.last_started_npt
+             END,
+             last_event_note = CASE
+               WHEN aircraft_activity_state.last_event_note = 'telemetry' THEN 'telemetry_v2'
+               ELSE aircraft_activity_state.last_event_note
+             END,
              updated_at = excluded.updated_at`
         )
         .bind(reg, row.max_pos, nptDate, nowIso)
@@ -1594,6 +1605,9 @@ export async function getAircraftGroundRunStatuses(
       Math.round((todayStartMs - lastStartDayMs) / (24 * 60 * 60 * 1000))
     );
     const lastMs = Date.parse(rec.last_started_at);
+    const elapsedMoreThan5Days = Number.isFinite(lastMs)
+      ? nowMs - lastMs > GROUND_RUN_ALERT_DAYS * 24 * 60 * 60 * 1000
+      : true;
     const lastStartedTimeNpt = Number.isFinite(lastMs) ? formatNptTime(lastMs) : null;
     const dueDay7Npt = shiftNptDate(rec.last_started_npt, GROUND_RUN_TARGET_DAY);
 
@@ -1606,7 +1620,7 @@ export async function getAircraftGroundRunStatuses(
       lastEventNote: rec.last_event_note,
       daysSinceStart,
       dueDay7Npt,
-      needsAlert: daysSinceStart >= GROUND_RUN_ALERT_DAYS,
+      needsAlert: daysSinceStart > GROUND_RUN_ALERT_DAYS && elapsedMoreThan5Days,
     };
   });
 

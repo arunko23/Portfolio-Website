@@ -493,7 +493,7 @@ function renderGroundRunAlertCardHtml(st: AircraftGroundRunStatus): string {
   const bgCol = days >= 7 ? "#fce8e6" : "#fef7e0";
   return `
       <div style="background:${bgCol};border:1px solid ${borderCol};border-radius:10px;padding:14px 16px;margin-bottom:12px;">
-        <div style="font-size:15px;font-weight:700;color:#202124;">${escapeHtml(st.aircraft)} &mdash; Not started for ${days} day${days === 1 ? "" : "s"}</div>
+        <div style="font-size:15px;font-weight:700;color:#202124;">${escapeHtml(st.aircraft)} &mdash; Not flown or started for ${days} day${days === 1 ? "" : "s"}</div>
         <div style="font-size:13px;color:#3c4043;margin-top:4px;">
           Last started: <strong>${escapeHtml(st.lastStartedNpt)}</strong>${st.lastStartedTimeNpt ? ` at ${escapeHtml(st.lastStartedTimeNpt)} NPT` : ""}
         </div>
@@ -533,7 +533,7 @@ function buildGroundRunAlertEmail(
       </p>
       ${cardsHtml}
       <p style="margin:14px 0 0;font-size:11.5px;color:#5f6368;">
-        Sent automatically at 10:00 AM NPT to approved MapLocate Live Fleet users when any aircraft has not started for 5 or more days.
+        Sent automatically at 10:00 AM NPT to approved MapLocate Live Fleet users when any aircraft has not flown or ground started for more than 5 days.
       </p>
     </div>
   `;
@@ -713,7 +713,7 @@ export const onRequestPost: PagesFunction<ReportEnv> = async (context) => {
         return jsonResponse({
           success: true,
           emailed: false,
-          reason: "All tracked aircraft have started within the last 5 days.",
+          reason: "All tracked aircraft have flown or ground-started within the last 5 days.",
           groundRun,
         });
       }

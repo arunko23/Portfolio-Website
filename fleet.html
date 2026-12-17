@@ -442,7 +442,7 @@
 
       <div id="groundRunWrap" style="margin-bottom:14px;">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-          <div class="section-mini-title" style="margin:0;">Ground Run Monitor (Alert at 5+ Days Idle · 10:00 NPT)</div>
+          <div class="section-mini-title" style="margin:0;">Ground Run Monitor (Alert after &gt; 5 Days Idle · 10:00 NPT)</div>
           <button type="button" class="btn" id="reportGroundRunBtn">🔔 Check &amp; Email Ground Run Alert</button>
         </div>
         <div id="groundRunGrid" class="fleet-hours-grid" style="margin-bottom:0;"></div>
@@ -1154,7 +1154,7 @@
         `;
       } else {
         const d = Number(st.daysSinceStart || 0);
-        const col = d >= 7 ? 'var(--red)' : d >= 5 ? 'var(--yellow)' : 'var(--green)';
+        const col = d >= 7 ? 'var(--red)' : st.needsAlert ? 'var(--yellow)' : 'var(--green)';
         const dueText = d >= 7
           ? `7th day (${esc(st.dueDay7Npt)}) — ground run due!`
           : `7th day ground run: ${esc(st.dueDay7Npt)}`;
@@ -1185,7 +1185,7 @@
       if (data.emailed) {
         showReportMsg('ok', `Ground run reminder emailed to ${data.sentCount} Live Fleet user(s).`);
       } else {
-        showReportMsg('ok', data.reason || 'All tracked aircraft started within the last 5 days.');
+        showReportMsg('ok', data.reason || 'All tracked aircraft flown or ground-started within the last 5 days.');
       }
     } catch (err) {
       showReportMsg('err', err.message);

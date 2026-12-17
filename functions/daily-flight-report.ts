@@ -6,6 +6,13 @@ import {
   jsonResponse,
 } from "./_shared/auth";
 import { ensureAppTables } from "./_shared/db";
+import {
+  buildReportCsv,
+  listDriveArchives,
+  loadMonthArchiveFromDrive,
+  resolveDriveWebhookUrl,
+  saveMonthArchiveToDrive,
+} from "./_shared/drive";
 import { hasEmailProvider, sendEmail } from "./_shared/email";
 import {
   ensureV2TrackTables,
@@ -360,6 +367,118 @@ function buildReportEmail(
   return { subject, text: lines.join("\n"), html };
 }
 
+async function createDriveLoader(env: ReportEnv) {
+  return async (monthYm: string) => {
+    const res = await loadMonthArchiveFromDrive(env, monthYm);
+    return res.ok && res.summary ? res.summary : null;
+  };
+}
+
+/**
+ * Archives months stored in D1 to Google Drive (Summary JSON + Excel CSV),
+ * and ONLY deletes expired prior-month rows from D1 if Google Drive confirms every save succeeded.
+ */
+async function archiveExpiredMonthsToDriveAndPrune(
+  env: ReportEnv,
+  options?: { pruneAfter?: boolean; includeCurrentMonth?: boolean }
+): Promise<{
+  archivedMonths: Array<{ month: string; csvUrl?: string; folderUrl?: string }>;
+  deletedPositions: number;
+  skippedReason?: string;
+  error?: string;
+}> {
+  const retention = getNptRetentionInfo();
+  const cutoffIso = getNptDayUtcBounds(retention.currentMonthStartDate).startIso;
+  const includeCurrent = Boolean(options?.includeCurrentMonth);
+
+  const oldRow = includeCurrent
+    ? await env.DB.prepare("SELECT MIN(pos_time) AS oldest_pos FROM v2track_positions")
+        .first<{ oldest_pos: string | null }>()
+    : await env.DB.prepare("SELECT MIN(pos_time) AS oldest_pos FROM v2track_positions WHERE pos_time < ?")
+        .bind(cutoffIso)
+        .first<{ oldest_pos: string | null }>();
+
+  const currentYm = retention.currentMonthStartDate.slice(0, 7);
+
+  if (!oldRow?.oldest_pos && !includeCurrent) {
+    return { archivedMonths: [], deletedPositions: 0, skippedReason: "No prior-month telemetry in DB" };
+  }
+
+  if (!resolveDriveWebhookUrl(env)) {
+    return {
+      archivedMonths: [],
+      deletedPositions: 0,
+      error: "Google Drive webhook not configured; kept DB data intact",
+    };
+  }
+
+  const oldestMs = oldRow?.oldest_pos ? Date.parse(oldRow.oldest_pos) : NaN;
+  const oldestNpt = Number.isFinite(oldestMs)
+    ? getTodayNptDate(oldestMs).slice(0, 7)
+    : currentYm;
+
+  const monthsToArchive: string[] = [];
+  let cursorYm = oldestNpt;
+  for (let i = 0; i < 24 && (includeCurrent ? cursorYm <= currentYm : cursorYm < currentYm); i++) {
+    monthsToArchive.push(cursorYm);
+    const yr = Number(cursorYm.slice(0, 4));
+    const mo = Number(cursorYm.slice(5, 7));
+    const nextYr = mo === 12 ? yr + 1 : yr;
+    const nextMo = mo === 12 ? 1 : mo + 1;
+    cursorYm = `${nextYr}-${String(nextMo).padStart(2, "0")}`;
+  }
+  if (includeCurrent && !monthsToArchive.includes(currentYm)) {
+    monthsToArchive.push(currentYm);
+  }
+
+  const archivedMonths: Array<{ month: string; csvUrl?: string; folderUrl?: string }> = [];
+  for (const ym of monthsToArchive) {
+    const yr = Number(ym.slice(0, 4));
+    const mo = Number(ym.slice(5, 7));
+    const lastDay = new Date(Date.UTC(yr, mo, 0)).getUTCDate();
+    const startDate = `${ym}-01`;
+    const monthEnd = `${ym}-${String(lastDay).padStart(2, "0")}`;
+    const endDate = ym === currentYm && monthEnd > retention.todayNpt ? retention.todayNpt : monthEnd;
+    const report = await loadFlightSummaryForRange(env.DB, startDate, endDate);
+    const saveRes = await saveMonthArchiveToDrive(env, ym, report);
+    if (!saveRes.ok) {
+      return {
+        archivedMonths,
+        deletedPositions: 0,
+        error: `Google Drive save failed for ${ym}: ${saveRes.error || "unknown error"}. DB data was NOT deleted.`,
+      };
+    }
+    archivedMonths.push({ month: ym, csvUrl: saveRes.csvUrl, folderUrl: saveRes.folderUrl });
+  }
+
+  let deletedPositions = 0;
+  const shouldPrune = options?.pruneAfter !== false && retention.dayOfMonth >= 2;
+  if (shouldPrune) {
+    const pruneRes = await pruneExpiredTelemetry(env.DB);
+    deletedPositions = pruneRes.deletedPositions;
+  }
+
+  return { archivedMonths, deletedPositions };
+}
+
+async function syncMonthUpToTodayDrive(
+  env: ReportEnv,
+  monthYm: string,
+  upToDate: string
+) {
+  if (!resolveDriveWebhookUrl(env)) return null;
+  const yr = Number(monthYm.slice(0, 4));
+  const mo = Number(monthYm.slice(5, 7));
+  const lastDay = new Date(Date.UTC(yr, mo, 0)).getUTCDate();
+  const monthEnd = `${monthYm}-${String(lastDay).padStart(2, "0")}`;
+  const endDate = upToDate < monthEnd ? upToDate : monthEnd;
+  const driveLoader = await createDriveLoader(env);
+  const monthReport = await loadFlightSummaryForRange(env.DB, `${monthYm}-01`, endDate, {
+    loadMonthFromDrive: driveLoader,
+  });
+  return saveMonthArchiveToDrive(env, monthYm, monthReport);
+}
+
 export const onRequestGet: PagesFunction<ReportEnv> = async (context) => {
   const { request, env } = context;
 
@@ -375,6 +494,7 @@ export const onRequestGet: PagesFunction<ReportEnv> = async (context) => {
     const startDate = url.searchParams.get("start")?.trim() || singleDate || todayNpt;
     const endDate = url.searchParams.get("end")?.trim() || singleDate || startDate;
     const shouldSync = url.searchParams.get("sync") === "1";
+    const format = url.searchParams.get("format")?.trim().toLowerCase();
 
     const v2User = env.V2TRACK_USER?.trim();
     const v2Pw = env.V2TRACK_PW?.trim();
@@ -389,12 +509,31 @@ export const onRequestGet: PagesFunction<ReportEnv> = async (context) => {
         force: true,
         sinceOverride: syncStartBounds.startIso,
         maxPagesPerServer: 8,
+        skipPrune: true,
       });
-    } else if (shouldSync) {
-      await pruneExpiredTelemetry(env.DB);
     }
 
-    const report = await loadFlightSummaryForRange(env.DB, startDate, endDate);
+    const driveLoader = await createDriveLoader(env);
+    const report = await loadFlightSummaryForRange(env.DB, startDate, endDate, {
+      loadMonthFromDrive: driveLoader,
+    });
+
+    if (format === "csv") {
+      const csv = buildReportCsv(report);
+      const filename =
+        startDate === endDate
+          ? `MapLocate_Flights_${startDate}.csv`
+          : `MapLocate_Flights_${startDate}_to_${endDate}.csv`;
+      return new Response(csv, {
+        status: 200,
+        headers: {
+          "Content-Type": "text/csv; charset=utf-8",
+          "Content-Disposition": `attachment; filename="${filename}"`,
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+
     const recipients = await loadFleetRecipients(env.DB);
     const reportKey = startDate === endDate ? startDate : `range:${startDate}:${endDate}`;
     const lastSent = await env.DB.prepare(
@@ -409,6 +548,7 @@ export const onRequestGet: PagesFunction<ReportEnv> = async (context) => {
       lastSent: lastSent || null,
       retentionInfo: getNptRetentionInfo(),
       emailConfigured: hasEmailProvider(env),
+      driveConfigured: Boolean(resolveDriveWebhookUrl(env)),
       v2trackConfigured,
       synced: syncResult,
     });
@@ -429,10 +569,22 @@ export const onRequestPost: PagesFunction<ReportEnv> = async (context) => {
     }
 
     let body: {
-      action?: "poll" | "cleanup" | "send" | "send-till-now" | "send-weekly" | "send-monthly" | "send-test";
+      action?:
+        | "poll"
+        | "cleanup"
+        | "archive-drive"
+        | "list-archives"
+        | "send"
+        | "send-till-now"
+        | "send-weekly"
+        | "send-monthly"
+        | "send-test";
       date?: string;
       startDate?: string;
       endDate?: string;
+      month?: string;
+      all?: boolean;
+      pruneAfter?: boolean;
       force?: boolean;
       manual?: boolean;
       testEmail?: string;
@@ -449,15 +601,39 @@ export const onRequestPost: PagesFunction<ReportEnv> = async (context) => {
     const v2User = env.V2TRACK_USER?.trim();
     const v2Pw = env.V2TRACK_PW?.trim();
 
+    if (action === "list-archives") {
+      const list = await listDriveArchives(env);
+      if (!list.ok) return errorResponse(list.error || "Failed to list Drive archives", 400);
+      return jsonResponse({ success: true, ...list });
+    }
+
+    if (action === "archive-drive") {
+      const targetMonth = body.month?.trim();
+      if (targetMonth && !body.all && /^\d{4}-\d{2}$/.test(targetMonth)) {
+        const res = await syncMonthUpToTodayDrive(env, targetMonth, todayNpt);
+        if (!res) return errorResponse("Google Drive webhook URL not configured", 400);
+        if (!res.ok) return errorResponse(res.error || "Failed to save archive to Google Drive", 400);
+        return jsonResponse({ success: true, archive: res, retentionInfo: getNptRetentionInfo() });
+      }
+      const res = await archiveExpiredMonthsToDriveAndPrune(env, {
+        includeCurrentMonth: true,
+        pruneAfter: Boolean(body.pruneAfter),
+      });
+      if (res.error) return errorResponse(res.error, 400);
+      return jsonResponse({ success: true, ...res, retentionInfo: getNptRetentionInfo() });
+    }
+
     if (action === "cleanup") {
-      const cleanup = await pruneExpiredTelemetry(env.DB);
-      return jsonResponse({ success: true, cleanup, retentionInfo: getNptRetentionInfo() });
+      const res = await archiveExpiredMonthsToDriveAndPrune(env, { pruneAfter: true });
+      if (res.error) {
+        return errorResponse(res.error, 502);
+      }
+      return jsonResponse({ success: true, ...res, retentionInfo: getNptRetentionInfo() });
     }
 
     if (action === "poll") {
       if (!v2User || !v2Pw) {
-        const cleanup = await pruneExpiredTelemetry(env.DB);
-        return jsonResponse({ success: true, cleanup, note: "v2track credentials not configured" });
+        return jsonResponse({ success: true, note: "v2track credentials not configured" });
       }
       const targetDate = body.date?.trim() || todayNpt;
       const twoDaysAgo = shiftNptDate(todayNpt, -2);
@@ -467,6 +643,7 @@ export const onRequestPost: PagesFunction<ReportEnv> = async (context) => {
         force: true,
         sinceOverride: bounds.startIso,
         maxPagesPerServer: 8,
+        skipPrune: true,
       });
       return jsonResponse({ success: true, nptDate: targetDate, syncResult });
     }
@@ -533,7 +710,7 @@ export const onRequestPost: PagesFunction<ReportEnv> = async (context) => {
       );
     }
 
-    // Sync recent telemetry before computing (skip pruning on monthly read on Day 1)
+    // Sync recent telemetry before computing (never prune unarchived months)
     if (v2User && v2Pw && action !== "send-monthly") {
       const twoDaysAgo = shiftNptDate(todayNpt, -2);
       const syncFromDate = startDate > twoDaysAgo ? startDate : twoDaysAgo;
@@ -542,14 +719,14 @@ export const onRequestPost: PagesFunction<ReportEnv> = async (context) => {
         force: true,
         sinceOverride: syncBounds.startIso,
         maxPagesPerServer: 8,
-        skipPrune: action === "send-till-now",
+        skipPrune: true,
       });
-    } else if (action !== "send-monthly") {
-      await pruneExpiredTelemetry(env.DB);
     }
 
+    const driveLoader = await createDriveLoader(env);
     const report = await loadFlightSummaryForRange(env.DB, startDate, endDate, {
       allowCachedSummaryFallback: action === "send-weekly",
+      loadMonthFromDrive: driveLoader,
     });
     const allFleetRecipients = await loadFleetRecipients(env.DB);
 
@@ -625,6 +802,20 @@ export const onRequestPost: PagesFunction<ReportEnv> = async (context) => {
         .run();
     }
 
+    // Automatically save/update current month's data up to today in Google Drive on daily EOD / till-now sends
+    let driveArchive = null;
+    if ((action === "send" || action === "send-till-now") && periodKind === "daily") {
+      try {
+        driveArchive = await syncMonthUpToTodayDrive(env, todayNpt.slice(0, 7), todayNpt);
+      } catch (driveErr) {
+        driveArchive = {
+          ok: false,
+          month: todayNpt.slice(0, 7),
+          error: driveErr instanceof Error ? driveErr.message : String(driveErr),
+        };
+      }
+    }
+
     return jsonResponse({
       success: sentCount > 0,
       action,
@@ -638,6 +829,7 @@ export const onRequestPost: PagesFunction<ReportEnv> = async (context) => {
       failures,
       report,
       recipients: allFleetRecipients,
+      driveArchive,
       retentionInfo: getNptRetentionInfo(),
       lastSent: recordReport
         ? {

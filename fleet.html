@@ -408,7 +408,7 @@
         <div>
           <h2 style="margin-bottom:2px;">Flying Hours Report (9N-AMT, 9N-AML &amp; 9N-AJJ)</h2>
           <p class="card-sub" style="margin-bottom:0;">
-            Airborne flight time only (excludes engine start &amp; ground idle). Auto-emails: daily <strong>19:00 NPT</strong>, weekly <strong>Sunday 10:00 NPT</strong>, monthly <strong>1st of month</strong>. Previous month telemetry auto-clears on the <strong>2nd</strong> of the next month.
+            Airborne flight time only (excludes engine start &amp; ground idle). Auto-emails: daily <strong>19:00 NPT</strong>, weekly <strong>Sunday 10:00 NPT</strong>, monthly <strong>1st of month</strong>. On the <strong>2nd</strong>, prior month data archives to <strong>Google Drive</strong> before DB cleanup, and older ranges load back from Drive automatically.
           </p>
         </div>
         <span class="pill none" id="reportEmailBadge">Checking…</span>
@@ -431,6 +431,8 @@
         <input type="email" id="reportTestEmail" class="input" style="max-width:220px;padding:8px 12px;font-size:13px;" placeholder="Test email (optional)" />
         <button type="button" class="btn" id="reportTestBtn">Send Test Email</button>
         <button type="button" class="btn" id="reportSendAllBtn">Email Selected Range</button>
+        <button type="button" class="btn" id="reportDownloadCsvBtn">⬇ Download CSV</button>
+        <button type="button" class="btn" id="reportArchiveDriveBtn">☁ Save Data Till Now to Drive</button>
       </div>
 
       <div id="reportDeliveryNote" style="font-size:12.5px;color:var(--ink-soft);margin-bottom:12px;"></div>
@@ -467,6 +469,7 @@
                 <th>9N-AJJ</th>
                 <th>Day Total</th>
                 <th>Flights</th>
+                <th>Source</th>
               </tr>
             </thead>
             <tbody id="reportDailyBreakdownBody"></tbody>
@@ -511,6 +514,17 @@
           </table>
         </div>
       </details>
+
+      <details class="diag-details" id="reportDriveDetails">
+        <summary id="reportDriveSummary">Google Drive Flight Archives</summary>
+        <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <button type="button" class="btn" id="reportListArchivesBtn">↻ Load Saved Drive Files</button>
+          <span id="reportDriveFolderLink" style="font-size:12.5px;color:var(--ink-soft);"></span>
+        </div>
+        <div id="reportDriveFilesList" style="margin-top:10px;font-size:13px;color:var(--ink-soft);">
+          Click "Load Saved Drive Files" to view monthly flight archives stored in your Google Drive.
+        </div>
+      </details>
     </div>
 
     <div class="card">
@@ -550,6 +564,11 @@
   const reportTestBtn = document.getElementById('reportTestBtn');
   const reportSendTillNowBtn = document.getElementById('reportSendTillNowBtn');
   const reportSendAllBtn = document.getElementById('reportSendAllBtn');
+  const reportDownloadCsvBtn = document.getElementById('reportDownloadCsvBtn');
+  const reportArchiveDriveBtn = document.getElementById('reportArchiveDriveBtn');
+  const reportListArchivesBtn = document.getElementById('reportListArchivesBtn');
+  const reportDriveFolderLink = document.getElementById('reportDriveFolderLink');
+  const reportDriveFilesList = document.getElementById('reportDriveFilesList');
   const reportEmailBadge = document.getElementById('reportEmailBadge');
   const reportDeliveryNote = document.getElementById('reportDeliveryNote');
   const reportActionMsg = document.getElementById('reportActionMsg');
@@ -859,7 +878,13 @@
       reportDailyBreakdownDetails.style.display = 'block';
       const activeCount = dailyRows.filter(d => d.totalMs > 0).length;
       reportDailyBreakdownSummary.textContent = `Daily Breakdown (${activeCount} active day${activeCount === 1 ? '' : 's'} of ${dailyRows.length})`;
-      reportDailyBreakdownBody.innerHTML = dailyRows.map(day => `
+      reportDailyBreakdownBody.innerHTML = dailyRows.map(day => {
+        const srcLabel = day.source === 'google_drive'
+          ? 'Google Drive'
+          : day.source === 'cached_summary'
+            ? 'Summary Cache'
+            : 'Live DB';
+        return `
         <tr>
           <td><strong>${esc(day.nptDate)}</strong></td>
           <td>${day.byAircraft?.['9N-AMT']?.totalMs > 0 ? esc(day.byAircraft['9N-AMT'].hhmmText) : '&mdash;'}</td>
@@ -867,8 +892,10 @@
           <td>${day.byAircraft?.['9N-AJJ']?.totalMs > 0 ? esc(day.byAircraft['9N-AJJ'].hhmmText) : '&mdash;'}</td>
           <td><strong>${esc(day.hhmmText)}</strong> <span style="color:var(--ink-soft);">(${esc(day.decimalHours)}h)</span></td>
           <td>${day.flightCount}</td>
+          <td><span class="pill ${day.source === 'google_drive' ? 'approver' : 'none'}">${srcLabel}</span></td>
         </tr>
-      `).join('');
+      `;
+      }).join('');
     } else {
       reportDailyBreakdownDetails.style.display = 'none';
     }
@@ -983,9 +1010,15 @@
           showReportMsg('ok', `Test report for ${rangeLabel} emailed (${data.sentCount} sent).`);
         } else if (action === 'send-till-now') {
           const tillText = data.asOfNpt ? ` till ${data.asOfNpt} NPT` : '';
-          showReportMsg('ok', `Today's flying hours (${startVal}${tillText}) emailed to ${data.sentCount} Live Fleet account(s).`);
+          const driveNote = data.driveArchive?.ok
+            ? ' Google Drive updated too.'
+            : (data.driveArchive?.error ? ` (Drive note: ${data.driveArchive.error})` : '');
+          showReportMsg('ok', `Today's flying hours (${startVal}${tillText}) emailed to ${data.sentCount} Live Fleet account(s).${driveNote}`);
         } else {
-          showReportMsg('ok', `Flying-hours report for ${rangeLabel} emailed to ${data.sentCount} Live Fleet account(s).`);
+          const driveNote = data.driveArchive?.ok
+            ? ' Google Drive updated too.'
+            : (data.driveArchive?.error ? ` (Drive note: ${data.driveArchive.error})` : '');
+          showReportMsg('ok', `Flying-hours report for ${rangeLabel} emailed to ${data.sentCount} Live Fleet account(s).${driveNote}`);
         }
       }
     } catch (err) {
@@ -1008,6 +1041,91 @@
   reportTestBtn.addEventListener('click', () => sendDailyReport('send-test'));
   reportSendTillNowBtn.addEventListener('click', () => sendDailyReport('send-till-now'));
   reportSendAllBtn.addEventListener('click', () => sendDailyReport('send'));
+
+  reportDownloadCsvBtn.addEventListener('click', async () => {
+    const startVal = reportStartDateInput.value || getTodayNptStr();
+    const endVal = reportEndDateInput.value || startVal;
+    reportDownloadCsvBtn.disabled = true;
+    try {
+      const qs = new URLSearchParams({ start: startVal, end: endVal, format: 'csv' });
+      const res = await fetch('/daily-flight-report?' + qs.toString(), {
+        headers: getAuthHeaders(),
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || 'CSV export failed');
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = startVal === endVal
+        ? `MapLocate_Flights_${startVal}.csv`
+        : `MapLocate_Flights_${startVal}_to_${endVal}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      showReportMsg('err', err.message);
+    } finally {
+      reportDownloadCsvBtn.disabled = false;
+    }
+  });
+
+  reportArchiveDriveBtn.addEventListener('click', async () => {
+    if (!confirm('Save all stored flight data up to today (JSON + CSV) to Google Drive now?')) {
+      return;
+    }
+    reportArchiveDriveBtn.disabled = true;
+    showReportMsg('', '');
+    try {
+      const res = await fetch('/daily-flight-report', {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ action: 'archive-drive', all: true }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to save archive to Google Drive');
+      const months = (data.archivedMonths || []).map(m => m.month).join(', ');
+      showReportMsg('ok', `Saved flight data till now to Google Drive${months ? ` (${months})` : ''}.`);
+    } catch (err) {
+      showReportMsg('err', err.message);
+    } finally {
+      reportArchiveDriveBtn.disabled = false;
+    }
+  });
+
+  reportListArchivesBtn.addEventListener('click', async () => {
+    reportListArchivesBtn.disabled = true;
+    try {
+      const res = await fetch('/daily-flight-report', {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ action: 'list-archives' }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to list Google Drive archives');
+      reportDriveFolderLink.innerHTML = data.folderUrl
+        ? `<a href="${esc(data.folderUrl)}" target="_blank" rel="noopener">Open Drive Folder ↗</a>`
+        : '';
+      const files = data.files || [];
+      if (files.length === 0) {
+        reportDriveFilesList.textContent = 'No archive files saved in Google Drive yet.';
+      } else {
+        reportDriveFilesList.innerHTML = files.map(f => `
+          <div style="padding:6px 0;border-top:1px solid #E8EAED;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+            <a href="${esc(f.url)}" target="_blank" rel="noopener" style="font-weight:500;color:var(--blue);text-decoration:none;">${esc(f.name)} ↗</a>
+            <span style="color:var(--ink-soft);font-size:12px;">${f.updated ? new Date(f.updated).toLocaleString() : ''}</span>
+          </div>
+        `).join('');
+      }
+    } catch (err) {
+      reportDriveFilesList.innerHTML = `<span style="color:var(--red);">${esc(err.message)}</span>`;
+    } finally {
+      reportListArchivesBtn.disabled = false;
+    }
+  });
 
   loadUsers();
 </script>

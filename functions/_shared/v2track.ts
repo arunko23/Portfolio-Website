@@ -465,9 +465,8 @@ export async function pollAndSyncV2Track(
     await db.batch(cursorUpdates);
   }
 
-  if (!options?.skipPrune) {
-    await pruneExpiredTelemetry(db, now);
-  }
+  // Never auto-delete previous-month telemetry inside live polling;
+  // cleanup runs explicitly only after Google Drive archiving succeeds.
 
   return { polledNow: true, fetchedCount: storedCount, now };
 }
@@ -490,7 +489,7 @@ export function shiftNptDate(nptDate: string, deltaDays: number): string {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
 }
 
-export function enumerateNptDates(startDate: string, endDate: string, maxDays = 62): string[] {
+export function enumerateNptDates(startDate: string, endDate: string, maxDays = 366): string[] {
   const startBounds = getNptDayUtcBounds(startDate);
   const endBounds = getNptDayUtcBounds(endDate);
   if (startBounds.startMs > endBounds.startMs) {
@@ -1106,7 +1105,7 @@ export interface DailyBreakdownEntry {
   hhmmText: string;
   decimalHours: string;
   flightCount: number;
-  source: "telemetry" | "cached_summary";
+  source: "telemetry" | "google_drive" | "cached_summary";
   byAircraft: Record<
     TargetAircraftReg,
     { totalMs: number; hhmmText: string; decimalHours: string; flightCount: number }
@@ -1124,17 +1123,93 @@ export interface RangeFlightReportData extends DailyFlightReportData {
   };
 }
 
+function extractDaySummaryFromArchive(
+  archive: RangeFlightReportData,
+  nptDate: string
+): DailyFlightReportData {
+  const bounds = getNptDayUtcBounds(nptDate);
+  const pilotMap = new Map<
+    string,
+    {
+      totalMs: number;
+      flightCount: number;
+      byAircraftMs: Record<TargetAircraftReg, number>;
+    }
+  >();
+
+  const aircraftSummaries: AircraftDailySummary[] = TARGET_AIRCRAFT.map((reg) => {
+    const srcAc = (archive.aircraft || []).find((a) => a.aircraft === reg);
+    const dayLegs = (srcAc?.legs || [])
+      .filter((leg) => (leg.nptDate || "") === nptDate)
+      .sort((a, b) => a.takeoffMs - b.takeoffMs);
+
+    for (const leg of dayLegs) {
+      let entry = pilotMap.get(leg.pilot);
+      if (!entry) {
+        entry = { totalMs: 0, flightCount: 0, byAircraftMs: createAircraftRecord(() => 0) };
+        pilotMap.set(leg.pilot, entry);
+      }
+      entry.totalMs += leg.durationMs || 0;
+      entry.flightCount += 1;
+      entry.byAircraftMs[reg] += leg.durationMs || 0;
+    }
+
+    const totalMs = dayLegs.reduce((sum, l) => sum + (l.durationMs || 0), 0);
+    const fmt = formatDurationParts(totalMs);
+    let methodUsed: "takeoff_landing_events" | "speed_threshold" | "none" = "none";
+    if (dayLegs.some((l) => l.method === "takeoff_landing_events")) {
+      methodUsed = "takeoff_landing_events";
+    } else if (dayLegs.length > 0) {
+      methodUsed = "speed_threshold";
+    }
+
+    return {
+      aircraft: reg,
+      totalMs,
+      totalMinutes: fmt.minutes,
+      hhmmText: fmt.hhmmText,
+      decimalHours: fmt.decimalHours,
+      flightCount: dayLegs.length,
+      pointsCount: 0,
+      methodUsed,
+      rawUnitIds: srcAc?.rawUnitIds || [],
+      legs: dayLegs,
+    };
+  });
+
+  const pilots = buildPilotSummaries(pilotMap);
+  const totalFleetMs = aircraftSummaries.reduce((sum, a) => sum + a.totalMs, 0);
+  const fleetFmt = formatDurationParts(totalFleetMs);
+
+  return {
+    nptDate,
+    startIso: bounds.startIso,
+    endIso: bounds.endIso,
+    generatedAtIso: archive.generatedAtIso || new Date().toISOString(),
+    totalFleetMs,
+    totalFleetHhmm: fleetFmt.hhmmText,
+    totalFleetDecimalHours: fleetFmt.decimalHours,
+    aircraft: aircraftSummaries,
+    pilots,
+    eventsObserved: [],
+  };
+}
+
 /**
  * Loads and aggregates flying hours across any NPT date range [startDate .. endDate]
- * day-by-day so multi-week and full-month reports reconcile cleanly and stay within D1 memory limits.
+ * day-by-day, reading live D1 telemetry first and transparently falling back to
+ * archived Google Drive month files for older purged months.
  */
 export async function loadFlightSummaryForRange(
   db: D1Database,
   startDate: string,
   endDate: string,
-  options?: { allowCachedSummaryFallback?: boolean }
+  options?: {
+    allowCachedSummaryFallback?: boolean;
+    loadMonthFromDrive?: (monthYm: string) => Promise<RangeFlightReportData | null>;
+  }
 ): Promise<RangeFlightReportData> {
-  const dates = enumerateNptDates(startDate, endDate);
+  const dates = enumerateNptDates(startDate, endDate, 366);
   const startBounds = getNptDayUtcBounds(dates[0]);
   const endBounds = getNptDayUtcBounds(dates[dates.length - 1]);
   const retention = getNptRetentionInfo();
@@ -1157,34 +1232,76 @@ export async function loadFlightSummaryForRange(
   const diagAgg = new Map<string, EventDiagnosticEntry>();
   const dailyBreakdown: DailyBreakdownEntry[] = [];
 
+  // Pre-check once per month whether D1 has any telemetry rows in that month
+  const monthsNeeded = Array.from(new Set(dates.map((d) => d.slice(0, 7))));
+  const monthHasD1Rows = new Map<string, boolean>();
+  const driveArchiveCache = new Map<string, RangeFlightReportData | null>();
+
+  await Promise.all(
+    monthsNeeded.map(async (ym) => {
+      const yr = Number(ym.slice(0, 4));
+      const mo = Number(ym.slice(5, 7));
+      const lastDay = new Date(Date.UTC(yr, mo, 0)).getUTCDate();
+      const mStart = getNptDayUtcBounds(`${ym}-01`).startIso;
+      const mEnd = getNptDayUtcBounds(`${ym}-${String(lastDay).padStart(2, "0")}`).endIso;
+      const hit = await db
+        .prepare("SELECT 1 FROM v2track_positions WHERE pos_time >= ? AND pos_time < ? LIMIT 1")
+        .bind(mStart, mEnd)
+        .first();
+      monthHasD1Rows.set(ym, Boolean(hit));
+    })
+  );
+
+  const getDriveArchive = async (ym: string): Promise<RangeFlightReportData | null> => {
+    if (driveArchiveCache.has(ym)) return driveArchiveCache.get(ym) ?? null;
+    if (!options?.loadMonthFromDrive) {
+      driveArchiveCache.set(ym, null);
+      return null;
+    }
+    const loaded = await options.loadMonthFromDrive(ym);
+    driveArchiveCache.set(ym, loaded);
+    return loaded;
+  };
+
   for (const d of dates) {
-    const bounds = getNptDayUtcBounds(d);
-    const { results } = await db
-      .prepare(
-        `SELECT esn, unit_id, v2_trip_id, v2_sequence, pos_time,
-                spd, rpt, v2_event_code, v2_pilot_name
-         FROM v2track_positions
-         WHERE pos_time >= ? AND pos_time < ?
-         ORDER BY esn ASC, pos_time ASC, v2_sequence ASC`
-      )
-      .bind(bounds.startIso, bounds.endIso)
-      .all<PositionRow>();
+    const ym = d.slice(0, 7);
+    let dayRows: PositionRow[] = [];
 
-    const dayRows = results || [];
+    if (monthHasD1Rows.get(ym)) {
+      const bounds = getNptDayUtcBounds(d);
+      const { results } = await db
+        .prepare(
+          `SELECT esn, unit_id, v2_trip_id, v2_sequence, pos_time,
+                  spd, rpt, v2_event_code, v2_pilot_name
+           FROM v2track_positions
+           WHERE pos_time >= ? AND pos_time < ?
+           ORDER BY esn ASC, pos_time ASC, v2_sequence ASC`
+        )
+        .bind(bounds.startIso, bounds.endIso)
+        .all<PositionRow>();
+      dayRows = results || [];
+    }
+
     let dayReport = computeDailyFlightSummary(dayRows, d);
-    let source: "telemetry" | "cached_summary" = "telemetry";
+    let source: "telemetry" | "google_drive" | "cached_summary" = "telemetry";
 
-    if (dayRows.length === 0 && options?.allowCachedSummaryFallback) {
-      const cached = await db
-        .prepare("SELECT summary_json FROM daily_flight_reports WHERE report_date = ?")
-        .bind(d)
-        .first<{ summary_json: string }>();
-      if (cached?.summary_json) {
-        try {
-          dayReport = JSON.parse(cached.summary_json) as DailyFlightReportData;
-          source = "cached_summary";
-        } catch {
-          // Keep empty dayReport if cached JSON is unreadable
+    if (dayRows.length === 0) {
+      const driveArchive = await getDriveArchive(ym);
+      if (driveArchive) {
+        dayReport = extractDaySummaryFromArchive(driveArchive, d);
+        source = "google_drive";
+      } else if (options?.allowCachedSummaryFallback) {
+        const cached = await db
+          .prepare("SELECT summary_json FROM daily_flight_reports WHERE report_date = ?")
+          .bind(d)
+          .first<{ summary_json: string }>();
+        if (cached?.summary_json) {
+          try {
+            dayReport = JSON.parse(cached.summary_json) as DailyFlightReportData;
+            source = "cached_summary";
+          } catch {
+            // Keep empty dayReport if cached JSON is unreadable
+          }
         }
       }
     }

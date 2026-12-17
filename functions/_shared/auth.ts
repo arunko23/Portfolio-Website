@@ -8,6 +8,7 @@ export interface AuthEnv {
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
   GMAIL_WEBHOOK_URL?: string;
+  DRIVE_WEBHOOK_URL?: string;
   BREVO_API_KEY?: string;
   BREVO_FROM_EMAIL?: string;
   RESEND_API_KEY?: string;

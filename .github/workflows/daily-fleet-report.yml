@@ -23,6 +23,7 @@ on:
           - send
           - send-weekly
           - send-monthly
+          - archive-drive
           - poll
           - cleanup
       date:

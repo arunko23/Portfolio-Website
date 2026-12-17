@@ -167,6 +167,15 @@ export async function ensureV2TrackTables(db: D1Database): Promise<void> {
         summary_json      TEXT NOT NULL
       )
     `),
+    db.prepare(`
+      CREATE TABLE IF NOT EXISTS aircraft_activity_state (
+        aircraft         TEXT PRIMARY KEY,
+        last_started_at  TEXT NOT NULL,
+        last_started_npt TEXT NOT NULL,
+        last_event_note  TEXT,
+        updated_at       TEXT NOT NULL
+      )
+    `),
     ...V2TRACK_SERVERS.map((host) =>
       db.prepare(`INSERT OR IGNORE INTO v2track_cursors (server_host) VALUES (?)`).bind(host)
     ),
@@ -381,6 +390,54 @@ async function storeDeduplicatedFeatures(
           )
       )
     );
+  }
+
+  // Record latest engine-start / flight / ground-run activity per tracked aircraft
+  const latestStartByAc = new Map<TargetAircraftReg, { posTime: string; note: string }>();
+  for (const r of rows) {
+    const reg = classifyAircraftRegistration(r.unitId);
+    if (!reg) continue;
+    const isStartSignal =
+      r.eventCode === V2_EVENT_ENGINE_START ||
+      r.eventCode === V2_EVENT_TAKEOFF ||
+      r.eventCode === V2_EVENT_LANDING ||
+      r.eventCode === V2_EVENT_ENGINE_STOP ||
+      r.eventCode === 4 ||
+      classifyRptEvent(r.rpt, r.eventCode) !== "other" ||
+      (r.spd !== null && r.spd > 5) ||
+      r.tripId > 0;
+    if (!isStartSignal) continue;
+    const prev = latestStartByAc.get(reg);
+    if (!prev || r.posTime > prev.posTime) {
+      const note =
+        r.eventCode !== null
+          ? `event ${r.eventCode}${r.pilotName ? ` (${r.pilotName})` : ""}`
+          : r.rpt || "activity";
+      latestStartByAc.set(reg, { posTime: r.posTime, note });
+    }
+  }
+
+  if (latestStartByAc.size > 0) {
+    const nowIso = new Date().toISOString();
+    const activityStmts: D1PreparedStatement[] = [];
+    for (const [reg, info] of latestStartByAc.entries()) {
+      const posMs = Date.parse(info.posTime);
+      const nptDate = Number.isFinite(posMs) ? getTodayNptDate(posMs) : getTodayNptDate();
+      activityStmts.push(
+        db
+          .prepare(
+            `INSERT INTO aircraft_activity_state (aircraft, last_started_at, last_started_npt, last_event_note, updated_at)
+             VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT(aircraft) DO UPDATE SET
+               last_started_at = CASE WHEN excluded.last_started_at > aircraft_activity_state.last_started_at THEN excluded.last_started_at ELSE aircraft_activity_state.last_started_at END,
+               last_started_npt = CASE WHEN excluded.last_started_at > aircraft_activity_state.last_started_at THEN excluded.last_started_npt ELSE aircraft_activity_state.last_started_npt END,
+               last_event_note = CASE WHEN excluded.last_started_at > aircraft_activity_state.last_started_at THEN excluded.last_event_note ELSE aircraft_activity_state.last_event_note END,
+               updated_at = excluded.updated_at`
+          )
+          .bind(reg, info.posTime, nptDate, info.note, nowIso)
+      );
+    }
+    await db.batch(activityStmts);
   }
 
   return rows.length;
@@ -1431,4 +1488,128 @@ export async function loadFlightSummaryForRange(
       nextPurgeDate: retention.nextPurgeDate,
     },
   };
+}
+
+export const GROUND_RUN_ALERT_DAYS = 5;
+export const GROUND_RUN_TARGET_DAY = 7;
+
+export interface AircraftGroundRunStatus {
+  aircraft: TargetAircraftReg;
+  tracked: boolean;
+  lastStartedAt: string | null;
+  lastStartedNpt: string | null;
+  lastStartedTimeNpt: string | null;
+  lastEventNote: string | null;
+  daysSinceStart: number | null;
+  dueDay7Npt: string | null;
+  needsAlert: boolean;
+}
+
+/**
+ * Returns idle-day status for each fleet helicopter (backfilling from v2track_positions
+ * if needed) and flags any tracked aircraft not started for >= 5 days.
+ */
+export async function getAircraftGroundRunStatuses(
+  db: D1Database,
+  nowMs = Date.now()
+): Promise<{
+  todayNpt: string;
+  statuses: AircraftGroundRunStatus[];
+  alertAircraft: AircraftGroundRunStatus[];
+}> {
+  await ensureV2TrackTables(db);
+
+  // Backfill from existing v2track_positions if an aircraft already has stored telemetry
+  const { results: posMaxRows } = await db
+    .prepare(
+      `SELECT unit_id, MAX(pos_time) AS max_pos
+       FROM v2track_positions
+       WHERE (v2_event_code IN (1, 2, 4, 5, 11) OR spd > 5 OR v2_trip_id > 0)
+       GROUP BY unit_id`
+    )
+    .all<{ unit_id: string; max_pos: string }>();
+
+  const nowIso = new Date(nowMs).toISOString();
+  const backfillStmts: D1PreparedStatement[] = [];
+  for (const row of posMaxRows || []) {
+    const reg = classifyAircraftRegistration(row.unit_id);
+    if (!reg || !row.max_pos) continue;
+    const ms = Date.parse(row.max_pos);
+    const nptDate = Number.isFinite(ms) ? getTodayNptDate(ms) : getTodayNptDate(nowMs);
+    backfillStmts.push(
+      db
+        .prepare(
+          `INSERT INTO aircraft_activity_state (aircraft, last_started_at, last_started_npt, last_event_note, updated_at)
+           VALUES (?, ?, ?, 'telemetry', ?)
+           ON CONFLICT(aircraft) DO UPDATE SET
+             last_started_at = CASE WHEN excluded.last_started_at > aircraft_activity_state.last_started_at THEN excluded.last_started_at ELSE aircraft_activity_state.last_started_at END,
+             last_started_npt = CASE WHEN excluded.last_started_at > aircraft_activity_state.last_started_at THEN excluded.last_started_npt ELSE aircraft_activity_state.last_started_npt END,
+             updated_at = excluded.updated_at`
+        )
+        .bind(reg, row.max_pos, nptDate, nowIso)
+    );
+  }
+  if (backfillStmts.length > 0) {
+    await db.batch(backfillStmts);
+  }
+
+  const { results: stateRows } = await db
+    .prepare(
+      "SELECT aircraft, last_started_at, last_started_npt, last_event_note FROM aircraft_activity_state"
+    )
+    .all<{
+      aircraft: string;
+      last_started_at: string;
+      last_started_npt: string;
+      last_event_note: string | null;
+    }>();
+
+  const stateByReg = new Map<string, (typeof stateRows)[number]>();
+  for (const row of stateRows || []) {
+    stateByReg.set(row.aircraft, row);
+  }
+
+  const todayNpt = getTodayNptDate(nowMs);
+  const todayStartMs = getNptDayUtcBounds(todayNpt).startMs;
+
+  const statuses: AircraftGroundRunStatus[] = TARGET_AIRCRAFT.map((reg) => {
+    const rec = stateByReg.get(reg);
+    if (!rec || !rec.last_started_at || !rec.last_started_npt) {
+      return {
+        aircraft: reg,
+        tracked: false,
+        lastStartedAt: null,
+        lastStartedNpt: null,
+        lastStartedTimeNpt: null,
+        lastEventNote: null,
+        daysSinceStart: null,
+        dueDay7Npt: null,
+        needsAlert: false,
+      };
+    }
+
+    const lastStartDayMs = getNptDayUtcBounds(rec.last_started_npt).startMs;
+    const daysSinceStart = Math.max(
+      0,
+      Math.round((todayStartMs - lastStartDayMs) / (24 * 60 * 60 * 1000))
+    );
+    const lastMs = Date.parse(rec.last_started_at);
+    const lastStartedTimeNpt = Number.isFinite(lastMs) ? formatNptTime(lastMs) : null;
+    const dueDay7Npt = shiftNptDate(rec.last_started_npt, GROUND_RUN_TARGET_DAY);
+
+    return {
+      aircraft: reg,
+      tracked: true,
+      lastStartedAt: rec.last_started_at,
+      lastStartedNpt: rec.last_started_npt,
+      lastStartedTimeNpt,
+      lastEventNote: rec.last_event_note,
+      daysSinceStart,
+      dueDay7Npt,
+      needsAlert: daysSinceStart >= GROUND_RUN_ALERT_DAYS,
+    };
+  });
+
+  const alertAircraft = statuses.filter((s) => s.needsAlert);
+  return { todayNpt, statuses, alertAircraft };
 }

@@ -15,8 +15,10 @@ import {
 } from "./_shared/drive";
 import { hasEmailProvider, sendEmail } from "./_shared/email";
 import {
+  AircraftGroundRunStatus,
   ensureV2TrackTables,
   formatNptTime,
+  getAircraftGroundRunStatuses,
   getNptDayUtcBounds,
   getNptRetentionInfo,
   getPreviousMonthRangeNpt,
@@ -479,6 +481,66 @@ async function syncMonthUpToTodayDrive(
   return saveMonthArchiveToDrive(env, monthYm, monthReport);
 }
 
+function renderGroundRunAlertCardHtml(st: AircraftGroundRunStatus): string {
+  const days = st.daysSinceStart ?? 0;
+  const dueNote =
+    days === 7
+      ? `7th day is <strong>TODAY (${escapeHtml(st.dueDay7Npt)})</strong> — please carry out ground run today.`
+      : days > 7
+        ? `7th day was <strong>${escapeHtml(st.dueDay7Npt)}</strong> — ground run is overdue, please carry out as soon as possible.`
+        : `Please carry out ground run on the <strong>7th day (${escapeHtml(st.dueDay7Npt)})</strong>.`;
+  const borderCol = days >= 7 ? "#c5221f" : "#b06000";
+  const bgCol = days >= 7 ? "#fce8e6" : "#fef7e0";
+  return `
+      <div style="background:${bgCol};border:1px solid ${borderCol};border-radius:10px;padding:14px 16px;margin-bottom:12px;">
+        <div style="font-size:15px;font-weight:700;color:#202124;">${escapeHtml(st.aircraft)} &mdash; Not started for ${days} day${days === 1 ? "" : "s"}</div>
+        <div style="font-size:13px;color:#3c4043;margin-top:4px;">
+          Last started: <strong>${escapeHtml(st.lastStartedNpt)}</strong>${st.lastStartedTimeNpt ? ` at ${escapeHtml(st.lastStartedTimeNpt)} NPT` : ""}
+        </div>
+        <div style="font-size:13.5px;color:#202124;margin-top:6px;">${dueNote}</div>
+      </div>`;
+}
+
+function buildGroundRunAlertEmail(
+  todayNpt: string,
+  alertAircraft: AircraftGroundRunStatus[]
+): { subject: string; text: string; html: string } {
+  const regs = alertAircraft.map((a) => a.aircraft).join(", ");
+  const subject = `MapLocate Ground Run Alert (${regs}) — ${todayNpt}`;
+
+  const lines: string[] = [];
+  lines.push(`MapLocate Ground Run Reminder — ${todayNpt} (10:00 NPT)`);
+  lines.push("");
+  for (const st of alertAircraft) {
+    const days = st.daysSinceStart ?? 0;
+    const dueLine =
+      days === 7
+        ? `7th day is TODAY (${st.dueDay7Npt}) — please carry out ground run today.`
+        : days > 7
+          ? `7th day was ${st.dueDay7Npt} — ground run is overdue, please carry out as soon as possible.`
+          : `Please carry out ground run on the 7th day (${st.dueDay7Npt}).`;
+    lines.push(
+      `- ${st.aircraft}: It has been ${days} days since last started (${st.lastStartedNpt}${st.lastStartedTimeNpt ? ` ${st.lastStartedTimeNpt} NPT` : ""}). ${dueLine}`
+    );
+  }
+
+  const cardsHtml = alertAircraft.map(renderGroundRunAlertCardHtml).join("");
+  const html = `
+    <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:20px;background:#ffffff;border:1px solid #dadce0;border-radius:12px;">
+      <h2 style="margin:0 0 6px;color:#202124;font-size:18px;">Helicopter Ground Run Reminder</h2>
+      <p style="margin:0 0 16px;color:#5f6368;font-size:13px;">
+        Checked on <strong>${escapeHtml(todayNpt)}</strong> (Nepal Time)
+      </p>
+      ${cardsHtml}
+      <p style="margin:14px 0 0;font-size:11.5px;color:#5f6368;">
+        Sent automatically at 10:00 AM NPT to approved MapLocate Live Fleet users when any aircraft has not started for 5 or more days.
+      </p>
+    </div>
+  `;
+
+  return { subject, text: lines.join("\n"), html };
+}
+
 export const onRequestGet: PagesFunction<ReportEnv> = async (context) => {
   const { request, env } = context;
 
@@ -542,10 +604,13 @@ export const onRequestGet: PagesFunction<ReportEnv> = async (context) => {
       .bind(reportKey)
       .first<SentLogRow>();
 
+    const groundRun = await getAircraftGroundRunStatuses(env.DB);
+
     return jsonResponse({
       report,
       recipients,
       lastSent: lastSent || null,
+      groundRun,
       retentionInfo: getNptRetentionInfo(),
       emailConfigured: hasEmailProvider(env),
       driveConfigured: Boolean(resolveDriveWebhookUrl(env)),
@@ -574,6 +639,7 @@ export const onRequestPost: PagesFunction<ReportEnv> = async (context) => {
         | "cleanup"
         | "archive-drive"
         | "list-archives"
+        | "check-ground-run"
         | "send"
         | "send-till-now"
         | "send-weekly"
@@ -629,6 +695,99 @@ export const onRequestPost: PagesFunction<ReportEnv> = async (context) => {
         return errorResponse(res.error, 502);
       }
       return jsonResponse({ success: true, ...res, retentionInfo: getNptRetentionInfo() });
+    }
+
+    if (action === "check-ground-run") {
+      if (v2User && v2Pw) {
+        const twoDaysAgo = shiftNptDate(todayNpt, -2);
+        const bounds = getNptDayUtcBounds(twoDaysAgo);
+        await pollAndSyncV2Track(env.DB, v2User, v2Pw, {
+          force: true,
+          sinceOverride: bounds.startIso,
+          maxPagesPerServer: 6,
+          skipPrune: true,
+        });
+      }
+      const groundRun = await getAircraftGroundRunStatuses(env.DB);
+      if (groundRun.alertAircraft.length === 0) {
+        return jsonResponse({
+          success: true,
+          emailed: false,
+          reason: "All tracked aircraft have started within the last 5 days.",
+          groundRun,
+        });
+      }
+
+      const grKey = `groundrun:${todayNpt}`;
+      if (!force) {
+        const existingGr = await env.DB.prepare(
+          "SELECT report_date, sent_at, recipients_count, failed_count FROM daily_flight_reports WHERE report_date = ?"
+        )
+          .bind(grKey)
+          .first<SentLogRow>();
+        if (existingGr && existingGr.recipients_count > 0) {
+          return jsonResponse({
+            success: true,
+            alreadySent: true,
+            emailed: false,
+            groundRun,
+            lastSent: existingGr,
+          });
+        }
+      }
+
+      if (!hasEmailProvider(env)) {
+        return errorResponse(
+          "No email provider configured (GMAIL_WEBHOOK_URL, BREVO_API_KEY, or RESEND_API_KEY)",
+          400
+        );
+      }
+
+      const targets = await loadFleetRecipients(env.DB);
+      if (targets.length === 0) {
+        return errorResponse("No approved Live Fleet users with an email address", 400);
+      }
+
+      const emailContent = buildGroundRunAlertEmail(todayNpt, groundRun.alertAircraft);
+      let sentCount = 0;
+      const failures: { email: string; error: string }[] = [];
+      for (const recipient of targets) {
+        const res = await sendEmail(env, {
+          to: recipient.email,
+          toName: recipient.name,
+          subject: emailContent.subject,
+          text: emailContent.text,
+          html: emailContent.html,
+        });
+        if (res.sent) sentCount += 1;
+        else failures.push({ email: recipient.email, error: res.errorDetail || "Delivery failed" });
+      }
+
+      const sentAt = new Date().toISOString();
+      await env.DB.prepare(
+        `INSERT OR REPLACE INTO daily_flight_reports
+         (report_date, sent_at, recipients_count, failed_count, trigger_source, scheduled_sent_at, summary_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      )
+        .bind(
+          grKey,
+          sentAt,
+          sentCount,
+          failures.length,
+          body.manual ? "manual" : "scheduled",
+          sentAt,
+          JSON.stringify(groundRun)
+        )
+        .run();
+
+      return jsonResponse({
+        success: sentCount > 0,
+        emailed: sentCount > 0,
+        sentCount,
+        failedCount: failures.length,
+        failures,
+        groundRun,
+      });
     }
 
     if (action === "poll") {

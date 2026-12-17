@@ -440,6 +440,14 @@
 
       <div class="fleet-hours-grid" id="reportAircraftGrid"></div>
 
+      <div id="groundRunWrap" style="margin-bottom:14px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+          <div class="section-mini-title" style="margin:0;">Ground Run Monitor (Alert at 5+ Days Idle · 10:00 NPT)</div>
+          <button type="button" class="btn" id="reportGroundRunBtn">🔔 Check &amp; Email Ground Run Alert</button>
+        </div>
+        <div id="groundRunGrid" class="fleet-hours-grid" style="margin-bottom:0;"></div>
+      </div>
+
       <div class="section-mini-title" id="reportPilotsTitle">Pilot Flying Hours</div>
       <div class="report-table-wrap">
         <table class="report-table">
@@ -573,6 +581,8 @@
   const reportDeliveryNote = document.getElementById('reportDeliveryNote');
   const reportActionMsg = document.getElementById('reportActionMsg');
   const reportAircraftGrid = document.getElementById('reportAircraftGrid');
+  const groundRunGrid = document.getElementById('groundRunGrid');
+  const reportGroundRunBtn = document.getElementById('reportGroundRunBtn');
   const reportPilotsTitle = document.getElementById('reportPilotsTitle');
   const reportPilotsBody = document.getElementById('reportPilotsBody');
   const reportDailyBreakdownDetails = document.getElementById('reportDailyBreakdownDetails');
@@ -857,6 +867,10 @@
     `;
     reportAircraftGrid.appendChild(fleetBox);
 
+    if (data.groundRun && Array.isArray(data.groundRun.statuses)) {
+      renderGroundRunStatuses(data.groundRun.statuses);
+    }
+
     const pilots = report.pilots || [];
     if (pilots.length === 0) {
       reportPilotsBody.innerHTML = '<tr><td colspan="6" style="color:var(--ink-soft);">No airborne flights recorded for 9N-AMT, 9N-AML, or 9N-AJJ on this date/range.</td></tr>';
@@ -1124,6 +1138,59 @@
       reportDriveFilesList.innerHTML = `<span style="color:var(--red);">${esc(err.message)}</span>`;
     } finally {
       reportListArchivesBtn.disabled = false;
+    }
+  });
+
+  function renderGroundRunStatuses(statuses) {
+    groundRunGrid.innerHTML = '';
+    for (const st of statuses) {
+      const box = document.createElement('div');
+      box.className = 'hours-box';
+      if (!st.tracked) {
+        box.innerHTML = `
+          <div class="hours-box-reg">${esc(st.aircraft)}</div>
+          <div class="hours-box-val" style="font-size:16px;color:var(--ink-soft);">Not in telemetry yet</div>
+          <div class="hours-box-meta">Starts tracking automatically on first start/flight</div>
+        `;
+      } else {
+        const d = Number(st.daysSinceStart || 0);
+        const col = d >= 7 ? 'var(--red)' : d >= 5 ? 'var(--yellow)' : 'var(--green)';
+        const dueText = d >= 7
+          ? `7th day (${esc(st.dueDay7Npt)}) — ground run due!`
+          : `7th day ground run: ${esc(st.dueDay7Npt)}`;
+        box.innerHTML = `
+          <div class="hours-box-reg">${esc(st.aircraft)}</div>
+          <div class="hours-box-val" style="font-size:18px;color:${col};">${d} day${d === 1 ? '' : 's'} idle</div>
+          <div class="hours-box-meta">Last started: ${esc(st.lastStartedNpt)}${st.lastStartedTimeNpt ? ` ${esc(st.lastStartedTimeNpt)}` : ''} &middot; ${dueText}</div>
+        `;
+      }
+      groundRunGrid.appendChild(box);
+    }
+  }
+
+  reportGroundRunBtn.addEventListener('click', async () => {
+    reportGroundRunBtn.disabled = true;
+    showReportMsg('', '');
+    try {
+      const res = await fetch('/daily-flight-report', {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ action: 'check-ground-run', force: true, manual: true }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Ground run check failed');
+      if (data.groundRun && Array.isArray(data.groundRun.statuses)) {
+        renderGroundRunStatuses(data.groundRun.statuses);
+      }
+      if (data.emailed) {
+        showReportMsg('ok', `Ground run reminder emailed to ${data.sentCount} Live Fleet user(s).`);
+      } else {
+        showReportMsg('ok', data.reason || 'All tracked aircraft started within the last 5 days.');
+      }
+    } catch (err) {
+      showReportMsg('err', err.message);
+    } finally {
+      reportGroundRunBtn.disabled = false;
     }
   });
 

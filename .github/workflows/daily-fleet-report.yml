@@ -2,18 +2,16 @@ name: Fleet Flying Hours Reports (Daily, Weekly, Monthly)
 
 on:
   schedule:
-    # 06:15 NPT on the 2nd of every month (00:30 UTC) — archive prior month to Drive & clean DB
-    - cron: '30 0 2 * *'
-    # 10:00 NPT daily (04:15 UTC) — alert if any aircraft has not started for 5+ days (ground run on 7th day)
-    - cron: '15 4 * * *'
-    # 10:05 NPT every Sunday (04:20 UTC) — email previous week's total flying hours
-    - cron: '20 4 * * 0'
-    # 10:15 NPT on the 1st of every month (04:30 UTC) — email previous month's total flying hours
-    - cron: '30 4 1 * *'
-    # 12:45 NPT daily (07:00 UTC) — mid-day v2track telemetry sync
-    - cron: '0 7 * * *'
-    # 19:00 NPT daily (13:15 UTC) — end-of-day v2track sync, flying-hours email & Drive archive
-    - cron: '15 13 * * *'
+    # 06:12 NPT on the 2nd of every month (00:27 UTC) — archive prior month to Drive & clean DB
+    - cron: '27 0 2 * *'
+    # 09:52 NPT daily (04:07 UTC) — alert if any aircraft idle > 5 days (ground run on 7th day)
+    - cron: '7 4 * * *'
+    # 10:02 NPT every Sunday (04:17 UTC) — email previous week's total flying hours
+    - cron: '17 4 * * 0'
+    # 10:12 NPT on the 1st of every month (04:27 UTC) — email previous month's total flying hours
+    - cron: '27 4 1 * *'
+    # 18:30 NPT daily (12:45 UTC) — end-of-day v2track sync, flying-hours email & Drive archive
+    - cron: '45 12 * * *'
   workflow_dispatch:
     inputs:
       action:
@@ -55,16 +53,14 @@ jobs:
           ACTION="send"
           if [ -n "$DISPATCH_ACTION" ]; then
             ACTION="$DISPATCH_ACTION"
-          elif [ "$SCHEDULE_EXPR" = "30 0 2 * *" ]; then
+          elif [ "$SCHEDULE_EXPR" = "27 0 2 * *" ]; then
             ACTION="cleanup"
-          elif [ "$SCHEDULE_EXPR" = "15 4 * * *" ]; then
+          elif [ "$SCHEDULE_EXPR" = "7 4 * * *" ]; then
             ACTION="check-ground-run"
-          elif [ "$SCHEDULE_EXPR" = "20 4 * * 0" ]; then
+          elif [ "$SCHEDULE_EXPR" = "17 4 * * 0" ]; then
             ACTION="send-weekly"
-          elif [ "$SCHEDULE_EXPR" = "30 4 1 * *" ]; then
+          elif [ "$SCHEDULE_EXPR" = "27 4 1 * *" ]; then
             ACTION="send-monthly"
-          elif [ "$SCHEDULE_EXPR" = "0 7 * * *" ]; then
-            ACTION="poll"
           fi
 
           if [ -n "$DISPATCH_DATE" ]; then

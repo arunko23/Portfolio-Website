@@ -157,6 +157,44 @@ export async function ensureV2TrackTables(db: D1Database): Promise<void> {
       ON v2track_positions (pos_time ASC)
     `),
     db.prepare(`
+      CREATE INDEX IF NOT EXISTS idx_v2track_pilot_time
+      ON v2track_positions (pos_time DESC)
+      WHERE v2_pilot_name IS NOT NULL AND v2_pilot_name != ''
+    `),
+    db.prepare(`
+      CREATE INDEX IF NOT EXISTS idx_v2track_unit_activity
+      ON v2track_positions (unit_id, pos_time DESC)
+      WHERE v2_event_code IN (1, 2, 4, 5, 11) OR spd > 5
+    `),
+    db.prepare(`
+      CREATE TABLE IF NOT EXISTS v2track_latest (
+        esn                TEXT PRIMARY KEY,
+        unit_id            TEXT NOT NULL,
+        v2_trip_id         INTEGER NOT NULL DEFAULT 0,
+        v2_sequence        INTEGER NOT NULL DEFAULT 0,
+        pos_time           TEXT NOT NULL,
+        data_ctr_time      TEXT NOT NULL,
+        lat                REAL NOT NULL,
+        lng                REAL NOT NULL,
+        alt                REAL,
+        spd                REAL,
+        cog                REAL,
+        rpt                TEXT,
+        src                TEXT,
+        fix                TEXT,
+        v2_event_code      INTEGER,
+        v2_tx_method       TEXT,
+        v2_near_name       TEXT,
+        v2_near_distance   TEXT,
+        v2_near_bearing    TEXT,
+        v2_dist_travelled  TEXT,
+        v2_pilot_name      TEXT,
+        last_pilot_name    TEXT,
+        last_pilot_trip_id INTEGER,
+        updated_at         TEXT NOT NULL
+      )
+    `),
+    db.prepare(`
       CREATE TABLE IF NOT EXISTS daily_flight_reports (
         report_date       TEXT PRIMARY KEY,
         sent_at           TEXT NOT NULL,
@@ -437,6 +475,92 @@ async function storeDeduplicatedFeatures(
       );
     }
     await db.batch(activityStmts);
+  }
+
+  // Maintain compact 1-row-per-ESN snapshot table so Live Fleet never scans v2track_positions
+  const latestByEsn = new Map<string, (typeof rows)[number]>();
+  const latestPilotByEsn = new Map<string, { posTime: string; pilotName: string; tripId: number }>();
+  for (const r of rows) {
+    const prev = latestByEsn.get(r.esn);
+    if (!prev || r.posTime >= prev.posTime) {
+      latestByEsn.set(r.esn, r);
+    }
+    if (r.pilotName) {
+      const prevPilot = latestPilotByEsn.get(r.esn);
+      if (!prevPilot || r.posTime >= prevPilot.posTime) {
+        latestPilotByEsn.set(r.esn, { posTime: r.posTime, pilotName: r.pilotName, tripId: r.tripId });
+      }
+    }
+  }
+  if (latestByEsn.size > 0) {
+    const updatedNow = new Date().toISOString();
+    const latestStmts: D1PreparedStatement[] = [];
+    for (const r of latestByEsn.values()) {
+      const lp = latestPilotByEsn.get(r.esn);
+      latestStmts.push(
+        db
+          .prepare(
+            `INSERT INTO v2track_latest (
+               esn, unit_id, v2_trip_id, v2_sequence, pos_time, data_ctr_time,
+               lat, lng, alt, spd, cog, rpt, src, fix,
+               v2_event_code, v2_tx_method, v2_near_name, v2_near_distance,
+               v2_near_bearing, v2_dist_travelled, v2_pilot_name,
+               last_pilot_name, last_pilot_trip_id, updated_at
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(esn) DO UPDATE SET
+               unit_id = CASE WHEN excluded.pos_time >= v2track_latest.pos_time THEN excluded.unit_id ELSE v2track_latest.unit_id END,
+               v2_trip_id = CASE WHEN excluded.pos_time >= v2track_latest.pos_time THEN excluded.v2_trip_id ELSE v2track_latest.v2_trip_id END,
+               v2_sequence = CASE WHEN excluded.pos_time >= v2track_latest.pos_time THEN excluded.v2_sequence ELSE v2track_latest.v2_sequence END,
+               pos_time = CASE WHEN excluded.pos_time >= v2track_latest.pos_time THEN excluded.pos_time ELSE v2track_latest.pos_time END,
+               data_ctr_time = CASE WHEN excluded.pos_time >= v2track_latest.pos_time THEN excluded.data_ctr_time ELSE v2track_latest.data_ctr_time END,
+               lat = CASE WHEN excluded.pos_time >= v2track_latest.pos_time THEN excluded.lat ELSE v2track_latest.lat END,
+               lng = CASE WHEN excluded.pos_time >= v2track_latest.pos_time THEN excluded.lng ELSE v2track_latest.lng END,
+               alt = CASE WHEN excluded.pos_time >= v2track_latest.pos_time THEN excluded.alt ELSE v2track_latest.alt END,
+               spd = CASE WHEN excluded.pos_time >= v2track_latest.pos_time THEN excluded.spd ELSE v2track_latest.spd END,
+               cog = CASE WHEN excluded.pos_time >= v2track_latest.pos_time THEN excluded.cog ELSE v2track_latest.cog END,
+               rpt = CASE WHEN excluded.pos_time >= v2track_latest.pos_time THEN excluded.rpt ELSE v2track_latest.rpt END,
+               src = CASE WHEN excluded.pos_time >= v2track_latest.pos_time THEN excluded.src ELSE v2track_latest.src END,
+               fix = CASE WHEN excluded.pos_time >= v2track_latest.pos_time THEN excluded.fix ELSE v2track_latest.fix END,
+               v2_event_code = CASE WHEN excluded.pos_time >= v2track_latest.pos_time THEN excluded.v2_event_code ELSE v2track_latest.v2_event_code END,
+               v2_tx_method = CASE WHEN excluded.pos_time >= v2track_latest.pos_time THEN excluded.v2_tx_method ELSE v2track_latest.v2_tx_method END,
+               v2_near_name = CASE WHEN excluded.pos_time >= v2track_latest.pos_time THEN excluded.v2_near_name ELSE v2track_latest.v2_near_name END,
+               v2_near_distance = CASE WHEN excluded.pos_time >= v2track_latest.pos_time THEN excluded.v2_near_distance ELSE v2track_latest.v2_near_distance END,
+               v2_near_bearing = CASE WHEN excluded.pos_time >= v2track_latest.pos_time THEN excluded.v2_near_bearing ELSE v2track_latest.v2_near_bearing END,
+               v2_dist_travelled = CASE WHEN excluded.pos_time >= v2track_latest.pos_time THEN excluded.v2_dist_travelled ELSE v2track_latest.v2_dist_travelled END,
+               v2_pilot_name = CASE WHEN excluded.pos_time >= v2track_latest.pos_time THEN COALESCE(NULLIF(excluded.v2_pilot_name, ''), v2track_latest.v2_pilot_name) ELSE v2track_latest.v2_pilot_name END,
+               last_pilot_name = COALESCE(NULLIF(excluded.last_pilot_name, ''), v2track_latest.last_pilot_name),
+               last_pilot_trip_id = CASE WHEN NULLIF(excluded.last_pilot_name, '') IS NOT NULL THEN excluded.last_pilot_trip_id ELSE v2track_latest.last_pilot_trip_id END,
+               updated_at = excluded.updated_at`
+          )
+          .bind(
+            r.esn,
+            r.unitId,
+            r.tripId,
+            r.seq,
+            r.posTime,
+            r.dataCtrTime,
+            r.lat,
+            r.lng,
+            r.alt,
+            r.spd,
+            r.cog,
+            r.rpt,
+            r.src,
+            r.fix,
+            r.eventCode,
+            r.txMethod,
+            r.nearName,
+            r.nearDistance,
+            r.nearBearing,
+            r.distTravelled,
+            r.pilotName,
+            lp?.pilotName || null,
+            lp?.tripId ?? null,
+            updatedNow
+          )
+      );
+    }
+    await db.batch(latestStmts);
   }
 
   return rows.length;
@@ -1504,8 +1628,110 @@ export interface AircraftGroundRunStatus {
   needsAlert: boolean;
 }
 
+export interface LatestAircraftRow extends PositionRow {
+  last_pilot_name: string | null;
+  last_pilot_trip_id: number | null;
+}
+
 /**
- * Returns idle-day status for each fleet helicopter (backfilling from v2track_positions
+ * Returns the latest known position per ESN from the tiny v2track_latest table,
+ * seeding it once via indexed per-ESN lookups if empty (avoiding full-table scans).
+ */
+export async function getLatestAircraftPositions(
+  db: D1Database
+): Promise<LatestAircraftRow[]> {
+  await ensureV2TrackTables(db);
+
+  const { results: cached } = await db
+    .prepare("SELECT * FROM v2track_latest ORDER BY pos_time DESC")
+    .all<LatestAircraftRow>();
+
+  if (cached && cached.length > 0) {
+    return cached;
+  }
+
+  // One-time seed using bounded recent window (idx_v2track_pos_time) + per-ESN LIMIT 1 (idx_v2track_unit_time)
+  const cutoffIso = new Date(Date.now() - 35 * 24 * 60 * 60 * 1000).toISOString();
+  const { results: esnRows } = await db
+    .prepare("SELECT DISTINCT esn FROM v2track_positions WHERE pos_time >= ?")
+    .bind(cutoffIso)
+    .all<{ esn: string }>();
+
+  const nowIso = new Date().toISOString();
+  const seedStmts: D1PreparedStatement[] = [];
+  for (const er of esnRows || []) {
+    const pos = await db
+      .prepare(
+        "SELECT * FROM v2track_positions WHERE esn = ? ORDER BY pos_time DESC LIMIT 1"
+      )
+      .bind(er.esn)
+      .first<PositionRow>();
+    if (!pos) continue;
+
+    const pilot = await db
+      .prepare(
+        `SELECT v2_trip_id, v2_pilot_name
+         FROM v2track_positions
+         WHERE esn = ? AND v2_pilot_name IS NOT NULL AND v2_pilot_name != ''
+         ORDER BY pos_time DESC
+         LIMIT 1`
+      )
+      .bind(er.esn)
+      .first<{ v2_trip_id: number; v2_pilot_name: string }>();
+
+    seedStmts.push(
+      db
+        .prepare(
+          `INSERT OR IGNORE INTO v2track_latest (
+             esn, unit_id, v2_trip_id, v2_sequence, pos_time, data_ctr_time,
+             lat, lng, alt, spd, cog, rpt, src, fix,
+             v2_event_code, v2_tx_method, v2_near_name, v2_near_distance,
+             v2_near_bearing, v2_dist_travelled, v2_pilot_name,
+             last_pilot_name, last_pilot_trip_id, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .bind(
+          pos.esn,
+          pos.unit_id,
+          pos.v2_trip_id,
+          pos.v2_sequence,
+          pos.pos_time,
+          pos.data_ctr_time,
+          pos.lat,
+          pos.lng,
+          pos.alt,
+          pos.spd,
+          pos.cog,
+          pos.rpt,
+          pos.src,
+          pos.fix,
+          pos.v2_event_code,
+          pos.v2_tx_method,
+          pos.v2_near_name,
+          pos.v2_near_distance,
+          pos.v2_near_bearing,
+          pos.v2_dist_travelled,
+          pos.v2_pilot_name,
+          pilot?.v2_pilot_name || pos.v2_pilot_name || null,
+          pilot?.v2_trip_id ?? (pos.v2_pilot_name ? pos.v2_trip_id : null),
+          nowIso
+        )
+    );
+  }
+
+  if (seedStmts.length > 0) {
+    await db.batch(seedStmts);
+    const { results: seeded } = await db
+      .prepare("SELECT * FROM v2track_latest ORDER BY pos_time DESC")
+      .all<LatestAircraftRow>();
+    return seeded || [];
+  }
+
+  return [];
+}
+
+/**
+ * Returns idle-day status for each fleet helicopter (backfilling once from v2track_positions
  * if needed) and flags any tracked aircraft not flown or started for more than 5 days.
  */
 export async function getAircraftGroundRunStatuses(
@@ -1518,53 +1744,7 @@ export async function getAircraftGroundRunStatuses(
 }> {
   await ensureV2TrackTables(db);
 
-  // Backfill from existing v2track_positions (only real flights or engine start/stop events, ignoring parked heartbeats)
-  const { results: posMaxRows } = await db
-    .prepare(
-      `SELECT unit_id, MAX(pos_time) AS max_pos
-       FROM v2track_positions
-       WHERE (v2_event_code IN (1, 2, 4, 5, 11) OR spd > 5)
-       GROUP BY unit_id`
-    )
-    .all<{ unit_id: string; max_pos: string }>();
-
-  const nowIso = new Date(nowMs).toISOString();
-  const backfillStmts: D1PreparedStatement[] = [];
-  for (const row of posMaxRows || []) {
-    const reg = classifyAircraftRegistration(row.unit_id);
-    if (!reg || !row.max_pos) continue;
-    const ms = Date.parse(row.max_pos);
-    const nptDate = Number.isFinite(ms) ? getTodayNptDate(ms) : getTodayNptDate(nowMs);
-    backfillStmts.push(
-      db
-        .prepare(
-          `INSERT INTO aircraft_activity_state (aircraft, last_started_at, last_started_npt, last_event_note, updated_at)
-           VALUES (?, ?, ?, 'telemetry_v2', ?)
-           ON CONFLICT(aircraft) DO UPDATE SET
-             last_started_at = CASE
-               WHEN aircraft_activity_state.last_event_note = 'telemetry' THEN excluded.last_started_at
-               WHEN excluded.last_started_at > aircraft_activity_state.last_started_at THEN excluded.last_started_at
-               ELSE aircraft_activity_state.last_started_at
-             END,
-             last_started_npt = CASE
-               WHEN aircraft_activity_state.last_event_note = 'telemetry' THEN excluded.last_started_npt
-               WHEN excluded.last_started_at > aircraft_activity_state.last_started_at THEN excluded.last_started_npt
-               ELSE aircraft_activity_state.last_started_npt
-             END,
-             last_event_note = CASE
-               WHEN aircraft_activity_state.last_event_note = 'telemetry' THEN 'telemetry_v2'
-               ELSE aircraft_activity_state.last_event_note
-             END,
-             updated_at = excluded.updated_at`
-        )
-        .bind(reg, row.max_pos, nptDate, nowIso)
-    );
-  }
-  if (backfillStmts.length > 0) {
-    await db.batch(backfillStmts);
-  }
-
-  const { results: stateRows } = await db
+  const initialStates = await db
     .prepare(
       "SELECT aircraft, last_started_at, last_started_npt, last_event_note FROM aircraft_activity_state"
     )
@@ -1575,8 +1755,78 @@ export async function getAircraftGroundRunStatuses(
       last_event_note: string | null;
     }>();
 
+  let stateRows = initialStates.results || [];
+  const hasBackfillMarker = stateRows.some((r) => r.aircraft === "__backfill_v2__");
+
+  if (!hasBackfillMarker) {
+    // One-time backfill from v2track_positions using partial index idx_v2track_unit_activity
+    const { results: posMaxRows } = await db
+      .prepare(
+        `SELECT unit_id, MAX(pos_time) AS max_pos
+         FROM v2track_positions
+         WHERE (v2_event_code IN (1, 2, 4, 5, 11) OR spd > 5)
+         GROUP BY unit_id`
+      )
+      .all<{ unit_id: string; max_pos: string }>();
+
+    const nowIso = new Date(nowMs).toISOString();
+    const backfillStmts: D1PreparedStatement[] = [];
+    for (const row of posMaxRows || []) {
+      const reg = classifyAircraftRegistration(row.unit_id);
+      if (!reg || !row.max_pos) continue;
+      const ms = Date.parse(row.max_pos);
+      const nptDate = Number.isFinite(ms) ? getTodayNptDate(ms) : getTodayNptDate(nowMs);
+      backfillStmts.push(
+        db
+          .prepare(
+            `INSERT INTO aircraft_activity_state (aircraft, last_started_at, last_started_npt, last_event_note, updated_at)
+             VALUES (?, ?, ?, 'telemetry_v2', ?)
+             ON CONFLICT(aircraft) DO UPDATE SET
+               last_started_at = CASE
+                 WHEN aircraft_activity_state.last_event_note = 'telemetry' THEN excluded.last_started_at
+                 WHEN excluded.last_started_at > aircraft_activity_state.last_started_at THEN excluded.last_started_at
+                 ELSE aircraft_activity_state.last_started_at
+               END,
+               last_started_npt = CASE
+                 WHEN aircraft_activity_state.last_event_note = 'telemetry' THEN excluded.last_started_npt
+                 WHEN excluded.last_started_at > aircraft_activity_state.last_started_at THEN excluded.last_started_npt
+                 ELSE aircraft_activity_state.last_started_npt
+               END,
+               last_event_note = CASE
+                 WHEN aircraft_activity_state.last_event_note = 'telemetry' THEN 'telemetry_v2'
+                 ELSE aircraft_activity_state.last_event_note
+               END,
+               updated_at = excluded.updated_at`
+          )
+          .bind(reg, row.max_pos, nptDate, nowIso)
+      );
+    }
+    backfillStmts.push(
+      db
+        .prepare(
+          `INSERT OR REPLACE INTO aircraft_activity_state (aircraft, last_started_at, last_started_npt, last_event_note, updated_at)
+           VALUES ('__backfill_v2__', ?, ?, 'sentinel', ?)`
+        )
+        .bind(nowIso, getTodayNptDate(nowMs), nowIso)
+    );
+    await db.batch(backfillStmts);
+
+    const refreshed = await db
+      .prepare(
+        "SELECT aircraft, last_started_at, last_started_npt, last_event_note FROM aircraft_activity_state"
+      )
+      .all<{
+        aircraft: string;
+        last_started_at: string;
+        last_started_npt: string;
+        last_event_note: string | null;
+      }>();
+    stateRows = refreshed.results || [];
+  }
+
   const stateByReg = new Map<string, (typeof stateRows)[number]>();
-  for (const row of stateRows || []) {
+  for (const row of stateRows) {
+    if (row.aircraft.startsWith("__")) continue;
     stateByReg.set(row.aircraft, row);
   }
 

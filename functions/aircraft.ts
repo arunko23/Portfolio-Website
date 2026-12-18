@@ -2,8 +2,8 @@ import { AuthEnv, getSessionUser, jsonResponse } from "./_shared/auth";
 import {
   CursorRow,
   ensureV2TrackTables,
+  getLatestAircraftPositions,
   pollAndSyncV2Track,
-  PositionRow,
 } from "./_shared/v2track";
 
 interface Env extends AuthEnv {
@@ -80,34 +80,8 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
     const now = syncResult.now;
     const polledNow = syncResult.polledNow;
 
-    // Fetch latest position per ESN
-    const { results: latestRows } = await env.DB.prepare(`
-      SELECT p.*
-      FROM v2track_positions p
-      INNER JOIN (
-        SELECT esn, MAX(pos_time) AS max_pos_time
-        FROM v2track_positions
-        GROUP BY esn
-      ) latest
-      ON p.esn = latest.esn AND p.pos_time = latest.max_pos_time
-      ORDER BY p.pos_time DESC
-    `).all<PositionRow>();
-
-    // Fetch most recent non-null pilot name per ESN/trip (v2track sends v2PilotName on trip start)
-    const { results: pilotRows } = await env.DB.prepare(`
-      SELECT esn, v2_trip_id, v2_pilot_name
-      FROM v2track_positions
-      WHERE v2_pilot_name IS NOT NULL AND v2_pilot_name != ''
-      ORDER BY pos_time DESC
-      LIMIT 50
-    `).all<{ esn: string; v2_trip_id: number; v2_pilot_name: string }>();
-
-    const pilotMap = new Map<string, string>();
-    for (const row of pilotRows) {
-      const tripKey = `${row.esn}|${row.v2_trip_id}`;
-      if (!pilotMap.has(tripKey)) pilotMap.set(tripKey, row.v2_pilot_name);
-      if (!pilotMap.has(row.esn)) pilotMap.set(row.esn, row.v2_pilot_name);
-    }
+    // Fetch latest position + cached pilot per ESN from tiny v2track_latest table (no full-table scan)
+    const latestRows = await getLatestAircraftPositions(env.DB);
 
     // Fetch recent trails (last 6 hours) for GeoJSON LineStrings
     const trailCutoff = new Date(now - 6 * 60 * 60 * 1000).toISOString();
@@ -149,8 +123,8 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
 
       const pilotName =
         r.v2_pilot_name ||
-        pilotMap.get(`${r.esn}|${r.v2_trip_id}`) ||
-        pilotMap.get(r.esn) ||
+        (r.last_pilot_trip_id === r.v2_trip_id ? r.last_pilot_name : null) ||
+        r.last_pilot_name ||
         null;
 
       const isHeartbeat =

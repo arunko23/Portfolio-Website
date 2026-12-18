@@ -843,6 +843,29 @@ export const onRequestPost: PagesFunction<ReportEnv> = async (context) => {
     const isManual = action === "send-till-now" || Boolean(body.manual);
     const triggerSource = isManual ? "manual" : "scheduled";
 
+    // Guard scheduled daily sends against GitHub Actions cron delays:
+    // - 00:00–05:59 NPT (delayed past midnight): finalize yesterday's report instead of today's empty 0h 00m day
+    // - 06:00–18:24 NPT (early morning/afternoon): wait until evening (>= 18:25 NPT / ~12:40 UTC) without consuming today's lock
+    if (action === "send" && !isManual && !body.date && !body.startDate && !body.endDate) {
+      const nptNow = new Date(Date.now() + (5 * 60 + 45) * 60 * 1000);
+      const nptHour = nptNow.getUTCHours();
+      const nptMin = nptNow.getUTCMinutes();
+      const nptTotalMin = nptHour * 60 + nptMin;
+      if (nptHour < 6) {
+        const yesterdayNpt = shiftNptDate(todayNpt, -1);
+        startDate = yesterdayNpt;
+        endDate = yesterdayNpt;
+        reportKey = yesterdayNpt;
+      } else if (nptTotalMin < 18 * 60 + 25) {
+        return jsonResponse({
+          success: true,
+          skipped: true,
+          reason: `Scheduled daily email waits until 18:25 NPT / 12:40 UTC (currently ${String(nptHour).padStart(2, "0")}:${String(nptMin).padStart(2, "0")} NPT).`,
+          todayNpt,
+        });
+      }
+    }
+
     const existing = await env.DB.prepare(
       "SELECT report_date, sent_at, recipients_count, failed_count, trigger_source, scheduled_sent_at FROM daily_flight_reports WHERE report_date = ?"
     )
@@ -961,15 +984,15 @@ export const onRequestPost: PagesFunction<ReportEnv> = async (context) => {
         .run();
     }
 
-    // Automatically save/update current month's data up to today in Google Drive on daily EOD / till-now sends
+    // Automatically save/update report month's data up to endDate in Google Drive on daily EOD / till-now sends
     let driveArchive = null;
     if ((action === "send" || action === "send-till-now") && periodKind === "daily") {
       try {
-        driveArchive = await syncMonthUpToTodayDrive(env, todayNpt.slice(0, 7), todayNpt);
+        driveArchive = await syncMonthUpToTodayDrive(env, startDate.slice(0, 7), endDate);
       } catch (driveErr) {
         driveArchive = {
           ok: false,
-          month: todayNpt.slice(0, 7),
+          month: startDate.slice(0, 7),
           error: driveErr instanceof Error ? driveErr.message : String(driveErr),
         };
       }

@@ -1107,7 +1107,9 @@
     updateCount();
   }
 
-  setInterval(loadPins, 20000);
+  setInterval(() => {
+    if (!document.hidden) loadPins();
+  }, 60000);
 
   function updateGpsMarker(lat, lng){
     if (!gpsMarker){
@@ -1670,7 +1672,9 @@
     updateLinesCount();
   }
 
-  setInterval(loadLines, 20000);
+  setInterval(() => {
+    if (!document.hidden) loadLines();
+  }, 60000);
 
   // --- KMZ CABLE NETWORK OVERLAY ---
   const kmzToggleBtn = document.getElementById('kmzToggleBtn');
@@ -2911,7 +2915,9 @@
     }
   });
 
-  setInterval(loadBirdStrikes, 20000);
+  setInterval(() => {
+    if (!document.hidden) loadBirdStrikes();
+  }, 60000);
 
   function getAssistantReply(queryRaw) {
     const q = String(queryRaw || '').toLowerCase();

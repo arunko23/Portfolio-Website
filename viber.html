@@ -1,0 +1,813 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Viber Flight Schedule &amp; Daily Logs · MapLocate</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #F8F9FA;
+    --surface: #FFFFFF;
+    --ink: #202124;
+    --ink-soft: #5F6368;
+    --line: #DADCE0;
+    --blue: #1A73E8;
+    --blue-dark: #1557B0;
+    --blue-bg: #E8F0FE;
+    --viber: #7360F2;
+    --viber-dark: #5B48D9;
+    --viber-bg: #F1EEFE;
+    --green: #137333;
+    --green-bg: #E6F4EA;
+    --yellow: #B06000;
+    --yellow-bg: #FEF7E0;
+    --red: #C5221F;
+    --red-bg: #FCE8E6;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: 'Roboto', 'Inter', -apple-system, sans-serif;
+  }
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+    padding: 12px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+  }
+  .hdr-left { display: flex; align-items: center; gap: 10px; }
+  .hdr-badge-icon {
+    width: 36px; height: 36px; border-radius: 50%;
+    background: var(--viber-bg); color: var(--viber);
+    display: flex; align-items: center; justify-content: center; font-size: 18px;
+  }
+  .hdr-left h1 { margin: 0; font-size: 18px; font-weight: 600; }
+  .hdr-left p { margin: 2px 0 0; font-size: 12px; color: var(--ink-soft); }
+  .hdr-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+    border-radius: 999px; padding: 8px 15px; font-size: 13px; font-weight: 500;
+    cursor: pointer; text-decoration: none; font-family: inherit;
+    transition: background .15s, box-shadow .15s;
+  }
+  .btn:hover { background: #F1F3F4; }
+  .btn:disabled { opacity: 0.6; cursor: not-allowed; }
+  .btn-primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+  .btn-primary:hover { background: var(--blue-dark); }
+  .btn-viber { background: var(--viber); border-color: var(--viber); color: #fff; }
+  .btn-viber:hover { background: var(--viber-dark); }
+  .btn-danger { color: var(--red); border-color: #F5C2C0; }
+  .btn-danger:hover { background: var(--red-bg); }
+  main { max-width: 980px; margin: 0 auto; padding: 24px 16px 48px; }
+  .card {
+    background: var(--surface); border: 1px solid var(--line);
+    border-radius: 16px; padding: 20px; margin-bottom: 18px;
+    box-shadow: 0 1px 3px rgba(60, 64, 67, 0.08);
+  }
+  .card h2 { margin: 0 0 6px; font-size: 16px; font-weight: 600; }
+  .card-sub { margin: 0 0 14px; font-size: 13px; color: var(--ink-soft); line-height: 1.45; }
+  .input, .select {
+    width: 100%; border: 1px solid var(--line); border-radius: 10px;
+    padding: 9px 12px; font-size: 13.5px; font-family: inherit;
+    outline: none; background: var(--surface); color: var(--ink);
+  }
+  .input:focus, .select:focus { border-color: var(--blue); }
+  .controls-row {
+    display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 14px;
+  }
+  .field-group { display: flex; flex-direction: column; gap: 4px; flex: 1 1 160px; }
+  .field-label { font-size: 11.5px; font-weight: 600; color: var(--ink-soft); text-transform: uppercase; letter-spacing: 0.03em; }
+  .form-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 10px; margin-bottom: 12px;
+  }
+  .pill {
+    display: inline-block; font-size: 11.5px; font-weight: 600;
+    padding: 4px 10px; border-radius: 999px; white-space: nowrap;
+  }
+  .pill.sent { background: var(--green-bg); color: var(--green); }
+  .pill.pending { background: var(--yellow-bg); color: var(--yellow); }
+  .pill.none { background: #F1F3F4; color: var(--ink-soft); }
+  .status-msg {
+    margin-top: 10px; padding: 10px 12px; border-radius: 10px;
+    font-size: 13px; display: none;
+  }
+  .status-msg.ok { display: block; background: var(--green-bg); color: var(--green); }
+  .status-msg.err { display: block; background: var(--red-bg); color: var(--red); }
+  .summary-strip {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 10px; margin-bottom: 14px;
+  }
+  .mini-stat {
+    background: #F8F9FA; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px;
+  }
+  .mini-stat-label { font-size: 11.5px; color: var(--ink-soft); font-weight: 500; }
+  .mini-stat-val { font-size: 18px; font-weight: 700; margin-top: 4px; color: var(--ink); }
+  .viber-preview {
+    width: 100%; min-height: 150px; border: 1px solid var(--line); border-radius: 12px;
+    padding: 12px 14px; font-family: inherit; font-size: 13.5px; line-height: 1.5;
+    background: #F8F9FA; color: var(--ink); resize: vertical;
+  }
+  .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th {
+    background: #F1F3F4; color: var(--ink-soft); font-weight: 600;
+    text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); white-space: nowrap;
+  }
+  td { padding: 9px 12px; border-bottom: 1px solid #EEF0F3; vertical-align: middle; }
+  tr:last-child td { border-bottom: none; }
+  .day-log-card {
+    border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px;
+    margin-bottom: 10px; background: #fff; cursor: pointer; transition: border-color .15s, background .15s;
+  }
+  .day-log-card:hover { border-color: var(--blue); background: #FAFBFD; }
+  .day-log-card.active { border-color: var(--viber); background: var(--viber-bg); }
+  .day-log-hdr {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+    margin-bottom: 6px;
+  }
+  .day-log-date { font-weight: 700; font-size: 14px; color: var(--ink); }
+  .day-log-meta { font-size: 12px; color: var(--ink-soft); }
+  .day-log-legs { font-size: 13px; color: var(--ink); line-height: 1.5; }
+  @media (max-width: 640px) {
+    header { padding: 10px 14px; }
+    .hdr-left h1 { font-size: 16px; }
+    main { padding: 14px 12px 36px; }
+    .card { padding: 14px; }
+    .input, .select { font-size: 16px; }
+    .btn { padding: 8px 12px; font-size: 12.5px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="hdr-left">
+    <div class="hdr-badge-icon">💬</div>
+    <div>
+      <h1>Viber Flight Schedule &amp; Daily Logs</h1>
+      <p>Daily pilot route planning &middot; 1:15 PM UTC (19:00 NPT) evening-before dispatch</p>
+    </div>
+  </div>
+  <div class="hdr-actions">
+    <a href="MapLocate.html" class="btn btn-primary">🗺️ Open MapLocate</a>
+    <a href="/fleet" class="btn">🚁 Fleet Console</a>
+    <a href="index.html" class="btn">← Home</a>
+  </div>
+</header>
+
+<main>
+  <div class="card" id="unlockCard" style="display:none;">
+    <h2>Fleet Access Required</h2>
+    <p class="card-sub">
+      Sign in on <a href="MapLocate.html">MapLocate</a> with an approved Live Fleet / Approver account, or enter your <strong>Developer Admin Key</strong> below.
+    </p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <input type="password" id="devKeyInput" class="input" style="max-width:340px;" placeholder="Enter Developer Admin Key" />
+      <button type="button" class="btn btn-primary" id="devUnlockBtn">Unlock /viber</button>
+    </div>
+    <div id="unlockMsg" class="status-msg"></div>
+  </div>
+
+  <div id="consoleContent" style="display:none;">
+    <!-- Date + Choose Pilot + Viber Summary -->
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+        <div>
+          <h2 style="margin-bottom:2px;">Daily Summary &amp; Viber Message</h2>
+          <p class="card-sub" id="scheduleRuleNote" style="margin-bottom:0;">Loading schedule rule…</p>
+        </div>
+        <span class="pill none" id="dispatchBadge">Checking…</span>
+      </div>
+
+      <div class="controls-row">
+        <div class="field-group" style="max-width:190px;">
+          <label class="field-label" for="selectedDateInput">Flight Date</label>
+          <input type="date" id="selectedDateInput" class="input" />
+        </div>
+        <div class="field-group" style="max-width:260px;">
+          <label class="field-label" for="choosePilotSelect">Choose Pilot</label>
+          <select id="choosePilotSelect" class="select">
+            <option value="">All Pilots (Whole Day Summary)</option>
+          </select>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn" id="todayDateBtn">Today</button>
+          <button type="button" class="btn" id="tomorrowDateBtn">Tomorrow</button>
+          <button type="button" class="btn" id="refreshBtn">↻ Refresh</button>
+          <button type="button" class="btn btn-danger" id="clearDevKeyBtn" style="display:none;">Lock Key</button>
+        </div>
+      </div>
+
+      <div class="summary-strip">
+        <div class="mini-stat">
+          <div class="mini-stat-label" id="statSummaryTitle">Selected Scope</div>
+          <div class="mini-stat-val" id="statScopeVal" style="font-size:15px;">All Pilots</div>
+        </div>
+        <div class="mini-stat">
+          <div class="mini-stat-label">Total Sectors</div>
+          <div class="mini-stat-val" id="statSectors">0</div>
+        </div>
+        <div class="mini-stat">
+          <div class="mini-stat-label">Aircraft Assigned</div>
+          <div class="mini-stat-val" id="statAircrafts" style="font-size:15px;">—</div>
+        </div>
+      </div>
+
+      <textarea id="viberMessagePreview" class="viber-preview" readonly></textarea>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
+        <button type="button" class="btn btn-viber" id="openViberBtn">💬 Open in Viber</button>
+        <button type="button" class="btn btn-primary" id="copyViberBtn">📋 Copy for Viber</button>
+        <button type="button" class="btn" id="emailDispatchBtn">✉ Send 1:15 PM UTC Alert Now</button>
+      </div>
+      <div id="actionMsg" class="status-msg"></div>
+    </div>
+
+    <!-- Add / Edit Flight Sector -->
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+        <div>
+          <h2 id="formHeading" style="margin-bottom:2px;">Add Flight for Schedule</h2>
+          <p class="card-sub" style="margin-bottom:0;">Add where each pilot flies on the selected date. Example: flights added for <strong>18 Dec</strong> notify at <strong>17 Dec 1:15 PM UTC</strong> (19:00 NPT).</p>
+        </div>
+        <button type="button" class="btn" id="cancelEditBtn" style="display:none;">Cancel Edit</button>
+      </div>
+
+      <form id="flightForm">
+        <div class="form-grid">
+          <div class="field-group">
+            <label class="field-label" for="formDateInput">Date</label>
+            <input type="date" id="formDateInput" class="input" required />
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="formPilotInput">Pilot</label>
+            <input type="text" id="formPilotInput" list="pilotDatalist" class="input" placeholder="e.g. Maniraj Lama" required />
+            <datalist id="pilotDatalist"></datalist>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="formAircraftInput">Aircraft</label>
+            <input type="text" id="formAircraftInput" list="aircraftDatalist" class="input" value="9N-AMT" placeholder="9N-AMT" required />
+            <datalist id="aircraftDatalist">
+              <option value="9N-AMT"></option>
+              <option value="9N-AML"></option>
+              <option value="9N-AJJ"></option>
+            </datalist>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="formFromInput">From</label>
+            <input type="text" id="formFromInput" class="input" placeholder="e.g. Kathmandu (VNKT)" required />
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="formToInput">To</label>
+            <input type="text" id="formToInput" class="input" placeholder="e.g. Lukla" required />
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="formTimeInput">Time (Optional)</label>
+            <input type="text" id="formTimeInput" class="input" placeholder="e.g. 07:00" />
+          </div>
+        </div>
+        <div class="controls-row" style="margin-bottom:0;">
+          <div class="field-group" style="flex:2 1 260px;">
+            <label class="field-label" for="formNotesInput">Notes / Pax / Charter (Optional)</label>
+            <input type="text" id="formNotesInput" class="input" placeholder="e.g. 4 pax charter, sling, medical..." />
+          </div>
+          <button type="button" class="btn" id="swapRouteBtn" title="Swap From and To">⇄ Swap From/To</button>
+          <button type="submit" class="btn btn-primary" id="saveFlightBtn">+ Add Flight Sector</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Selected Date Sectors Table -->
+    <div class="card">
+      <h2 id="selectedTableHeading">Scheduled Flights</h2>
+      <p class="card-sub">Edit or delete individual sectors for this date, or click <strong>Return</strong> to pre-fill the reverse flight.</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Pilot</th>
+              <th>Aircraft</th>
+              <th>From → To</th>
+              <th>Notes</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="selectedFlightsBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Everyday Logs -->
+    <div class="card">
+      <h2>Everyday Flight Logs</h2>
+      <p class="card-sub">Every recorded day and where each aircraft/pilot flew (filtered if a pilot is selected above). Click any day to open it.</p>
+      <div id="everydayLogsList"></div>
+    </div>
+  </div>
+</main>
+
+<script>
+  const DEV_KEY_STORAGE = 'maplocate_dev_admin_key';
+  const unlockCard = document.getElementById('unlockCard');
+  const consoleContent = document.getElementById('consoleContent');
+  const devKeyInput = document.getElementById('devKeyInput');
+  const devUnlockBtn = document.getElementById('devUnlockBtn');
+  const unlockMsg = document.getElementById('unlockMsg');
+  const clearDevKeyBtn = document.getElementById('clearDevKeyBtn');
+
+  const selectedDateInput = document.getElementById('selectedDateInput');
+  const choosePilotSelect = document.getElementById('choosePilotSelect');
+  const todayDateBtn = document.getElementById('todayDateBtn');
+  const tomorrowDateBtn = document.getElementById('tomorrowDateBtn');
+  const refreshBtn = document.getElementById('refreshBtn');
+  const dispatchBadge = document.getElementById('dispatchBadge');
+  const scheduleRuleNote = document.getElementById('scheduleRuleNote');
+  const statScopeVal = document.getElementById('statScopeVal');
+  const statSectors = document.getElementById('statSectors');
+  const statAircrafts = document.getElementById('statAircrafts');
+  const viberMessagePreview = document.getElementById('viberMessagePreview');
+  const openViberBtn = document.getElementById('openViberBtn');
+  const copyViberBtn = document.getElementById('copyViberBtn');
+  const emailDispatchBtn = document.getElementById('emailDispatchBtn');
+  const actionMsg = document.getElementById('actionMsg');
+
+  const flightForm = document.getElementById('flightForm');
+  const formHeading = document.getElementById('formHeading');
+  const formDateInput = document.getElementById('formDateInput');
+  const formPilotInput = document.getElementById('formPilotInput');
+  const formAircraftInput = document.getElementById('formAircraftInput');
+  const formFromInput = document.getElementById('formFromInput');
+  const formToInput = document.getElementById('formToInput');
+  const formTimeInput = document.getElementById('formTimeInput');
+  const formNotesInput = document.getElementById('formNotesInput');
+  const pilotDatalist = document.getElementById('pilotDatalist');
+  const swapRouteBtn = document.getElementById('swapRouteBtn');
+  const saveFlightBtn = document.getElementById('saveFlightBtn');
+  const cancelEditBtn = document.getElementById('cancelEditBtn');
+
+  const selectedTableHeading = document.getElementById('selectedTableHeading');
+  const selectedFlightsBody = document.getElementById('selectedFlightsBody');
+  const everydayLogsList = document.getElementById('everydayLogsList');
+
+  let currentState = null;
+  let editingId = null;
+
+  function getAuthHeaders(extra = {}) {
+    const key = sessionStorage.getItem(DEV_KEY_STORAGE);
+    if (key) return { ...extra, 'X-Developer-Key': key };
+    return extra;
+  }
+
+  function esc(str) {
+    return String(str ?? '')
+      .split('&').join('&amp;')
+      .split('<').join('&lt;')
+      .split('>').join('&gt;')
+      .split('"').join('&quot;');
+  }
+
+  function showActionMsg(type, text) {
+    if (!text) {
+      actionMsg.className = 'status-msg';
+      actionMsg.style.display = 'none';
+      actionMsg.textContent = '';
+      return;
+    }
+    actionMsg.className = 'status-msg ' + (type === 'ok' ? 'ok' : 'err');
+    actionMsg.style.display = 'block';
+    actionMsg.textContent = text;
+  }
+
+  function getInitialDateParam() {
+    const params = new URLSearchParams(window.location.search);
+    const d = params.get('date');
+    return d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : '';
+  }
+
+  function buildClientMessage(dateStr, entries, pilotFilter) {
+    const rows = pilotFilter
+      ? entries.filter(e => e.pilot_name.toLowerCase() === pilotFilter.toLowerCase())
+      : entries;
+    if (rows.length === 0) {
+      return pilotFilter
+        ? `Flight Schedule — ${dateStr}\nPilot: ${pilotFilter}\nNo flights scheduled.`
+        : `Flight Schedule — ${dateStr}\nNo flights scheduled.`;
+    }
+    const byPilot = new Map();
+    for (const r of rows) {
+      if (!byPilot.has(r.pilot_name)) byPilot.set(r.pilot_name, []);
+      byPilot.get(r.pilot_name).push(r);
+    }
+    const lines = [];
+    if (pilotFilter) {
+      lines.push(`*Flight Schedule — ${dateStr}*`);
+      lines.push(`*Pilot:* ${pilotFilter} (${rows.length} sector${rows.length === 1 ? '' : 's'})`);
+    } else {
+      lines.push(`*Kailash Heli Flight Schedule — ${dateStr}*`);
+      lines.push(`Total Sectors: ${rows.length}`);
+    }
+    lines.push('');
+    for (const [pilot, legs] of byPilot.entries()) {
+      if (!pilotFilter) {
+        lines.push(`*Pilot: ${pilot}* (${legs.length} sector${legs.length === 1 ? '' : 's'})`);
+      }
+      legs.forEach((leg, i) => {
+        const t = leg.flight_time ? `[${leg.flight_time}] ` : '';
+        const ac = leg.aircraft ? `(${leg.aircraft}) ` : '';
+        const n = leg.notes ? ` — ${leg.notes}` : '';
+        lines.push(`${i + 1}. ${t}${ac}${leg.from_location} -> ${leg.to_location}${n}`);
+      });
+      lines.push('');
+    }
+    return lines.join('\n').trim();
+  }
+
+  function renderView() {
+    if (!currentState) return;
+    const pilotFilter = choosePilotSelect.value.trim();
+    const entries = currentState.entries || [];
+    const filteredEntries = pilotFilter
+      ? entries.filter(e => e.pilot_name.toLowerCase() === pilotFilter.toLowerCase())
+      : entries;
+
+    if (!selectedDateInput.value) selectedDateInput.value = currentState.selectedDate;
+    if (!formDateInput.value && !editingId) formDateInput.value = currentState.selectedDate;
+
+    scheduleRuleNote.innerHTML = `Selected flight date: <strong>${esc(currentState.selectedDate)}</strong> &middot; Evening alert schedules on <strong>${esc(currentState.sendOnDate)} at 1:15 PM UTC</strong> (19:00 NPT).`;
+
+    const disp = currentState.dispatchStatus;
+    if (disp && (disp.emailed_count > 0 || disp.viber_posted > 0)) {
+      dispatchBadge.className = 'pill sent';
+      dispatchBadge.textContent = `Dispatched (${new Date(disp.dispatched_at).toLocaleString()})`;
+    } else if (entries.length > 0) {
+      dispatchBadge.className = 'pill pending';
+      dispatchBadge.textContent = `Queued for ${currentState.sendOnDate} 13:15 UTC`;
+    } else {
+      dispatchBadge.className = 'pill none';
+      dispatchBadge.textContent = 'No Flights Yet';
+    }
+
+    // Update pilot dropdown & datalist preserving selection
+    const prevPilot = choosePilotSelect.value;
+    const allPilotNames = new Set(currentState.pilots || []);
+    for (const e of entries) allPilotNames.add(e.pilot_name);
+    const sortedPilots = Array.from(allPilotNames).sort((a, b) => a.localeCompare(b));
+
+    choosePilotSelect.innerHTML = '<option value="">All Pilots (Whole Day Summary)</option>';
+    pilotDatalist.innerHTML = '';
+    for (const p of sortedPilots) {
+      const opt = document.createElement('option');
+      opt.value = p;
+      opt.textContent = p;
+      choosePilotSelect.appendChild(opt);
+      const dopt = document.createElement('option');
+      dopt.value = p;
+      pilotDatalist.appendChild(dopt);
+    }
+    if (prevPilot && sortedPilots.includes(prevPilot)) {
+      choosePilotSelect.value = prevPilot;
+    }
+
+    const activePilot = choosePilotSelect.value.trim();
+    const acList = Array.from(new Set(filteredEntries.map(e => e.aircraft)));
+    statScopeVal.textContent = activePilot || 'All Pilots';
+    statSectors.textContent = String(filteredEntries.length);
+    statAircrafts.textContent = acList.length > 0 ? acList.join(', ') : '—';
+
+    const msg = buildClientMessage(currentState.selectedDate, entries, activePilot);
+    viberMessagePreview.value = msg;
+
+    selectedTableHeading.textContent = activePilot
+      ? `Flights on ${currentState.selectedDate} · ${activePilot} (${filteredEntries.length})`
+      : `Flights on ${currentState.selectedDate} (${filteredEntries.length})`;
+
+    selectedFlightsBody.innerHTML = '';
+    if (filteredEntries.length === 0) {
+      selectedFlightsBody.innerHTML = '<tr><td colspan="6" style="color:var(--ink-soft);">No flights scheduled for this date/pilot yet.</td></tr>';
+    } else {
+      for (const row of filteredEntries) {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>${esc(row.flight_time || '—')}</td>
+          <td><strong>${esc(row.pilot_name)}</strong></td>
+          <td>${esc(row.aircraft)}</td>
+          <td>${esc(row.from_location)} &rarr; ${esc(row.to_location)}</td>
+          <td style="color:var(--ink-soft);">${esc(row.notes || '—')}</td>
+          <td style="white-space:nowrap;">
+            <button type="button" class="btn" style="padding:4px 10px;font-size:12px;" data-act="return" data-id="${row.id}">⇄ Return</button>
+            <button type="button" class="btn" style="padding:4px 10px;font-size:12px;" data-act="edit" data-id="${row.id}">Edit</button>
+            <button type="button" class="btn btn-danger" style="padding:4px 10px;font-size:12px;" data-act="del" data-id="${row.id}">Delete</button>
+          </td>
+        `;
+        selectedFlightsBody.appendChild(tr);
+      }
+    }
+
+    // Everyday Logs grouped by date
+    const days = currentState.everydayLogs || [];
+    everydayLogsList.innerHTML = '';
+    if (days.length === 0) {
+      everydayLogsList.innerHTML = '<p style="color:var(--ink-soft);font-size:13px;margin:0;">No everyday logs recorded yet.</p>';
+    } else {
+      for (const day of days) {
+        const div = document.createElement('div');
+        div.className = 'day-log-card' + (day.flight_date === currentState.selectedDate ? ' active' : '');
+        const legLines = (day.legs || []).map(l => {
+          const tHtml = l.flight_time ? '<strong>[' + esc(l.flight_time) + ']</strong> ' : '';
+          const nHtml = l.notes ? ' <span style="color:var(--ink-soft);">(' + esc(l.notes) + ')</span>' : '';
+          return `<div>${tHtml}<strong>${esc(l.aircraft)}</strong> &middot; ${esc(l.pilot_name)}: ${esc(l.from_location)} &rarr; ${esc(l.to_location)}${nHtml}</div>`;
+        }).join('');
+        div.innerHTML = `
+          <div class="day-log-hdr">
+            <span class="day-log-date">📅 ${esc(day.flight_date)}</span>
+            <span class="day-log-meta">${day.sectorsCount} sector${day.sectorsCount === 1 ? '' : 's'} &middot; ${esc(day.pilots.join(', '))}</span>
+          </div>
+          <div class="day-log-legs">${legLines}</div>
+        `;
+        div.addEventListener('click', () => {
+          selectedDateInput.value = day.flight_date;
+          formDateInput.value = day.flight_date;
+          loadSchedule(day.flight_date);
+        });
+        everydayLogsList.appendChild(div);
+      }
+    }
+  }
+
+  async function loadSchedule(overrideDate) {
+    const targetDate = overrideDate || selectedDateInput.value || getInitialDateParam();
+    const pilot = choosePilotSelect.value.trim();
+    const qs = new URLSearchParams();
+    if (targetDate) qs.set('date', targetDate);
+    if (pilot) qs.set('pilot', pilot);
+
+    try {
+      const res = await fetch('/viber-schedule?' + qs.toString(), {
+        headers: getAuthHeaders(),
+      });
+      if (res.status === 401 || res.status === 403) {
+        unlockCard.style.display = 'block';
+        consoleContent.style.display = 'none';
+        if (sessionStorage.getItem(DEV_KEY_STORAGE)) {
+          unlockMsg.className = 'status-msg err';
+          unlockMsg.textContent = 'Invalid Developer Key or insufficient permissions.';
+        }
+        return;
+      }
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to load schedule');
+
+      unlockCard.style.display = 'none';
+      consoleContent.style.display = 'block';
+      clearDevKeyBtn.style.display = sessionStorage.getItem(DEV_KEY_STORAGE) ? 'inline-flex' : 'none';
+
+      currentState = data;
+      selectedDateInput.value = data.selectedDate;
+      if (!editingId) formDateInput.value = data.selectedDate;
+      renderView();
+    } catch (err) {
+      showActionMsg('err', err.message);
+    }
+  }
+
+  function resetForm() {
+    editingId = null;
+    formHeading.textContent = 'Add Flight for Schedule';
+    saveFlightBtn.textContent = '+ Add Flight Sector';
+    cancelEditBtn.style.display = 'none';
+    formFromInput.value = '';
+    formToInput.value = '';
+    formTimeInput.value = '';
+    formNotesInput.value = '';
+    if (currentState) formDateInput.value = currentState.selectedDate;
+  }
+
+  cancelEditBtn.addEventListener('click', resetForm);
+
+  swapRouteBtn.addEventListener('click', () => {
+    const tmp = formFromInput.value;
+    formFromInput.value = formToInput.value;
+    formToInput.value = tmp;
+  });
+
+  flightForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    saveFlightBtn.disabled = true;
+    showActionMsg('', '');
+    const payload = {
+      action: editingId ? 'update' : 'add',
+      id: editingId || undefined,
+      flightDate: formDateInput.value,
+      pilotName: formPilotInput.value.trim(),
+      aircraft: formAircraftInput.value.trim(),
+      fromLocation: formFromInput.value.trim(),
+      toLocation: formToInput.value.trim(),
+      flightTime: formTimeInput.value.trim(),
+      notes: formNotesInput.value.trim(),
+      pilotFilter: choosePilotSelect.value.trim() || undefined,
+    };
+
+    try {
+      const res = await fetch('/viber-schedule', {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not save flight');
+      currentState = data;
+      selectedDateInput.value = data.selectedDate;
+      const wasEdit = Boolean(editingId);
+      resetForm();
+      renderView();
+      showActionMsg('ok', wasEdit ? 'Flight updated.' : 'Flight added to schedule.');
+    } catch (err) {
+      showActionMsg('err', err.message);
+    } finally {
+      saveFlightBtn.disabled = false;
+    }
+  });
+
+  selectedFlightsBody.addEventListener('click', async (e) => {
+    const btn = e.target.closest('button[data-act]');
+    if (!btn || !currentState) return;
+    const act = btn.getAttribute('data-act');
+    const id = Number(btn.getAttribute('data-id'));
+    const row = (currentState.entries || []).find(r => r.id === id);
+    if (!row) return;
+
+    if (act === 'edit') {
+      editingId = row.id;
+      formHeading.textContent = `Edit Flight #${row.id}`;
+      saveFlightBtn.textContent = 'Save Changes';
+      cancelEditBtn.style.display = 'inline-flex';
+      formDateInput.value = row.flight_date;
+      formPilotInput.value = row.pilot_name;
+      formAircraftInput.value = row.aircraft;
+      formFromInput.value = row.from_location;
+      formToInput.value = row.to_location;
+      formTimeInput.value = row.flight_time || '';
+      formNotesInput.value = row.notes || '';
+      formDateInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+
+    if (act === 'return') {
+      editingId = null;
+      formHeading.textContent = 'Add Return Sector';
+      saveFlightBtn.textContent = '+ Add Flight Sector';
+      cancelEditBtn.style.display = 'none';
+      formDateInput.value = row.flight_date;
+      formPilotInput.value = row.pilot_name;
+      formAircraftInput.value = row.aircraft;
+      formFromInput.value = row.to_location;
+      formToInput.value = row.from_location;
+      formTimeInput.value = '';
+      formNotesInput.value = row.notes || '';
+      formTimeInput.focus();
+      return;
+    }
+
+    if (act === 'del') {
+      if (!confirm(`Delete ${row.pilot_name}: ${row.from_location} -> ${row.to_location}?`)) return;
+      btn.disabled = true;
+      try {
+        const res = await fetch('/viber-schedule', {
+          method: 'POST',
+          headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({
+            action: 'delete',
+            id: row.id,
+            flightDate: currentState.selectedDate,
+            pilotFilter: choosePilotSelect.value.trim() || undefined,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Delete failed');
+        currentState = data;
+        if (editingId === row.id) resetForm();
+        renderView();
+        showActionMsg('ok', 'Flight sector removed.');
+      } catch (err) {
+        showActionMsg('err', err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+  });
+
+  choosePilotSelect.addEventListener('change', () => {
+    renderView();
+    loadSchedule(selectedDateInput.value);
+  });
+
+  selectedDateInput.addEventListener('change', () => {
+    if (selectedDateInput.value) {
+      if (!editingId) formDateInput.value = selectedDateInput.value;
+      loadSchedule(selectedDateInput.value);
+    }
+  });
+
+  todayDateBtn.addEventListener('click', () => {
+    if (currentState?.todayNpt) {
+      selectedDateInput.value = currentState.todayNpt;
+      loadSchedule(currentState.todayNpt);
+    }
+  });
+
+  tomorrowDateBtn.addEventListener('click', () => {
+    if (currentState?.tomorrowNpt) {
+      selectedDateInput.value = currentState.tomorrowNpt;
+      loadSchedule(currentState.tomorrowNpt);
+    }
+  });
+
+  refreshBtn.addEventListener('click', () => loadSchedule(selectedDateInput.value));
+
+  copyViberBtn.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(viberMessagePreview.value);
+      showActionMsg('ok', 'Copied Viber schedule message! Paste it in Viber.');
+    } catch {
+      viberMessagePreview.select();
+      document.execCommand('copy');
+      showActionMsg('ok', 'Copied Viber schedule message!');
+    }
+  });
+
+  openViberBtn.addEventListener('click', () => {
+    const text = viberMessagePreview.value || '';
+    if (!text) return;
+    window.location.href = 'viber://forward?text=' + encodeURIComponent(text);
+  });
+
+  emailDispatchBtn.addEventListener('click', async () => {
+    if (!currentState) return;
+    emailDispatchBtn.disabled = true;
+    showActionMsg('', '');
+    try {
+      const res = await fetch('/viber-schedule', {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          action: 'dispatch-date',
+          date: currentState.selectedDate,
+          pilotFilter: choosePilotSelect.value.trim() || undefined,
+          force: true,
+          manual: true,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Dispatch failed');
+      if (data.skipped) {
+        showActionMsg('err', data.reason || 'No flights scheduled for this date.');
+      } else {
+        currentState = data;
+        renderView();
+        showActionMsg('ok', `Ready-to-send Viber message emailed to ${data.emailedCount || 0} recipient(s)${data.viberPosted ? ' and posted to Viber' : ''}.`);
+      }
+    } catch (err) {
+      showActionMsg('err', err.message);
+    } finally {
+      emailDispatchBtn.disabled = false;
+    }
+  });
+
+  devUnlockBtn.addEventListener('click', () => {
+    const key = devKeyInput.value.trim();
+    if (!key) {
+      unlockMsg.className = 'status-msg err';
+      unlockMsg.textContent = 'Enter your Developer Admin Key.';
+      return;
+    }
+    sessionStorage.setItem(DEV_KEY_STORAGE, key);
+    unlockMsg.className = 'status-msg';
+    unlockMsg.style.display = 'none';
+    loadSchedule(getInitialDateParam());
+  });
+
+  clearDevKeyBtn.addEventListener('click', () => {
+    sessionStorage.removeItem(DEV_KEY_STORAGE);
+    devKeyInput.value = '';
+    loadSchedule(getInitialDateParam());
+  });
+
+  loadSchedule(getInitialDateParam());
+</script>
+</body>
+</html>

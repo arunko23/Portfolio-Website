@@ -12,6 +12,8 @@ on:
     - cron: '27 4 1 * *'
     # 18:30 NPT daily (12:45 UTC) — end-of-day v2track sync, flying-hours email & Drive archive
     - cron: '45 12 * * *'
+    # 19:00 NPT daily (13:15 UTC / 1:15 PM UTC) — next-day Viber flight schedule notification
+    - cron: '15 13 * * *'
   workflow_dispatch:
     inputs:
       action:
@@ -21,6 +23,7 @@ on:
         type: choice
         options:
           - send
+          - viber-dispatch
           - check-ground-run
           - send-weekly
           - send-monthly
@@ -61,6 +64,18 @@ jobs:
             ACTION="send-weekly"
           elif [ "$SCHEDULE_EXPR" = "27 4 1 * *" ]; then
             ACTION="send-monthly"
+          elif [ "$SCHEDULE_EXPR" = "15 13 * * *" ]; then
+            ACTION="viber-dispatch"
+          fi
+
+          TARGET_ENDPOINT="https://arun-koirala.com.np/daily-flight-report"
+          if [ "$ACTION" = "viber-dispatch" ]; then
+            TARGET_ENDPOINT="https://arun-koirala.com.np/viber-schedule"
+            if [ -n "$DISPATCH_DATE" ]; then
+              ACTION="dispatch-date"
+            else
+              ACTION="dispatch-tomorrow"
+            fi
           fi
 
           if [ -n "$DISPATCH_DATE" ]; then
@@ -75,7 +90,7 @@ jobs:
           fi
 
           HTTP_CODE=$(curl -sS -o response.json -w "%{http_code}" \
-            -X POST "https://arun-koirala.com.np/daily-flight-report" \
+            -X POST "$TARGET_ENDPOINT" \
             -H "Content-Type: application/json" \
             -H "$AUTH_HEADER" \
             -d "$PAYLOAD")

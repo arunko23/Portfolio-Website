@@ -1950,7 +1950,42 @@
     `;
   }
 
+  function ensureTrailArrowImage() {
+    if (map.hasImage('aircraft-trail-arrow')) return;
+    const size = 40;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    // Right-pointing (+X) chevron arrow so MapLibre symbol-placement:'line' aligns it along start -> end flight path
+    ctx.clearRect(0, 0, size, size);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    ctx.beginPath();
+    ctx.moveTo(12, 9);
+    ctx.lineTo(28, 20);
+    ctx.lineTo(12, 31);
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 8.5;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(12, 9);
+    ctx.lineTo(28, 20);
+    ctx.lineTo(12, 31);
+    ctx.strokeStyle = '#0369A1';
+    ctx.lineWidth = 4.5;
+    ctx.stroke();
+
+    const imgData = ctx.getImageData(0, 0, size, size);
+    map.addImage('aircraft-trail-arrow', imgData, { pixelRatio: 2 });
+  }
+
   function ensureAircraftTrailLayers() {
+    ensureTrailArrowImage();
     if (!map.getSource('aircraft-trails-source')) {
       map.addSource('aircraft-trails-source', {
         type: 'geojson',
@@ -1968,10 +2003,29 @@
           'visibility': fleetVisible ? 'visible' : 'none'
         },
         paint: {
-          'line-color': '#0D9488',
-          'line-width': 2.5,
+          'line-color': '#0284C7',
+          'line-width': 3,
           'line-opacity': 0.85,
           'line-dasharray': [2, 1.5]
+        }
+      });
+    }
+    if (!map.getLayer('aircraft-trails-arrows-layer')) {
+      map.addLayer({
+        id: 'aircraft-trails-arrows-layer',
+        type: 'symbol',
+        source: 'aircraft-trails-source',
+        layout: {
+          'symbol-placement': 'line',
+          'symbol-spacing': 55,
+          'icon-image': 'aircraft-trail-arrow',
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 6, 0.72, 11, 0.92, 15, 1.1],
+          'icon-rotation-alignment': 'map',
+          'icon-pitch-alignment': 'map',
+          'icon-keep-upright': false,
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true,
+          'visibility': fleetVisible ? 'visible' : 'none'
         }
       });
     }
@@ -1997,7 +2051,9 @@
 
   map.on('styledata', function () {
     if (!map.isStyleLoaded()) return;
-    if (!map.getSource('aircraft-trails-source')) reapplyAircraftLayers();
+    if (!map.hasImage('aircraft-trail-arrow') || !map.getSource('aircraft-trails-source') || !map.getLayer('aircraft-trails-arrows-layer')) {
+      reapplyAircraftLayers();
+    }
   });
 
   function animateAircraftTo(record, targetLng, targetLat, targetHeading) {
@@ -2280,8 +2336,12 @@
       rec.el.style.display = visible ? 'flex' : 'none';
       if (!visible && rec.popup.isOpen()) rec.popup.remove();
     }
+    const trailVis = visible ? 'visible' : 'none';
     if (map.getLayer('aircraft-trails-layer')) {
-      map.setLayoutProperty('aircraft-trails-layer', 'visibility', visible ? 'visible' : 'none');
+      map.setLayoutProperty('aircraft-trails-layer', 'visibility', trailVis);
+    }
+    if (map.getLayer('aircraft-trails-arrows-layer')) {
+      map.setLayoutProperty('aircraft-trails-arrows-layer', 'visibility', trailVis);
     }
   }
 

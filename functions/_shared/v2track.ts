@@ -80,7 +80,10 @@ function createAircraftRecord<T>(init: () => T): Record<TargetAircraftReg, T> {
   return out;
 }
 
-const POLL_COOLDOWN_MS = 15_000;
+const POLL_COOLDOWN_MS = 25_000;
+const TRAIL_WINDOW_MS = 6 * 60 * 60 * 1000;
+const TRAIL_MAX_POINTS = 200;
+const TRAIL_BACKFILL_KEY = "__backfill_v1__";
 const INITIAL_LOOKBACK_MS = 24 * 60 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 8_000;
 const NPT_OFFSET_MS = (5 * 60 + 45) * 60 * 1000; // Nepal Time UTC+05:45
@@ -212,6 +215,13 @@ export async function ensureV2TrackTables(db: D1Database): Promise<void> {
         last_started_npt TEXT NOT NULL,
         last_event_note  TEXT,
         updated_at       TEXT NOT NULL
+      )
+    `),
+    db.prepare(`
+      CREATE TABLE IF NOT EXISTS v2track_trails (
+        esn         TEXT PRIMARY KEY,
+        points_json TEXT NOT NULL,
+        updated_at  TEXT NOT NULL
       )
     `),
     ...V2TRACK_SERVERS.map((host) =>
@@ -561,6 +571,57 @@ async function storeDeduplicatedFeatures(
       );
     }
     await db.batch(latestStmts);
+  }
+
+  // Maintain compact 1-row-per-ESN 6h trail snapshot table so /aircraft never scans v2track_positions
+  const nowMs = Date.now();
+  const trailCutoffMs = nowMs - TRAIL_WINDOW_MS;
+  const recentPointsByEsn = new Map<string, TrailPoint[]>();
+  for (const r of rows) {
+    if (r.esn.startsWith("__")) continue;
+    const tMs = Date.parse(r.posTime);
+    if (!Number.isFinite(tMs) || tMs < trailCutoffMs) continue;
+    const list = recentPointsByEsn.get(r.esn) || [];
+    list.push([r.lng, r.lat, r.posTime]);
+    recentPointsByEsn.set(r.esn, list);
+  }
+
+  if (recentPointsByEsn.size > 0) {
+    const targetEsns = Array.from(recentPointsByEsn.keys());
+    const placeholders = targetEsns.map(() => "?").join(", ");
+    const { results: existingTrailRows } = await db
+      .prepare(`SELECT esn, points_json FROM v2track_trails WHERE esn IN (${placeholders})`)
+      .bind(...targetEsns)
+      .all<{ esn: string; points_json: string }>();
+
+    const existingJsonByEsn = new Map<string, string>();
+    for (const row of existingTrailRows || []) {
+      existingJsonByEsn.set(row.esn, row.points_json);
+    }
+
+    const updatedNow = new Date(nowMs).toISOString();
+    const trailStmts: D1PreparedStatement[] = [];
+    for (const [esn, incoming] of recentPointsByEsn.entries()) {
+      const prevJson = existingJsonByEsn.get(esn) || null;
+      const existingPts = parseTrailPoints(prevJson);
+      const merged = mergeTrailPoints(existingPts, incoming, trailCutoffMs, TRAIL_MAX_POINTS);
+      const nextJson = JSON.stringify(merged);
+      if (nextJson === prevJson) continue;
+      trailStmts.push(
+        db
+          .prepare(
+            `INSERT INTO v2track_trails (esn, points_json, updated_at)
+             VALUES (?, ?, ?)
+             ON CONFLICT(esn) DO UPDATE SET
+               points_json = excluded.points_json,
+               updated_at = excluded.updated_at`
+          )
+          .bind(esn, nextJson, updatedNow)
+      );
+    }
+    if (trailStmts.length > 0) {
+      await db.batch(trailStmts);
+    }
   }
 
   return rows.length;
@@ -1728,6 +1789,149 @@ export async function getLatestAircraftPositions(
   }
 
   return [];
+}
+
+type TrailPoint = [number, number, string]; // [lng, lat, pos_time]
+
+function parseTrailPoints(raw: string | null | undefined): TrailPoint[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const out: TrailPoint[] = [];
+    for (const item of parsed) {
+      if (
+        Array.isArray(item) &&
+        item.length >= 3 &&
+        Number.isFinite(Number(item[0])) &&
+        Number.isFinite(Number(item[1])) &&
+        typeof item[2] === "string"
+      ) {
+        out.push([Number(item[0]), Number(item[1]), item[2]]);
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+function mergeTrailPoints(
+  existing: TrailPoint[],
+  incoming: TrailPoint[],
+  cutoffMs: number,
+  maxPoints: number
+): TrailPoint[] {
+  const combined: { lng: number; lat: number; posTime: string; ms: number }[] = [];
+  for (const pt of existing) {
+    const ms = Date.parse(pt[2]);
+    if (Number.isFinite(ms) && ms >= cutoffMs) {
+      combined.push({ lng: pt[0], lat: pt[1], posTime: pt[2], ms });
+    }
+  }
+  for (const pt of incoming) {
+    const ms = Date.parse(pt[2]);
+    if (Number.isFinite(ms) && ms >= cutoffMs) {
+      combined.push({ lng: pt[0], lat: pt[1], posTime: pt[2], ms });
+    }
+  }
+  combined.sort((a, b) => a.ms - b.ms || (a.posTime < b.posTime ? -1 : a.posTime > b.posTime ? 1 : 0));
+
+  const deduped: TrailPoint[] = [];
+  for (const item of combined) {
+    const prev = deduped[deduped.length - 1];
+    if (!prev || prev[0] !== item.lng || prev[1] !== item.lat) {
+      deduped.push([item.lng, item.lat, item.posTime]);
+    }
+  }
+  return deduped.length > maxPoints ? deduped.slice(-maxPoints) : deduped;
+}
+
+/**
+ * Returns the last 6 hours of deduplicated [lng, lat] trails per ESN from the tiny
+ * v2track_trails table (backfilling once from v2track_positions using a sentinel row).
+ */
+export async function getRecentAircraftTrails(
+  db: D1Database,
+  nowMs = Date.now()
+): Promise<Record<string, [number, number][]>> {
+  await ensureV2TrackTables(db);
+  const cutoffMs = nowMs - TRAIL_WINDOW_MS;
+
+  const initial = await db
+    .prepare("SELECT esn, points_json FROM v2track_trails")
+    .all<{ esn: string; points_json: string }>();
+  let trailRows = initial.results || [];
+  const hasBackfillMarker = trailRows.some((r) => r.esn === TRAIL_BACKFILL_KEY);
+
+  if (!hasBackfillMarker) {
+    // One-time backfill of the last 6 hours from v2track_positions
+    const cutoffIso = new Date(cutoffMs).toISOString();
+    const { results: posRows } = await db
+      .prepare(
+        `SELECT esn, lng, lat, pos_time
+         FROM v2track_positions
+         WHERE pos_time >= ?
+         ORDER BY esn ASC, pos_time ASC`
+      )
+      .bind(cutoffIso)
+      .all<{ esn: string; lng: number; lat: number; pos_time: string }>();
+
+    const byEsn = new Map<string, TrailPoint[]>();
+    for (const r of posRows || []) {
+      if (!r.esn || r.esn.startsWith("__")) continue;
+      const list = byEsn.get(r.esn) || [];
+      list.push([r.lng, r.lat, r.pos_time]);
+      byEsn.set(r.esn, list);
+    }
+
+    const updatedNow = new Date(nowMs).toISOString();
+    const seedStmts: D1PreparedStatement[] = [];
+    for (const [esn, pts] of byEsn.entries()) {
+      const merged = mergeTrailPoints([], pts, cutoffMs, TRAIL_MAX_POINTS);
+      seedStmts.push(
+        db
+          .prepare(
+            `INSERT OR REPLACE INTO v2track_trails (esn, points_json, updated_at)
+             VALUES (?, ?, ?)`
+          )
+          .bind(esn, JSON.stringify(merged), updatedNow)
+      );
+    }
+    seedStmts.push(
+      db
+        .prepare(
+          `INSERT OR REPLACE INTO v2track_trails (esn, points_json, updated_at)
+           VALUES (?, '[]', ?)`
+        )
+        .bind(TRAIL_BACKFILL_KEY, updatedNow)
+    );
+    await db.batch(seedStmts);
+
+    const refreshed = await db
+      .prepare("SELECT esn, points_json FROM v2track_trails")
+      .all<{ esn: string; points_json: string }>();
+    trailRows = refreshed.results || [];
+  }
+
+  const trails: Record<string, [number, number][]> = {};
+  for (const row of trailRows) {
+    if (row.esn.startsWith("__")) continue;
+    const pts = parseTrailPoints(row.points_json);
+    const active: [number, number][] = [];
+    for (const pt of pts) {
+      const ms = Date.parse(pt[2]);
+      if (!Number.isFinite(ms) || ms < cutoffMs) continue;
+      const prev = active[active.length - 1];
+      if (!prev || prev[0] !== pt[0] || prev[1] !== pt[1]) {
+        active.push([pt[0], pt[1]]);
+      }
+    }
+    if (active.length > 0) {
+      trails[row.esn] = active.length > TRAIL_MAX_POINTS ? active.slice(-TRAIL_MAX_POINTS) : active;
+    }
+  }
+  return trails;
 }
 
 /**

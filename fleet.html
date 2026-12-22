@@ -409,7 +409,7 @@
         <div>
           <h2 style="margin-bottom:2px;">Flying Hours Report (9N-AMT, 9N-AML &amp; 9N-AJJ)</h2>
           <p class="card-sub" style="margin-bottom:0;">
-            Airborne flight time only (excludes engine start &amp; ground idle). Auto-emails: daily <strong>19:00 NPT</strong>, weekly <strong>Sunday 10:00 NPT</strong>, monthly <strong>1st of month</strong>. On the <strong>2nd</strong>, prior month data archives to <strong>Google Drive</strong> before DB cleanup, and older ranges load back from Drive automatically.
+            Airborne flight time only (excludes engine start &amp; ground idle). Scheduled emails are disabled; flight data backs up daily to <strong>Google Drive</strong> (<strong>18:30 NPT</strong>), and on the <strong>2nd</strong> of each month the prior month archives to Drive before DB cleanup. Older ranges load back from Drive automatically.
           </p>
         </div>
         <span class="pill none" id="reportEmailBadge">Checking…</span>
@@ -820,7 +820,7 @@
       reportEmailBadge.textContent = `Emailed (${lastSent.recipients_count})`;
     } else if (data.emailConfigured) {
       reportEmailBadge.className = 'pill pending';
-      reportEmailBadge.textContent = 'Scheduled 19:00 NPT';
+      reportEmailBadge.textContent = 'Email Ready (Manual)';
     } else {
       reportEmailBadge.className = 'pill none';
       reportEmailBadge.textContent = 'Email Not Configured';

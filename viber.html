@@ -159,7 +159,7 @@
     <div class="hdr-badge-icon">💬</div>
     <div>
       <h1>Viber Flight Schedule &amp; Daily Logs</h1>
-      <p>Daily pilot route planning &middot; 1:15 PM UTC (19:00 NPT) evening-before dispatch</p>
+      <p>Daily pilot route planning &middot; manual Viber copy &amp; alert dispatch</p>
     </div>
   </div>
   <div class="hdr-actions">
@@ -232,7 +232,7 @@
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
         <button type="button" class="btn btn-viber" id="openViberBtn">💬 Open in Viber</button>
         <button type="button" class="btn btn-primary" id="copyViberBtn">📋 Copy for Viber</button>
-        <button type="button" class="btn" id="emailDispatchBtn">✉ Send 1:15 PM UTC Alert Now</button>
+        <button type="button" class="btn" id="emailDispatchBtn">✉ Send Schedule Alert Email Now</button>
       </div>
       <div id="actionMsg" class="status-msg"></div>
     </div>
@@ -448,7 +448,7 @@
     if (!selectedDateInput.value) selectedDateInput.value = currentState.selectedDate;
     if (!formDateInput.value && !editingId) formDateInput.value = currentState.selectedDate;
 
-    scheduleRuleNote.innerHTML = `Selected flight date: <strong>${esc(currentState.selectedDate)}</strong> &middot; Evening alert schedules on <strong>${esc(currentState.sendOnDate)} at 1:15 PM UTC</strong> (19:00 NPT).`;
+    scheduleRuleNote.innerHTML = `Selected flight date: <strong>${esc(currentState.selectedDate)}</strong> &middot; Scheduled auto-dispatch is disabled (copy or send manually).`;
 
     const disp = currentState.dispatchStatus;
     if (disp && (disp.emailed_count > 0 || disp.viber_posted > 0)) {
@@ -456,7 +456,7 @@
       dispatchBadge.textContent = `Dispatched (${new Date(disp.dispatched_at).toLocaleString()})`;
     } else if (entries.length > 0) {
       dispatchBadge.className = 'pill pending';
-      dispatchBadge.textContent = `Queued for ${currentState.sendOnDate} 13:15 UTC`;
+      dispatchBadge.textContent = 'Ready to Send (Manual)';
     } else {
       dispatchBadge.className = 'pill none';
       dispatchBadge.textContent = 'No Flights Yet';

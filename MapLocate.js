@@ -1109,7 +1109,7 @@
 
   setInterval(() => {
     if (!document.hidden) loadPins();
-  }, 60000);
+  }, 300000);
 
   function updateGpsMarker(lat, lng){
     if (!gpsMarker){
@@ -1674,7 +1674,7 @@
 
   setInterval(() => {
     if (!document.hidden) loadLines();
-  }, 60000);
+  }, 300000);
 
   // --- KMZ CABLE NETWORK OVERLAY ---
   const kmzToggleBtn = document.getElementById('kmzToggleBtn');
@@ -1825,7 +1825,7 @@
   const fleetListEl = document.getElementById('fleetList');
   const fleetRefreshBtn = document.getElementById('fleetRefreshBtn');
 
-  const FLEET_POLL_INTERVAL_MS = 15000;
+  const FLEET_POLL_INTERVAL_MS = 30000;
   const AIRCRAFT_GLIDE_MS = 1800;
   let fleetVisible = true;
   let fleetPollTimer = null;
@@ -2977,7 +2977,7 @@
 
   setInterval(() => {
     if (!document.hidden) loadBirdStrikes();
-  }, 60000);
+  }, 300000);
 
   function getAssistantReply(queryRaw) {
     const q = String(queryRaw || '').toLowerCase();

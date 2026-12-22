@@ -175,3 +175,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_v2track_dedup
 
 CREATE INDEX IF NOT EXISTS idx_v2track_unit_time
     ON v2track_positions (esn, pos_time DESC);
+
+CREATE TABLE IF NOT EXISTS v2track_trails (
+    esn         TEXT PRIMARY KEY,
+    points_json TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_submissions_location_id
+    ON submissions (location_id);

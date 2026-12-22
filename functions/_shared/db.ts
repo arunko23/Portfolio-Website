@@ -88,6 +88,10 @@ export async function ensureAppTables(db: D1Database): Promise<void> {
       ON submission_logs (submission_id, id ASC)
     `),
     db.prepare(`
+      CREATE INDEX IF NOT EXISTS idx_submissions_location_id
+      ON submissions (location_id)
+    `),
+    db.prepare(`
       CREATE TABLE IF NOT EXISTS bird_strikes (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         title TEXT,

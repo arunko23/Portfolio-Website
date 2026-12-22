@@ -236,13 +236,28 @@ async function loadKnownPilots(db: D1Database): Promise<string[]> {
 
   try {
     await ensureV2TrackTables(db);
+    // Read cached latest pilot names first (~1 row per ESN)
+    const { results: latestRows } = await db
+      .prepare("SELECT v2_pilot_name, last_pilot_name FROM v2track_latest")
+      .all<{ v2_pilot_name: string | null; last_pilot_name: string | null }>();
+    for (const r of latestRows || []) {
+      for (const raw of [r.v2_pilot_name, r.last_pilot_name]) {
+        const name = String(raw || "").trim();
+        if (name && name !== "-" && name.toLowerCase() !== "unknown") {
+          pilotSet.add(name);
+        }
+      }
+    }
+
+    // Read a strictly bounded sample of recent pilot rows (no SQL DISTINCT, which would
+    // scan the entire partial index when fewer than LIMIT distinct pilots exist)
     const { results: v2Pilots } = await db
       .prepare(
-        `SELECT DISTINCT v2_pilot_name
+        `SELECT v2_pilot_name
          FROM v2track_positions
          WHERE v2_pilot_name IS NOT NULL AND v2_pilot_name != ''
          ORDER BY pos_time DESC
-         LIMIT 50`
+         LIMIT 200`
       )
       .all<{ v2_pilot_name: string }>();
     for (const r of v2Pilots || []) {

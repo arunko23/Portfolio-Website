@@ -651,6 +651,7 @@ export const onRequestPost: PagesFunction<ReportEnv> = async (context) => {
       month?: string;
       all?: boolean;
       pruneAfter?: boolean;
+      sync?: boolean;
       force?: boolean;
       manual?: boolean;
       testEmail?: string;
@@ -674,6 +675,13 @@ export const onRequestPost: PagesFunction<ReportEnv> = async (context) => {
     }
 
     if (action === "archive-drive") {
+      if (body.sync && v2User && v2Pw) {
+        await pollAndSyncV2Track(env.DB, v2User, v2Pw, {
+          force: true,
+          maxPagesPerServer: 8,
+          skipPrune: true,
+        });
+      }
       const targetMonth = body.month?.trim();
       if (targetMonth && !body.all && /^\d{4}-\d{2}$/.test(targetMonth)) {
         const res = await syncMonthUpToTodayDrive(env, targetMonth, todayNpt);

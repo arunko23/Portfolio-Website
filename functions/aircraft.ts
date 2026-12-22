@@ -3,6 +3,7 @@ import {
   CursorRow,
   ensureV2TrackTables,
   getLatestAircraftPositions,
+  getRecentAircraftTrails,
   pollAndSyncV2Track,
 } from "./_shared/v2track";
 
@@ -83,33 +84,8 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
     // Fetch latest position + cached pilot per ESN from tiny v2track_latest table (no full-table scan)
     const latestRows = await getLatestAircraftPositions(env.DB);
 
-    // Fetch recent trails (last 6 hours) for GeoJSON LineStrings
-    const trailCutoff = new Date(now - 6 * 60 * 60 * 1000).toISOString();
-    const { results: trailRows } = await env.DB.prepare(`
-      SELECT esn, lng, lat, pos_time
-      FROM v2track_positions
-      WHERE pos_time >= ?
-      ORDER BY esn ASC, pos_time ASC
-    `)
-      .bind(trailCutoff)
-      .all<{ esn: string; lng: number; lat: number; pos_time: string }>();
-
-    const trails: Record<string, [number, number][]> = {};
-    for (const t of trailRows) {
-      if (!trails[t.esn]) trails[t.esn] = [];
-      const arr = trails[t.esn];
-      const prev = arr[arr.length - 1];
-      // Avoid duplicate consecutive identical coordinates in the trail line
-      if (!prev || prev[0] !== t.lng || prev[1] !== t.lat) {
-        arr.push([t.lng, t.lat]);
-      }
-    }
-    // Cap trail length per aircraft to keep payload light
-    for (const esn of Object.keys(trails)) {
-      if (trails[esn].length > 200) {
-        trails[esn] = trails[esn].slice(-200);
-      }
-    }
+    // Fetch recent trails (last 6 hours) from compact v2track_trails snapshot table (no v2track_positions scan)
+    const trails = await getRecentAircraftTrails(env.DB, now);
 
     const { results: updatedCursors } = await env.DB.prepare(
       "SELECT server_host, last_data_ctr_time, last_polled_at, last_error FROM v2track_cursors ORDER BY server_host ASC"

@@ -1,46 +1,33 @@
-name: Fleet Flying Hours Reports (Daily, Weekly, Monthly)
+name: Fleet Flight Data Backup & Monthly Cleanup
 
 on:
   schedule:
-    # 06:12 NPT on the 2nd of every month (00:27 UTC) — archive prior month to Drive & clean DB
-    - cron: '27 0 2 * *'
-    # 09:52 NPT daily (04:07 UTC) — alert if any aircraft idle > 5 days (ground run on 7th day)
-    - cron: '7 4 * * *'
-    # 10:02 NPT every Sunday (04:17 UTC) — email previous week's total flying hours
-    - cron: '17 4 * * 0'
-    # 10:12 NPT on the 1st of every month (04:27 UTC) — email previous month's total flying hours
-    - cron: '27 4 1 * *'
-    # 18:30 NPT daily (12:45 UTC) — end-of-day v2track sync, flying-hours email & Drive archive
+    # 18:30 NPT daily (12:45 UTC) — sync latest v2track flight data & back up current month to Google Drive (no email)
     - cron: '45 12 * * *'
-    # 19:00 NPT daily (13:15 UTC / 1:15 PM UTC) — next-day Viber flight schedule notification
-    - cron: '15 13 * * *'
+    # 06:12 NPT on the 2nd of every month (00:27 UTC) — archive prior month to Drive & delete prior-month rows from DB
+    - cron: '27 0 2 * *'
   workflow_dispatch:
     inputs:
       action:
         description: 'Action to run'
         required: true
-        default: 'send'
+        default: 'archive-drive'
         type: choice
         options:
-          - send
-          - viber-dispatch
-          - check-ground-run
-          - send-weekly
-          - send-monthly
           - archive-drive
-          - poll
           - cleanup
+          - poll
       date:
         description: 'Optional NPT date (YYYY-MM-DD, blank = today in NPT)'
         required: false
         default: ''
 
 jobs:
-  fleet-flight-report:
+  fleet-drive-backup:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Trigger MapLocate scheduled flight report job
+      - name: Trigger MapLocate Drive backup / monthly cleanup job
         env:
           DEVELOPER_ADMIN_KEY: ${{ secrets.DEVELOPER_ADMIN_KEY }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
@@ -53,32 +40,20 @@ jobs:
             exit 1
           fi
 
-          ACTION="send"
+          ACTION="archive-drive"
           if [ -n "$DISPATCH_ACTION" ]; then
             ACTION="$DISPATCH_ACTION"
           elif [ "$SCHEDULE_EXPR" = "27 0 2 * *" ]; then
             ACTION="cleanup"
-          elif [ "$SCHEDULE_EXPR" = "7 4 * * *" ]; then
-            ACTION="check-ground-run"
-          elif [ "$SCHEDULE_EXPR" = "17 4 * * 0" ]; then
-            ACTION="send-weekly"
-          elif [ "$SCHEDULE_EXPR" = "27 4 1 * *" ]; then
-            ACTION="send-monthly"
-          elif [ "$SCHEDULE_EXPR" = "15 13 * * *" ]; then
-            ACTION="viber-dispatch"
+          elif [ "$SCHEDULE_EXPR" = "45 12 * * *" ]; then
+            ACTION="archive-drive"
           fi
 
           TARGET_ENDPOINT="https://arun-koirala.com.np/daily-flight-report"
-          if [ "$ACTION" = "viber-dispatch" ]; then
-            TARGET_ENDPOINT="https://arun-koirala.com.np/viber-schedule"
-            if [ -n "$DISPATCH_DATE" ]; then
-              ACTION="dispatch-date"
-            else
-              ACTION="dispatch-tomorrow"
-            fi
-          fi
 
-          if [ -n "$DISPATCH_DATE" ]; then
+          if [ "$ACTION" = "archive-drive" ]; then
+            PAYLOAD='{"action":"archive-drive","sync":true}'
+          elif [ -n "$DISPATCH_DATE" ]; then
             PAYLOAD=$(printf '{"action":"%s","date":"%s"}' "$ACTION" "$DISPATCH_DATE")
           else
             PAYLOAD=$(printf '{"action":"%s"}' "$ACTION")

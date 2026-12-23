@@ -576,10 +576,15 @@
           </select>
         </div>
         <div class="duty-field">
-          <label class="duty-field-label" for="dutyDateInput">Date (NPT)</label>
-          <input type="date" id="dutyDateInput" class="report-date-input" />
+          <label class="duty-field-label" for="dutyStartDateInput">From (NPT)</label>
+          <input type="date" id="dutyStartDateInput" class="report-date-input" />
+        </div>
+        <div class="duty-field">
+          <label class="duty-field-label" for="dutyEndDateInput">To (NPT)</label>
+          <input type="date" id="dutyEndDateInput" class="report-date-input" />
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-primary" id="dutyLoadRangeBtn">Load Range</button>
           <button type="button" class="btn active-mode" data-duty-preset="today">Today</button>
           <button type="button" class="btn" data-duty-preset="tomorrow">Tomorrow</button>
           <button type="button" class="btn" data-duty-preset="this-week">This Week</button>
@@ -1430,7 +1435,9 @@
   const dutyAlertTitle = document.getElementById('dutyAlertTitle');
   const dutyAlertList = document.getElementById('dutyAlertList');
   const dutyPilotSelect = document.getElementById('dutyPilotSelect');
-  const dutyDateInput = document.getElementById('dutyDateInput');
+  const dutyStartDateInput = document.getElementById('dutyStartDateInput');
+  const dutyEndDateInput = document.getElementById('dutyEndDateInput');
+  const dutyLoadRangeBtn = document.getElementById('dutyLoadRangeBtn');
   const dutyRefreshBtn = document.getElementById('dutyRefreshBtn');
   const dutyActionMsg = document.getElementById('dutyActionMsg');
   const dutySinglePilotStats = document.getElementById('dutySinglePilotStats');
@@ -1449,7 +1456,8 @@
   let dutyStartDate = getTodayNptStr();
   let dutyEndDate = dutyStartDate;
   let dutyReqSeq = 0;
-  dutyDateInput.value = dutyStartDate;
+  dutyStartDateInput.value = dutyStartDate;
+  dutyEndDateInput.value = dutyEndDate;
 
   function showDutyMsg(type, text) {
     if (!text) {
@@ -1476,19 +1484,18 @@
     if (mode === 'today') {
       dutyStartDate = today;
       dutyEndDate = today;
-      dutyDateInput.value = today;
     } else if (mode === 'tomorrow') {
       const tom = shiftNptDateStr(today, 1);
       dutyStartDate = tom;
       dutyEndDate = tom;
-      dutyDateInput.value = tom;
     } else if (mode === 'this-week') {
       const [y, m, d] = today.split('-').map(Number);
       const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
       dutyStartDate = shiftNptDateStr(today, -dow);
       dutyEndDate = shiftNptDateStr(dutyStartDate, 6);
-      dutyDateInput.value = today;
     }
+    dutyStartDateInput.value = dutyStartDate;
+    dutyEndDateInput.value = dutyEndDate;
   }
 
   function selectDutyPilotAndReload(pilotName) {
@@ -1866,18 +1873,51 @@
     });
   });
 
-  dutyDateInput.addEventListener('change', () => {
-    const val = dutyDateInput.value;
-    if (!val) return;
+  function syncDutyModeFromDates(startVal, endVal) {
     const today = getTodayNptStr();
     const tomorrow = shiftNptDateStr(today, 1);
-    dutyStartDate = val;
-    dutyEndDate = val;
-    if (val === today) setDutyPresetActive('today');
-    else if (val === tomorrow) setDutyPresetActive('tomorrow');
+    const [y, m, d] = today.split('-').map(Number);
+    const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+    const weekStart = shiftNptDateStr(today, -dow);
+    const weekEnd = shiftNptDateStr(weekStart, 6);
+    if (startVal === today && endVal === today) setDutyPresetActive('today');
+    else if (startVal === tomorrow && endVal === tomorrow) setDutyPresetActive('tomorrow');
+    else if (startVal === weekStart && endVal === weekEnd) setDutyPresetActive('this-week');
     else setDutyPresetActive('custom');
+  }
+
+  function applyCustomDutyRange(autoFixOrder) {
+    let startVal = dutyStartDateInput.value;
+    let endVal = dutyEndDateInput.value;
+    if (!startVal && endVal) {
+      startVal = endVal;
+      dutyStartDateInput.value = startVal;
+    } else if (startVal && !endVal) {
+      endVal = startVal;
+      dutyEndDateInput.value = endVal;
+    }
+    if (!startVal || !endVal) return;
+    if (endVal < startVal) {
+      if (autoFixOrder === 'from') {
+        endVal = startVal;
+        dutyEndDateInput.value = endVal;
+      } else if (autoFixOrder === 'to') {
+        startVal = endVal;
+        dutyStartDateInput.value = startVal;
+      } else {
+        showDutyMsg('err', 'From date must be on or before To date.');
+        return;
+      }
+    }
+    dutyStartDate = startVal;
+    dutyEndDate = endVal;
+    syncDutyModeFromDates(startVal, endVal);
     loadPilotDuty();
-  });
+  }
+
+  dutyStartDateInput.addEventListener('change', () => applyCustomDutyRange('from'));
+  dutyEndDateInput.addEventListener('change', () => applyCustomDutyRange('to'));
+  dutyLoadRangeBtn.addEventListener('click', () => applyCustomDutyRange(''));
 
   dutyPilotSelect.addEventListener('change', loadPilotDuty);
   dutyRefreshBtn.addEventListener('click', loadPilotDuty);

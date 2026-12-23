@@ -557,7 +557,7 @@
         <div>
           <h2 style="margin-bottom:2px;">Pilot Duty &amp; Daily Breakdown</h2>
           <p class="card-sub" style="margin-bottom:0;">
-            Select a pilot and date (<strong>Today</strong>, <strong>Tomorrow</strong>, or <strong>This Week</strong>) to view daily flown (v2track) &amp; scheduled (<a href="/viber">/viber</a>) flights. A <strong>red notification</strong> appears whenever a pilot works <strong>6 consecutive days straight</strong>.
+            Select a pilot and date range (<strong>Today</strong>, <strong>Tomorrow</strong>, <strong>Last 7 Days</strong>, or <strong>This Week</strong>) to view daily flown flights from <strong>v2track</strong> telemetry. A <strong>red notification</strong> appears whenever a pilot works <strong>6 consecutive days straight</strong>.
           </p>
         </div>
         <span class="pill none" id="dutyStatusBadge">Checking…</span>
@@ -610,7 +610,6 @@
                 <th>Pilot</th>
                 <th>Worked Days</th>
                 <th>Flying Hours</th>
-                <th>Scheduled</th>
                 <th>Consecutive Streak</th>
                 <th>Action</th>
               </tr>
@@ -1521,26 +1520,11 @@
     loadPilotDuty();
   }
 
-  function formatDutySourceText(sources) {
-    if (!Array.isArray(sources) || sources.length === 0) return '';
-    const hasF = sources.includes('flown');
-    const hasS = sources.includes('scheduled');
-    if (hasF && hasS) return 'Flown + Scheduled';
-    if (hasS) return 'Scheduled (/viber)';
-    return 'Flown (v2track)';
-  }
-
   function renderDutyStatusPill(row) {
     if (!row.worked) return '<span class="pill none">Off / Rest</span>';
-    if (row.hasFlown && row.hasScheduled) {
-      return '<span class="pill approved">Flown</span> <span class="pill scheduled">Scheduled</span>';
-    }
-    if (row.hasFlown) {
-      return row.source === 'google_drive'
-        ? '<span class="pill approver">Flown (Drive)</span>'
-        : '<span class="pill approved">Flown</span>';
-    }
-    return '<span class="pill scheduled">Scheduled</span>';
+    return row.source === 'google_drive'
+      ? '<span class="pill approver">Flown (Drive)</span>'
+      : '<span class="pill approved">Flown</span>';
   }
 
   function renderPilotDuty(data) {
@@ -1600,14 +1584,12 @@
       }
       dutyAlertList.innerHTML = alerts.map(a => {
         const streakLabel = `${a.hitLookbackCap ? a.maxStreakDays + '+' : a.maxStreakDays} DAYS STRAIGHT`;
-        const srcText = formatDutySourceText(a.alertSources);
         const isCurrent = selectedPilot && a.pilot.toLowerCase() === selectedPilot.toLowerCase();
         return `
           <div class="duty-alert-item">
             <div>
               <span class="pill danger" style="margin-right:6px;">${esc(streakLabel)}</span>
               <strong>${esc(a.pilot)}</strong>: ${esc(a.alertMessage || `${a.streakStartDate} to ${a.streakEndDate}`)}
-              ${srcText ? `<span style="color:#8C1513;font-size:12px;"> &middot; ${esc(srcText)}</span>` : ''}
             </div>
             ${!isCurrent ? `<button type="button" class="btn btn-danger" style="padding:4px 10px;font-size:12px;" data-duty-view-pilot="${esc(a.pilot)}">View Breakdown</button>` : ''}
           </div>
@@ -1647,17 +1629,12 @@
           <div class="hours-box">
             <div class="hours-box-reg">WORKED DAYS</div>
             <div class="hours-box-val">${pSum.workedDaysInRange} / ${data.daysCount}</div>
-            <div class="hours-box-meta">${pSum.flownDaysInRange} flown &middot; ${pSum.scheduledDaysInRange} scheduled</div>
+            <div class="hours-box-meta">${pSum.flownDaysInRange} day${pSum.flownDaysInRange === 1 ? '' : 's'} flown</div>
           </div>
           <div class="hours-box">
             <div class="hours-box-reg">FLYING HOURS</div>
             <div class="hours-box-val">${esc(pSum.totalFlownHhmm)}</div>
             <div class="hours-box-meta">${esc(pSum.totalFlownDecimal)} hrs &middot; ${pSum.flownLegsCount} leg${pSum.flownLegsCount === 1 ? '' : 's'}</div>
-          </div>
-          <div class="hours-box">
-            <div class="hours-box-reg">SCHEDULED SECTORS</div>
-            <div class="hours-box-val" style="color:#5B48D9;">${pSum.scheduledSectorsCount}</div>
-            <div class="hours-box-meta">From /viber schedule</div>
           </div>
           <div class="hours-box" style="${streakCardStyle}">
             <div class="hours-box-reg">CONSECUTIVE STREAK</div>
@@ -1676,13 +1653,7 @@
             const streakLbl = chip.worked
               ? (chip.isAlert ? `⚠ Day ${chip.streakDays}` : `Day ${chip.streakDays}`)
               : 'Off';
-            const srcDot = chip.hasFlown && chip.hasScheduled
-              ? 'F+S'
-              : chip.hasFlown
-                ? 'Flown'
-                : chip.hasScheduled
-                  ? 'Sched'
-                  : 'Rest';
+            const srcDot = chip.worked ? 'Flown' : 'Rest';
             return `
               <div class="duty-day-chip ${cls}" title="${esc(chip.date)} (${esc(srcDot)})">
                 <div>${esc(chip.weekday)}${tag}</div>
@@ -1740,7 +1711,7 @@
       dutyOverviewWrap.style.display = 'block';
       dutyOverviewTitle.textContent = `Pilot Duty Summary (${rangeLabel})`;
       if (summaries.length === 0) {
-        dutyOverviewBody.innerHTML = '<tr><td colspan="6" style="color:var(--ink-soft);">No pilots found in telemetry or /viber schedules yet.</td></tr>';
+        dutyOverviewBody.innerHTML = '<tr><td colspan="5" style="color:var(--ink-soft);">No pilots found in telemetry yet.</td></tr>';
       } else {
         dutyOverviewBody.innerHTML = summaries.map(s => {
           const streakLabel = s.maxStreakDays > 0
@@ -1761,7 +1732,6 @@
               <td><strong>${esc(s.pilot)}</strong></td>
               <td>${s.workedDaysInRange} / ${data.daysCount}</td>
               <td>${s.totalFlownMs > 0 ? `<strong>${esc(s.totalFlownHhmm)}</strong> <span style="color:var(--ink-soft);">(${esc(s.totalFlownDecimal)}h)</span>` : '&mdash;'}</td>
-              <td>${s.scheduledSectorsCount > 0 ? `${s.scheduledSectorsCount} sector${s.scheduledSectorsCount === 1 ? '' : 's'}` : '&mdash;'}</td>
               <td>${streakBadge}${rangeSub}</td>
               <td><button type="button" class="btn" style="padding:4px 10px;font-size:12px;" data-duty-view-pilot="${esc(s.pilot)}">View</button></td>
             </tr>

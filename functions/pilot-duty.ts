@@ -26,18 +26,6 @@ interface PilotDutyEnv extends AuthEnv {
   CRON_SECRET?: string;
 }
 
-interface ViberScheduleRow {
-  id: number;
-  flight_date: string;
-  aircraft: string;
-  pilot_name: string;
-  from_location: string;
-  to_location: string;
-  route_stops_json?: string | null;
-  flight_time: string | null;
-  notes: string | null;
-}
-
 interface FlownLegCompact {
   aircraft: string;
   takeoffNpt: string;
@@ -47,23 +35,12 @@ interface FlownLegCompact {
   tripId: number;
 }
 
-interface ScheduledSectorCompact {
-  id: number;
-  aircraft: string;
-  fromLocation: string;
-  toLocation: string;
-  routeLabel: string;
-  flightTime: string | null;
-  notes: string | null;
-}
-
 interface DayPilotActivity {
   flownMs: number;
   flownLegs: FlownLegCompact[];
   hasFlownSignal: boolean;
-  scheduledSectors: ScheduledSectorCompact[];
   aircraftSet: Set<string>;
-  source: "telemetry" | "google_drive" | "cached_summary" | "scheduled" | "mixed" | "none";
+  source: "telemetry" | "google_drive" | "cached_summary" | "none";
 }
 
 interface PilotStreakSegment {
@@ -71,66 +48,12 @@ interface PilotStreakSegment {
   startDate: string;
   endDate: string;
   hitLookbackCap: boolean;
-  sources: Array<"flown" | "scheduled">;
 }
 
 const CONSECUTIVE_DUTY_ALERT_DAYS = 6;
 const LOOKBACK_DAYS = 14;
 const MAX_RANGE_DAYS = 62;
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
-
-let viberTableReady = false;
-
-async function ensureViberScheduleTable(db: D1Database): Promise<void> {
-  if (viberTableReady) return;
-  await db.batch([
-    db.prepare(`
-      CREATE TABLE IF NOT EXISTS viber_flight_schedules (
-        id               INTEGER PRIMARY KEY AUTOINCREMENT,
-        flight_date      TEXT NOT NULL,
-        aircraft         TEXT NOT NULL,
-        pilot_name       TEXT NOT NULL,
-        from_location    TEXT NOT NULL,
-        to_location      TEXT NOT NULL,
-        route_stops_json TEXT,
-        flight_time      TEXT,
-        notes            TEXT,
-        created_by_name  TEXT,
-        created_at       TEXT NOT NULL,
-        updated_at       TEXT
-      )
-    `),
-    db.prepare(`
-      CREATE INDEX IF NOT EXISTS idx_viber_sched_date
-      ON viber_flight_schedules (flight_date DESC, id ASC)
-    `),
-  ]);
-  try {
-    await db
-      .prepare("ALTER TABLE viber_flight_schedules ADD COLUMN route_stops_json TEXT")
-      .run();
-  } catch {
-    // Column already exists
-  }
-  viberTableReady = true;
-}
-
-function buildScheduledRouteLabel(row: ViberScheduleRow): string {
-  if (row.route_stops_json) {
-    try {
-      const parsed = JSON.parse(row.route_stops_json);
-      if (Array.isArray(parsed)) {
-        const names = parsed
-          .map((s) => (s && typeof s === "object" ? String((s as { name?: unknown }).name ?? "").trim() : ""))
-          .filter(Boolean);
-        if (names.length >= 2) return names.join(" → ");
-      }
-    } catch {
-      // Fallback below
-    }
-  }
-  return `${row.from_location} → ${row.to_location}`;
-}
 
 function constantTimeStrEqual(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
@@ -147,7 +70,6 @@ async function authorizeActor(
 ): Promise<{ allowed: boolean; status: number; error?: string }> {
   await ensureAppTables(env.DB);
   await ensureV2TrackTables(env.DB);
-  await ensureViberScheduleTable(env.DB);
 
   if (isDeveloperAuthorized(request, env)) {
     return { allowed: true, status: 200 };
@@ -222,7 +144,6 @@ function createEmptyActivity(): DayPilotActivity {
     flownMs: 0,
     flownLegs: [],
     hasFlownSignal: false,
-    scheduledSectors: [],
     aircraftSet: new Set<string>(),
     source: "none",
   };
@@ -233,11 +154,7 @@ function resolveActivitySource(
   dayFlownSource: "telemetry" | "google_drive" | "cached_summary"
 ): DayPilotActivity["source"] {
   const hasFlown = activity.hasFlownSignal || activity.flownLegs.length > 0;
-  const hasSched = activity.scheduledSectors.length > 0;
-  if (hasFlown && hasSched) return "mixed";
-  if (hasFlown) return dayFlownSource;
-  if (hasSched) return "scheduled";
-  return "none";
+  return hasFlown ? dayFlownSource : "none";
 }
 
 function extractStreakEndingAt(
@@ -267,34 +184,24 @@ function extractStreakEndingAt(
 function getContiguousStreakSegments(
   allAnalysisDates: string[],
   workedDates: Set<string>,
-  flownDates: Set<string>,
-  scheduledDates: Set<string>,
   analysisStart: string
 ): PilotStreakSegment[] {
   const segments: PilotStreakSegment[] = [];
   let runStart: string | null = null;
   let runEnd: string | null = null;
   let runLen = 0;
-  let hasFlown = false;
-  let hasSched = false;
 
   const flush = () => {
     if (!runStart || !runEnd || runLen === 0) return;
-    const sources: Array<"flown" | "scheduled"> = [];
-    if (hasFlown) sources.push("flown");
-    if (hasSched) sources.push("scheduled");
     segments.push({
       length: runLen,
       startDate: runStart,
       endDate: runEnd,
       hitLookbackCap: runStart === analysisStart,
-      sources,
     });
     runStart = null;
     runEnd = null;
     runLen = 0;
-    hasFlown = false;
-    hasSched = false;
   };
 
   for (const d of allAnalysisDates) {
@@ -302,8 +209,6 @@ function getContiguousStreakSegments(
       if (!runStart) runStart = d;
       runEnd = d;
       runLen += 1;
-      if (flownDates.has(d)) hasFlown = true;
-      if (scheduledDates.has(d)) hasSched = true;
     } else {
       flush();
     }
@@ -317,19 +222,9 @@ function buildPilotAlertMessage(
   streakDays: number,
   startDate: string,
   endDate: string,
-  hitLookbackCap: boolean,
-  sources: Array<"flown" | "scheduled">,
-  todayNpt: string
+  hitLookbackCap: boolean
 ): string {
   const daysText = hitLookbackCap ? `${streakDays}+` : String(streakDays);
-  const includesFuture = endDate > todayNpt;
-  const onlyScheduled = sources.length === 1 && sources[0] === "scheduled";
-  if (onlyScheduled) {
-    return `${pilot} is scheduled for ${daysText} consecutive days straight (${startDate} to ${endDate}).`;
-  }
-  if (includesFuture && sources.includes("scheduled")) {
-    return `${pilot} will work ${daysText} consecutive days straight including scheduled duty (${startDate} to ${endDate}).`;
-  }
   return `${pilot} has worked ${daysText} consecutive days straight (${startDate} to ${endDate}).`;
 }
 
@@ -408,40 +303,6 @@ export const onRequestGet: PagesFunction<PilotDutyEnv> = async (context) => {
       }
     } catch {
       // Non-fatal
-    }
-
-    // Seed pilot list from distinct scheduled pilots (small table)
-    const { results: allSchedPilots } = await env.DB.prepare(
-      "SELECT DISTINCT pilot_name FROM viber_flight_schedules ORDER BY pilot_name ASC"
-    ).all<{ pilot_name: string }>();
-    for (const r of allSchedPilots || []) {
-      registerPilot(r.pilot_name);
-    }
-
-    // 1. Load scheduled flights across entire [analysisStart .. analysisEnd] in one indexed query
-    const { results: schedRows } = await env.DB.prepare(
-      `SELECT id, flight_date, aircraft, pilot_name, from_location, to_location, route_stops_json, flight_time, notes
-       FROM viber_flight_schedules
-       WHERE flight_date >= ? AND flight_date <= ?
-       ORDER BY flight_date ASC, pilot_name ASC, COALESCE(flight_time, '99:99') ASC, id ASC`
-    )
-      .bind(analysisStart, analysisEnd)
-      .all<ViberScheduleRow>();
-
-    for (const row of schedRows || []) {
-      const pKey = registerPilot(row.pilot_name);
-      if (!pKey) continue;
-      const act = getActivity(row.flight_date, pKey);
-      act.scheduledSectors.push({
-        id: row.id,
-        aircraft: row.aircraft,
-        fromLocation: row.from_location,
-        toLocation: row.to_location,
-        routeLabel: buildScheduledRouteLabel(row),
-        flightTime: row.flight_time || null,
-        notes: row.notes || null,
-      });
-      if (row.aircraft) act.aircraftSet.add(row.aircraft);
     }
 
     // Shared Drive archive cache so each purged month is loaded at most once
@@ -629,25 +490,20 @@ export const onRequestGet: PagesFunction<PilotDutyEnv> = async (context) => {
       pilot: string;
       workedDaysInRange: number;
       flownDaysInRange: number;
-      scheduledDaysInRange: number;
       totalFlownMs: number;
       totalFlownHhmm: string;
       totalFlownDecimal: string;
       flownLegsCount: number;
-      scheduledSectorsCount: number;
       maxStreakDays: number;
       streakStartDate: string | null;
       streakEndDate: string | null;
       hitLookbackCap: boolean;
       isSixDayAlert: boolean;
-      alertSources: Array<"flown" | "scheduled">;
       alertMessage: string | null;
       recentStrip: Array<{
         date: string;
         weekday: string;
         worked: boolean;
-        hasFlown: boolean;
-        hasScheduled: boolean;
         streakDays: number;
         isAlert: boolean;
         isToday: boolean;
@@ -661,34 +517,23 @@ export const onRequestGet: PagesFunction<PilotDutyEnv> = async (context) => {
     for (const pKey of sortedPilotKeys) {
       const displayName = pilotNames.get(pKey) || pKey;
       const workedDates = new Set<string>();
-      const flownDates = new Set<string>();
-      const scheduledDates = new Set<string>();
 
       let workedDaysInRange = 0;
-      let flownDaysInRange = 0;
-      let scheduledDaysInRange = 0;
       let totalFlownMs = 0;
       let flownLegsCount = 0;
-      let scheduledSectorsCount = 0;
 
       for (const d of allAnalysisDates) {
         const act = activityByDate.get(d)?.get(pKey);
         if (!act) continue;
         const hasFlown = act.hasFlownSignal || act.flownLegs.length > 0;
-        const hasSched = act.scheduledSectors.length > 0;
-        if (!hasFlown && !hasSched) continue;
+        if (!hasFlown) continue;
 
         workedDates.add(d);
-        if (hasFlown) flownDates.add(d);
-        if (hasSched) scheduledDates.add(d);
 
         if (rangeDateSet.has(d)) {
           workedDaysInRange += 1;
-          if (hasFlown) flownDaysInRange += 1;
-          if (hasSched) scheduledDaysInRange += 1;
           totalFlownMs += act.flownMs;
           flownLegsCount += act.flownLegs.length;
-          scheduledSectorsCount += act.scheduledSectors.length;
         }
       }
 
@@ -698,8 +543,6 @@ export const onRequestGet: PagesFunction<PilotDutyEnv> = async (context) => {
       const segments = getContiguousStreakSegments(
         allAnalysisDates,
         workedDates,
-        flownDates,
-        scheduledDates,
         analysisStart
       );
 
@@ -718,7 +561,6 @@ export const onRequestGet: PagesFunction<PilotDutyEnv> = async (context) => {
 
       const maxStreakDays = bestSegment ? bestSegment.length : 0;
       const isSixDayAlert = maxStreakDays >= CONSECUTIVE_DUTY_ALERT_DAYS;
-      const alertSources = bestSegment ? bestSegment.sources : [];
       const alertMessage =
         isSixDayAlert && bestSegment
           ? buildPilotAlertMessage(
@@ -726,9 +568,7 @@ export const onRequestGet: PagesFunction<PilotDutyEnv> = async (context) => {
               bestSegment.length,
               bestSegment.startDate,
               bestSegment.endDate,
-              bestSegment.hitLookbackCap,
-              bestSegment.sources,
-              todayNpt
+              bestSegment.hitLookbackCap
             )
           : null;
 
@@ -741,8 +581,6 @@ export const onRequestGet: PagesFunction<PilotDutyEnv> = async (context) => {
           date: sd,
           weekday: getWeekdayShort(sd),
           worked: workedDates.has(sd),
-          hasFlown: flownDates.has(sd),
-          hasScheduled: scheduledDates.has(sd),
           streakDays: streak.streakDays,
           isAlert: streak.streakDays >= CONSECUTIVE_DUTY_ALERT_DAYS,
           isToday: sd === todayNpt,
@@ -754,19 +592,16 @@ export const onRequestGet: PagesFunction<PilotDutyEnv> = async (context) => {
       pilotSummaries.push({
         pilot: displayName,
         workedDaysInRange,
-        flownDaysInRange,
-        scheduledDaysInRange,
+        flownDaysInRange: workedDaysInRange,
         totalFlownMs,
         totalFlownHhmm: flownFmt.hhmmText,
         totalFlownDecimal: flownFmt.decimalHours,
         flownLegsCount,
-        scheduledSectorsCount,
         maxStreakDays,
         streakStartDate: bestSegment?.startDate || null,
         streakEndDate: bestSegment?.endDate || null,
         hitLookbackCap: Boolean(bestSegment?.hitLookbackCap),
         isSixDayAlert,
-        alertSources,
         alertMessage,
         recentStrip,
       });
@@ -793,15 +628,12 @@ export const onRequestGet: PagesFunction<PilotDutyEnv> = async (context) => {
       pilot: string | null;
       worked: boolean;
       hasFlown: boolean;
-      hasScheduled: boolean;
       aircrafts: string[];
       flownMs: number;
       flownHhmm: string;
       flownDecimal: string;
       flownLegsCount: number;
       flownLegs: FlownLegCompact[];
-      scheduledSectorsCount: number;
-      scheduledSectors: ScheduledSectorCompact[];
       streakDaysEndingHere: number;
       streakStartDate: string | null;
       hitLookbackCap: boolean;
@@ -820,8 +652,6 @@ export const onRequestGet: PagesFunction<PilotDutyEnv> = async (context) => {
         const displayName = pilotNames.get(selectedPilotKey) || selectedPilotClean;
         const act = activityByDate.get(d)?.get(selectedPilotKey) || createEmptyActivity();
         const hasFlown = act.hasFlownSignal || act.flownLegs.length > 0;
-        const hasSched = act.scheduledSectors.length > 0;
-        const worked = hasFlown || hasSched;
         const workedDates = workedDatesByPilot.get(selectedPilotKey) || new Set<string>();
         const streak = extractStreakEndingAt(workedDates, d, analysisStart);
         const flownFmt = formatDurationParts(act.flownMs);
@@ -833,17 +663,14 @@ export const onRequestGet: PagesFunction<PilotDutyEnv> = async (context) => {
           isTomorrow,
           isFuture,
           pilot: displayName,
-          worked,
+          worked: hasFlown,
           hasFlown,
-          hasScheduled: hasSched,
           aircrafts: Array.from(act.aircraftSet).sort(),
           flownMs: act.flownMs,
           flownHhmm: flownFmt.hhmmText,
           flownDecimal: flownFmt.decimalHours,
           flownLegsCount: act.flownLegs.length,
           flownLegs: act.flownLegs,
-          scheduledSectorsCount: act.scheduledSectors.length,
-          scheduledSectors: act.scheduledSectors,
           streakDaysEndingHere: streak.streakDays,
           streakStartDate: streak.startDate,
           hitLookbackCap: streak.hitLookbackCap,
@@ -856,7 +683,7 @@ export const onRequestGet: PagesFunction<PilotDutyEnv> = async (context) => {
           ? Array.from(dayMap.keys())
               .filter((k) => {
                 const a = dayMap.get(k);
-                return a && (a.hasFlownSignal || a.flownLegs.length > 0 || a.scheduledSectors.length > 0);
+                return a && (a.hasFlownSignal || a.flownLegs.length > 0);
               })
               .sort((a, b) => (pilotNames.get(a) || a).localeCompare(pilotNames.get(b) || b))
           : [];
@@ -871,15 +698,12 @@ export const onRequestGet: PagesFunction<PilotDutyEnv> = async (context) => {
             pilot: null,
             worked: false,
             hasFlown: false,
-            hasScheduled: false,
             aircrafts: [],
             flownMs: 0,
             flownHhmm: "0h 00m",
             flownDecimal: "0.00",
             flownLegsCount: 0,
             flownLegs: [],
-            scheduledSectorsCount: 0,
-            scheduledSectors: [],
             streakDaysEndingHere: 0,
             streakStartDate: null,
             hitLookbackCap: false,
@@ -890,8 +714,6 @@ export const onRequestGet: PagesFunction<PilotDutyEnv> = async (context) => {
           for (const pKey of activeKeys) {
             const act = dayMap!.get(pKey)!;
             const displayName = pilotNames.get(pKey) || pKey;
-            const hasFlown = act.hasFlownSignal || act.flownLegs.length > 0;
-            const hasSched = act.scheduledSectors.length > 0;
             const workedDates = workedDatesByPilot.get(pKey) || new Set<string>();
             const streak = extractStreakEndingAt(workedDates, d, analysisStart);
             const flownFmt = formatDurationParts(act.flownMs);
@@ -904,16 +726,13 @@ export const onRequestGet: PagesFunction<PilotDutyEnv> = async (context) => {
               isFuture,
               pilot: displayName,
               worked: true,
-              hasFlown,
-              hasScheduled: hasSched,
+              hasFlown: true,
               aircrafts: Array.from(act.aircraftSet).sort(),
               flownMs: act.flownMs,
               flownHhmm: flownFmt.hhmmText,
               flownDecimal: flownFmt.decimalHours,
               flownLegsCount: act.flownLegs.length,
               flownLegs: act.flownLegs,
-              scheduledSectorsCount: act.scheduledSectors.length,
-              scheduledSectors: act.scheduledSectors,
               streakDaysEndingHere: streak.streakDays,
               streakStartDate: streak.startDate,
               hitLookbackCap: streak.hitLookbackCap,

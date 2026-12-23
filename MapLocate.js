@@ -3141,8 +3141,8 @@
   const birdsTopSpecies = document.getElementById('birdsTopSpecies');
 
   let birdsVisible = false;
-  let birdsFilter = 'hazard'; // 'hazard' (vultures/eagles/raptors/large soaring) | 'all'
-  let birdsBackDays = 14;
+  let birdsFilter = 'all'; // 'all' (every bird sighting across Nepal) | 'hazard' (vultures/eagles/raptors/large soaring)
+  let birdsBackDays = 30;
   let birdsSelectedSpecies = null;
   const birdsCacheByDays = {};
   let birdsReqSeq = 0;
@@ -3208,20 +3208,20 @@
         source: 'ebird-sightings-source',
         maxzoom: 15,
         paint: {
-          'heatmap-weight': ['interpolate', ['linear'], ['get', 'weight'], 0, 0, 0.2, 0.25, 0.8, 0.7, 1.8, 1],
-          'heatmap-intensity': ['interpolate', ['linear'], ['zoom'], 5, 0.9, 10, 1.4, 14, 1.9],
+          'heatmap-weight': ['interpolate', ['linear'], ['get', 'weight'], 0, 0, 0.2, 0.3, 0.8, 0.75, 1.8, 1],
+          'heatmap-intensity': ['interpolate', ['linear'], ['zoom'], 5, 1.15, 9, 1.5, 14, 2.0],
           'heatmap-color': [
             'interpolate',
             ['linear'],
             ['heatmap-density'],
             0, 'rgba(52,168,83,0)',
-            0.2, 'rgba(52,168,83,0.45)',
-            0.45, 'rgba(251,188,4,0.68)',
-            0.7, 'rgba(249,115,22,0.82)',
-            1, 'rgba(197,34,31,0.92)',
+            0.18, 'rgba(52,168,83,0.48)',
+            0.42, 'rgba(251,188,4,0.72)',
+            0.68, 'rgba(249,115,22,0.85)',
+            1, 'rgba(197,34,31,0.95)',
           ],
-          'heatmap-radius': ['interpolate', ['linear'], ['zoom'], 5, 18, 9, 28, 13, 38],
-          'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], 10, 0.88, 14, 0.45],
+          'heatmap-radius': ['interpolate', ['linear'], ['zoom'], 5, 22, 8, 30, 12, 42],
+          'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], 10, 0.9, 14, 0.45],
         },
       });
     }

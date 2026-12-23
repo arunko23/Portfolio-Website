@@ -38,17 +38,34 @@ interface ClassifiedObs {
   weight: number;
 }
 
-// Major Nepal helicopter hubs/corridors queried alongside nationwide NP recent obs
-// for richer multi-location heatmap density.
+// 20 overlapping 50 km-radius circles tiling ~100% of Nepal (80.0E-88.3E, 26.2N-30.4N)
+// — Far-West, Mid-West, High Himalayas, Central valleys, Terai wetlands, and Far-East.
 const NEPAL_HUBS = [
-  { name: "Kathmandu", lat: 27.7172, lng: 85.3240, dist: 50 },
-  { name: "Pokhara", lat: 28.2096, lng: 83.9856, dist: 50 },
-  { name: "Lukla", lat: 27.6869, lng: 86.7297, dist: 50 },
-  { name: "Chitwan", lat: 27.5291, lng: 84.3542, dist: 50 },
+  { name: "Humla-Api", lat: 29.95, lng: 81.20, dist: 50 },
+  { name: "Dhangadhi-Shuklaphanta", lat: 28.80, lng: 80.50, dist: 50 },
+  { name: "Dipayal-Dadeldhura", lat: 29.30, lng: 80.95, dist: 50 },
+  { name: "Bardia-Nepalgunj", lat: 28.20, lng: 81.50, dist: 50 },
+  { name: "Rara-Mugu", lat: 29.50, lng: 82.10, dist: 50 },
+  { name: "Surkhet-Dailekh", lat: 28.60, lng: 81.70, dist: 50 },
+  { name: "Upper-Dolpa", lat: 29.10, lng: 82.95, dist: 50 },
+  { name: "Dang-Pyuthan", lat: 28.05, lng: 82.55, dist: 50 },
+  { name: "Lumbini-Bhairahawa", lat: 27.55, lng: 83.40, dist: 50 },
+  { name: "Jomsom-Mustang", lat: 28.85, lng: 83.80, dist: 50 },
+  { name: "Pokhara-Annapurna", lat: 28.22, lng: 84.00, dist: 50 },
+  { name: "Manang-Gorkha", lat: 28.65, lng: 84.55, dist: 50 },
+  { name: "Chitwan", lat: 27.55, lng: 84.40, dist: 50 },
+  { name: "Langtang-Rasuwa", lat: 28.25, lng: 85.45, dist: 50 },
+  { name: "Kathmandu", lat: 27.70, lng: 85.32, dist: 50 },
+  { name: "Janakpur-Parsa", lat: 26.85, lng: 85.85, dist: 50 },
+  { name: "Rolwaling-Ramechhap", lat: 27.70, lng: 86.10, dist: 50 },
+  { name: "Lukla-Everest", lat: 27.75, lng: 86.80, dist: 50 },
+  { name: "Koshi-Biratnagar", lat: 26.65, lng: 87.05, dist: 50 },
+  { name: "Taplejung-Ilam-Jhapa", lat: 27.05, lng: 87.85, dist: 50 },
 ] as const;
 
-const CACHE_TTL_SECONDS = 900; // 15 minutes
-const FETCH_TIMEOUT_MS = 8_000;
+const MAX_SPECIES_DETAIL_FETCHES = 25; // 1 + 20 + 25 = 46 subrequests (under CF 50 limit)
+const CACHE_TTL_SECONDS = 1800; // 30 minutes
+const FETCH_TIMEOUT_MS = 10_000;
 
 const CRITICAL_REGEX = /\b(vulture|lammergeier|griffon|condor)\b/i;
 const HIGH_REGEX =
@@ -144,7 +161,7 @@ export const onRequestGet: PagesFunction<EBirdEnv> = async (context) => {
 
     // Edge cache key scoped to backDays (avoids burning eBird API quota)
     const cacheUrl = new URL(request.url);
-    cacheUrl.search = `?back=${backDays}`;
+    cacheUrl.search = `?back=${backDays}&v=3`;
     const cacheKey = new Request(cacheUrl.toString(), { method: "GET" });
     const cache = (caches as unknown as { default?: Cache }).default;
 
@@ -153,15 +170,16 @@ export const onRequestGet: PagesFunction<EBirdEnv> = async (context) => {
       if (cached) return cached;
     }
 
-    const urls = [
+    // Phase 1: Nationwide latest-per-species + 20 regional hubs tiling all of Nepal
+    const phase1Urls = [
       `https://api.ebird.org/v2/data/obs/NP/recent?back=${backDays}&maxResults=10000`,
       ...NEPAL_HUBS.map(
         (h) =>
-          `https://api.ebird.org/v2/data/obs/geo/recent?lat=${h.lat}&lng=${h.lng}&dist=${h.dist}&back=${backDays}&maxResults=500`
+          `https://api.ebird.org/v2/data/obs/geo/recent?lat=${h.lat}&lng=${h.lng}&dist=${h.dist}&back=${backDays}&maxResults=10000`
       ),
     ];
 
-    const settled = await Promise.allSettled(urls.map((u) => fetchEBirdJson(u, token)));
+    const settled = await Promise.allSettled(phase1Urls.map((u) => fetchEBirdJson(u, token)));
     const allRaw: EBirdRawObs[] = [];
     let succeededFeeds = 0;
     let firstError: string | null = null;
@@ -180,6 +198,46 @@ export const onRequestGet: PagesFunction<EBirdEnv> = async (context) => {
         `Could not reach eBird API (${firstError || "upstream error"}).`,
         502
       );
+    }
+
+    // Phase 2: Pull EVERY recent sighting nationwide for all detected vultures & top eagles/raptors
+    // (because /obs/NP/recent returns only 1 record per species across the country).
+    const hazardSpeciesPriority = new Map<string, number>();
+    for (const row of allRaw) {
+      const code = String(row.speciesCode || "").trim();
+      const comName = String(row.comName || "").trim();
+      if (!code || !comName) continue;
+      const sciName = String(row.sciName || "").trim();
+      const { riskTier } = classifyBirdHazard(comName, sciName, Number(row.howMany) || 1);
+      if (riskTier !== "critical" && riskTier !== "high") continue;
+      const isRaptor = /\b(vulture|lammergeier|griffon|eagle|kite|buzzard|hawk|harrier|falcon|kestrel|osprey)\b/i.test(
+        comName
+      );
+      const priority = riskTier === "critical" ? 3 : isRaptor ? 2 : 1;
+      const prev = hazardSpeciesPriority.get(code) || 0;
+      if (priority > prev) hazardSpeciesPriority.set(code, priority);
+    }
+
+    const detailCodes = Array.from(hazardSpeciesPriority.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, MAX_SPECIES_DETAIL_FETCHES)
+      .map(([code]) => code);
+
+    if (detailCodes.length > 0) {
+      const phase2Settled = await Promise.allSettled(
+        detailCodes.map((code) =>
+          fetchEBirdJson(
+            `https://api.ebird.org/v2/data/obs/NP/recent/${encodeURIComponent(code)}?back=${backDays}&maxResults=1000`,
+            token
+          )
+        )
+      );
+      for (const r of phase2Settled) {
+        if (r.status === "fulfilled") {
+          succeededFeeds += 1;
+          allRaw.push(...r.value);
+        }
+      }
     }
 
     const dedup = new Map<string, ClassifiedObs>();

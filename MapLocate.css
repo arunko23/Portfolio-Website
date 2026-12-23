@@ -124,6 +124,7 @@
   .gm-chip.active#birdStrikeModeBtn { background: #E37400; color: #fff; }
   .gm-chip.active#htLineModeBtn { background: var(--red); color: #fff; }
   .gm-chip.active#kmzToggleBtn { background: #B06000; color: #fff; }
+  .gm-chip.active#birdsHeatmapBtn { background: #C2410C; color: #fff; }
 
   /* ── Top-Right Google Maps Pills ── */
   .gm-top-right {
@@ -1066,3 +1067,149 @@
   .account-details { margin: 10px 0 16px; display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; }
   .account-row { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); }
   .account-row-label { color: var(--ink-soft); font-weight: 500; }
+
+  /* ── eBird Hazard Heatmap Floating Bar ── */
+  .birds-floating-bar {
+    pointer-events: auto;
+    width: 100%;
+    max-width: 390px;
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(8px);
+    border: 1px solid var(--line);
+    border-left: 4px solid #C2410C;
+    border-radius: 14px;
+    padding: 10px 12px;
+    box-shadow: 0 4px 16px rgba(32, 33, 36, 0.16);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .birds-bar-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .birds-bar-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .birds-bar-title.is-error {
+    color: var(--red);
+  }
+  .birds-bar-controls {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .birds-seg-group {
+    display: inline-flex;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    overflow: hidden;
+    background: #F1F3F4;
+  }
+  .birds-seg-btn {
+    border: none;
+    background: transparent;
+    color: var(--ink-soft);
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 4px 10px;
+    cursor: pointer;
+    font-family: inherit;
+    transition: background .15s, color .15s;
+  }
+  #birdsRefreshBtn {
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: #fff;
+    padding: 4px 9px;
+  }
+  .birds-seg-btn:hover { background: #E8EAED; color: var(--ink); }
+  .birds-seg-btn.active { background: #C2410C; color: #fff; }
+  .birds-legend-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-size: 11px;
+    color: var(--ink-soft);
+  }
+  .birds-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-weight: 500;
+  }
+  .birds-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    display: inline-block;
+    border: 1.5px solid #fff;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);
+  }
+  .birds-dot.critical { background: #C5221F; }
+  .birds-dot.high { background: #E37400; }
+  .birds-legend-grad {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin-left: auto;
+  }
+  .birds-grad-bar {
+    width: 58px;
+    height: 7px;
+    border-radius: 999px;
+    display: inline-block;
+    background: linear-gradient(90deg, #34A853 0%, #FBBC04 45%, #F97316 72%, #C5221F 100%);
+  }
+  .birds-top-list {
+    display: flex;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+  .birds-species-chip {
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: #fff;
+    color: var(--ink);
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 3px 8px;
+    cursor: pointer;
+    font-family: inherit;
+    transition: background .15s, border-color .15s;
+  }
+  .birds-species-chip.critical {
+    border-color: #F5C2C0;
+    background: #FCE8E6;
+    color: #9A1B19;
+  }
+  .birds-species-chip.high {
+    border-color: #FAD2A1;
+    background: #FEF3E2;
+    color: #9A4A00;
+  }
+  .birds-species-chip:hover { filter: brightness(0.95); }
+  .birds-tier-badge {
+    display: inline-block;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 999px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    margin-bottom: 4px;
+  }
+  .birds-tier-badge.critical { background: #FCE8E6; color: #C5221F; }
+  .birds-tier-badge.high { background: #FEF3E2; color: #C2410C; }
+  .birds-tier-badge.moderate { background: #FEF7E0; color: #B06000; }
+  .birds-tier-badge.low { background: #F1F3F4; color: #5F6368; }
+  @media (max-width: 640px) {
+    .birds-floating-bar { max-width: calc(100vw - 24px); }
+  }

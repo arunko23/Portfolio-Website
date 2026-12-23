@@ -128,6 +128,7 @@
         reapplyHtLayers();
         if (typeof reapplyKmzLayers === 'function') reapplyKmzLayers();
         if (typeof reapplyAircraftLayers === 'function') reapplyAircraftLayers();
+        if (typeof reapplyBirdsLayers === 'function') reapplyBirdsLayers();
       });
     });
   }
@@ -3128,6 +3129,314 @@
   document.querySelectorAll('.asst-chip').forEach((chip) => {
     chip.addEventListener('click', () => {
       handleAssistantQuery(chip.getAttribute('data-q') || chip.textContent);
+    });
+  });
+
+  // ── eBird Live Bird Hazard Heatmap ──
+  const birdsHeatmapBtn = document.getElementById('birdsHeatmapBtn');
+  const birdsFloatingBar = document.getElementById('birdsFloatingBar');
+  const birdsBarStatus = document.getElementById('birdsBarStatus');
+  const birdsBarCloseBtn = document.getElementById('birdsBarCloseBtn');
+  const birdsRefreshBtn = document.getElementById('birdsRefreshBtn');
+  const birdsTopSpecies = document.getElementById('birdsTopSpecies');
+
+  let birdsVisible = false;
+  let birdsFilter = 'hazard'; // 'hazard' (vultures/eagles/raptors/large soaring) | 'all'
+  let birdsBackDays = 14;
+  let birdsSelectedSpecies = null;
+  const birdsCacheByDays = {};
+  let birdsReqSeq = 0;
+
+  function getActiveBirdsData() {
+    return birdsCacheByDays[birdsBackDays] || null;
+  }
+
+  function getFilteredBirdObservations() {
+    const data = getActiveBirdsData();
+    if (!data || !Array.isArray(data.observations)) return [];
+    let list = data.observations;
+    if (birdsFilter === 'hazard') {
+      list = list.filter(o => o.riskTier === 'critical' || o.riskTier === 'high');
+    }
+    if (birdsSelectedSpecies) {
+      list = list.filter(o => o.speciesCode === birdsSelectedSpecies);
+    }
+    return list;
+  }
+
+  function buildBirdsGeoJson() {
+    const obs = getFilteredBirdObservations();
+    return {
+      type: 'FeatureCollection',
+      features: obs.map(o => ({
+        type: 'Feature',
+        properties: {
+          id: o.id,
+          speciesCode: o.speciesCode,
+          comName: o.comName,
+          sciName: o.sciName,
+          locName: o.locName,
+          obsDt: o.obsDt,
+          howMany: o.howMany,
+          subId: o.subId || '',
+          riskTier: o.riskTier,
+          riskCategory: o.riskCategory,
+          weight: o.weight,
+          lat: o.lat,
+          lng: o.lng,
+        },
+        geometry: {
+          type: 'Point',
+          coordinates: [o.lng, o.lat],
+        },
+      })),
+    };
+  }
+
+  function ensureBirdsLayers() {
+    if (!map.getSource('ebird-sightings-source')) {
+      map.addSource('ebird-sightings-source', {
+        type: 'geojson',
+        data: { type: 'FeatureCollection', features: [] },
+      });
+    }
+
+    if (!map.getLayer('ebird-heatmap-layer')) {
+      map.addLayer({
+        id: 'ebird-heatmap-layer',
+        type: 'heatmap',
+        source: 'ebird-sightings-source',
+        maxzoom: 15,
+        paint: {
+          'heatmap-weight': ['interpolate', ['linear'], ['get', 'weight'], 0, 0, 0.2, 0.25, 0.8, 0.7, 1.8, 1],
+          'heatmap-intensity': ['interpolate', ['linear'], ['zoom'], 5, 0.9, 10, 1.4, 14, 1.9],
+          'heatmap-color': [
+            'interpolate',
+            ['linear'],
+            ['heatmap-density'],
+            0, 'rgba(52,168,83,0)',
+            0.2, 'rgba(52,168,83,0.45)',
+            0.45, 'rgba(251,188,4,0.68)',
+            0.7, 'rgba(249,115,22,0.82)',
+            1, 'rgba(197,34,31,0.92)',
+          ],
+          'heatmap-radius': ['interpolate', ['linear'], ['zoom'], 5, 18, 9, 28, 13, 38],
+          'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], 10, 0.88, 14, 0.45],
+        },
+      });
+    }
+
+    if (!map.getLayer('ebird-points-layer')) {
+      map.addLayer({
+        id: 'ebird-points-layer',
+        type: 'circle',
+        source: 'ebird-sightings-source',
+        minzoom: 6,
+        paint: {
+          'circle-radius': [
+            'match',
+            ['get', 'riskTier'],
+            'critical', 7.5,
+            'high', 6,
+            'moderate', 4.5,
+            3.5,
+          ],
+          'circle-color': [
+            'match',
+            ['get', 'riskTier'],
+            'critical', '#C5221F',
+            'high', '#E37400',
+            'moderate', '#FBBC04',
+            '#34A853',
+          ],
+          'circle-stroke-color': '#FFFFFF',
+          'circle-stroke-width': [
+            'match',
+            ['get', 'riskTier'],
+            'critical', 2,
+            'high', 1.6,
+            1,
+          ],
+          'circle-opacity': [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            6, ['match', ['get', 'riskTier'], 'critical', 0.95, 'high', 0.85, 0],
+            9, ['match', ['get', 'riskTier'], 'critical', 1, 'high', 0.95, 'moderate', 0.65, 0.35],
+          ],
+        },
+      });
+
+      map.on('click', 'ebird-points-layer', (e) => {
+        if (!e.features || !e.features.length) return;
+        const p = e.features[0].properties;
+        const tierLabel = p.riskTier === 'critical'
+          ? 'Critical · Vulture'
+          : p.riskTier === 'high'
+            ? 'High · Raptor / Large Bird'
+            : p.riskTier === 'moderate'
+              ? 'Moderate Risk'
+              : 'General Sighting';
+        const checklistUrl = p.subId ? `https://ebird.org/checklist/${encodeURIComponent(p.subId)}` : '';
+        new maplibregl.Popup({ offset: 10, closeButton: false })
+          .setLngLat(e.lngLat)
+          .setHTML(`
+            <div class="pop-wrap">
+              <button type="button" class="pop-close" onclick="this.closest('.maplibregl-popup').remove()" title="Close">✕</button>
+              <span class="birds-tier-badge ${escapeHtml(p.riskTier)}">${escapeHtml(tierLabel)}</span>
+              <p class="pop-title" style="font-size:14.5px;margin-top:2px;">🦅 ${escapeHtml(p.comName)}</p>
+              ${p.sciName ? `<p class="pop-pic" style="font-style:italic;margin-bottom:4px;">${escapeHtml(p.sciName)}</p>` : ''}
+              <div class="pop-row"><span class="pop-label">Category</span><span class="pop-val">${escapeHtml(p.riskCategory)}</span></div>
+              <div class="pop-row"><span class="pop-label">Count</span><span class="pop-val">${escapeHtml(String(p.howMany || 1))}</span></div>
+              <div class="pop-row"><span class="pop-label">Location</span><span class="pop-val">${escapeHtml(p.locName)}</span></div>
+              ${p.obsDt ? `<div class="pop-row"><span class="pop-label">Seen</span><span class="pop-val">${escapeHtml(p.obsDt)}</span></div>` : ''}
+              <p class="pop-coords">${Number(p.lat).toFixed(4)}, ${Number(p.lng).toFixed(4)}</p>
+              ${checklistUrl ? `<div class="pop-actions" style="margin-bottom:0;"><a href="${escapeHtml(checklistUrl)}" target="_blank" rel="noopener" class="pop-btn pop-btn-edit" style="text-align:center;text-decoration:none;">View on eBird ↗</a></div>` : ''}
+            </div>
+          `)
+          .addTo(map);
+      });
+      map.on('mouseenter', 'ebird-points-layer', () => { map.getCanvas().style.cursor = 'pointer'; });
+      map.on('mouseleave', 'ebird-points-layer', () => { map.getCanvas().style.cursor = ''; });
+    }
+  }
+
+  function updateBirdsLayerData() {
+    ensureBirdsLayers();
+    const src = map.getSource('ebird-sightings-source');
+    if (src) src.setData(buildBirdsGeoJson());
+    const vis = birdsVisible ? 'visible' : 'none';
+    if (map.getLayer('ebird-heatmap-layer')) {
+      map.setLayoutProperty('ebird-heatmap-layer', 'visibility', vis);
+    }
+    if (map.getLayer('ebird-points-layer')) {
+      map.setLayoutProperty('ebird-points-layer', 'visibility', vis);
+    }
+  }
+
+  function reapplyBirdsLayers() {
+    if (!birdsVisible && !getActiveBirdsData()) return;
+    ensureBirdsLayers();
+    updateBirdsLayerData();
+  }
+
+  function renderBirdsBar() {
+    const data = getActiveBirdsData();
+    if (!data) return;
+    const s = data.summary || {};
+    birdsBarStatus.classList.remove('is-error');
+    if (birdsSelectedSpecies) {
+      const sp = (data.topHazardSpecies || []).find(t => t.speciesCode === birdsSelectedSpecies);
+      birdsBarStatus.textContent = sp
+        ? `🦅 ${sp.comName}: ${sp.sightings} sighting${sp.sightings === 1 ? '' : 's'} (${sp.totalBirds} birds) · tap again to clear`
+        : `🦅 Filtered species · ${data.backDays}d`;
+    } else if (birdsFilter === 'hazard') {
+      birdsBarStatus.textContent = `🦅 ${s.critical || 0} vulture · ${s.high || 0} eagle/raptor sightings (${data.backDays}d)`;
+    } else {
+      birdsBarStatus.textContent = `🦅 ${s.total || 0} total Nepal sightings (${s.critical || 0} vulture, ${s.high || 0} eagle/raptor)`;
+    }
+
+    const top = (data.topHazardSpecies || []).slice(0, 6);
+    if (top.length === 0) {
+      birdsTopSpecies.innerHTML = '';
+      return;
+    }
+    birdsTopSpecies.innerHTML = top.map(sp => {
+      const activeOutline = birdsSelectedSpecies === sp.speciesCode ? 'outline:2px solid #202124;' : '';
+      return `<button type="button" class="birds-species-chip ${escapeHtml(sp.riskTier)}" style="${activeOutline}" data-bird-sp="${escapeHtml(sp.speciesCode)}" data-bird-lat="${sp.lat}" data-bird-lng="${sp.lng}" title="${escapeHtml(sp.riskCategory)} — click to focus">${escapeHtml(sp.comName)} (${sp.sightings})</button>`;
+    }).join('');
+
+    birdsTopSpecies.querySelectorAll('button[data-bird-sp]').forEach(chip => {
+      chip.addEventListener('click', () => {
+        const code = chip.getAttribute('data-bird-sp');
+        if (birdsSelectedSpecies === code) {
+          birdsSelectedSpecies = null;
+        } else {
+          birdsSelectedSpecies = code;
+          const lat = Number(chip.getAttribute('data-bird-lat'));
+          const lng = Number(chip.getAttribute('data-bird-lng'));
+          if (Number.isFinite(lat) && Number.isFinite(lng)) {
+            map.flyTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), 10), essential: true });
+          }
+        }
+        updateBirdsLayerData();
+        renderBirdsBar();
+      });
+    });
+  }
+
+  async function loadEbirdSightings(forceRefresh) {
+    if (!forceRefresh && birdsCacheByDays[birdsBackDays]) {
+      updateBirdsLayerData();
+      renderBirdsBar();
+      return;
+    }
+    const reqId = ++birdsReqSeq;
+    birdsBarStatus.classList.remove('is-error');
+    birdsBarStatus.textContent = `🦅 Loading Nepal bird sightings (${birdsBackDays}d)…`;
+    if (birdsRefreshBtn) birdsRefreshBtn.disabled = true;
+    try {
+      const qs = new URLSearchParams({ back: String(birdsBackDays) });
+      if (forceRefresh) qs.set('refresh', '1');
+      const res = await fetch('/ebird?' + qs.toString());
+      const data = await res.json().catch(() => ({}));
+      if (reqId !== birdsReqSeq) return;
+      if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+      birdsCacheByDays[birdsBackDays] = data;
+      updateBirdsLayerData();
+      renderBirdsBar();
+    } catch (err) {
+      if (reqId !== birdsReqSeq) return;
+      birdsBarStatus.classList.add('is-error');
+      birdsBarStatus.textContent = '⚠ ' + (err.message || 'Failed to load eBird data');
+      birdsTopSpecies.innerHTML = '';
+    } finally {
+      if (reqId === birdsReqSeq && birdsRefreshBtn) {
+        birdsRefreshBtn.disabled = false;
+      }
+    }
+  }
+
+  function setBirdsVisible(show) {
+    birdsVisible = show;
+    if (birdsHeatmapBtn) birdsHeatmapBtn.classList.toggle('active', show);
+    if (birdsFloatingBar) birdsFloatingBar.style.display = show ? 'flex' : 'none';
+    if (show) {
+      loadEbirdSightings(false);
+    } else {
+      updateBirdsLayerData();
+    }
+  }
+
+  if (birdsHeatmapBtn) {
+    birdsHeatmapBtn.addEventListener('click', () => setBirdsVisible(!birdsVisible));
+  }
+  if (birdsBarCloseBtn) {
+    birdsBarCloseBtn.addEventListener('click', () => setBirdsVisible(false));
+  }
+  if (birdsRefreshBtn) {
+    birdsRefreshBtn.addEventListener('click', () => loadEbirdSightings(true));
+  }
+  document.querySelectorAll('button[data-birds-filter]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      birdsFilter = btn.getAttribute('data-birds-filter') || 'hazard';
+      birdsSelectedSpecies = null;
+      document.querySelectorAll('button[data-birds-filter]').forEach(b => {
+        b.classList.toggle('active', b === btn);
+      });
+      updateBirdsLayerData();
+      renderBirdsBar();
+    });
+  });
+  document.querySelectorAll('button[data-birds-days]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const nextDays = Number(btn.getAttribute('data-birds-days') || '14');
+      birdsBackDays = nextDays;
+      birdsSelectedSpecies = null;
+      document.querySelectorAll('button[data-birds-days]').forEach(b => {
+        b.classList.toggle('active', b === btn);
+      });
+      loadEbirdSightings(false);
     });
   });
 

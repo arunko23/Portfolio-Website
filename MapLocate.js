@@ -3136,11 +3136,14 @@
   const birdsHeatmapBtn = document.getElementById('birdsHeatmapBtn');
   const birdsFloatingBar = document.getElementById('birdsFloatingBar');
   const birdsBarStatus = document.getElementById('birdsBarStatus');
+  const birdsBarMinBtn = document.getElementById('birdsBarMinBtn');
   const birdsBarCloseBtn = document.getElementById('birdsBarCloseBtn');
   const birdsRefreshBtn = document.getElementById('birdsRefreshBtn');
   const birdsTopSpecies = document.getElementById('birdsTopSpecies');
 
   let birdsVisible = false;
+  let birdsMinimized = false;
+  let birdsAutoMinimizedOnce = false;
   let birdsFilter = 'all'; // 'all' (every bird sighting across Nepal) | 'hazard' (vultures/eagles/raptors/large soaring)
   let birdsBackDays = 30;
   let birdsSelectedSpecies = null;
@@ -3397,11 +3400,25 @@
     }
   }
 
+  function setBirdsMinimized(min) {
+    birdsMinimized = Boolean(min);
+    if (birdsFloatingBar) birdsFloatingBar.classList.toggle('is-minimized', birdsMinimized);
+    if (birdsBarMinBtn) {
+      birdsBarMinBtn.textContent = birdsMinimized ? '+' : '−';
+      birdsBarMinBtn.title = birdsMinimized ? 'Expand controls' : 'Minimize';
+      birdsBarMinBtn.setAttribute('aria-label', birdsMinimized ? 'Expand birds panel' : 'Minimize birds panel');
+    }
+  }
+
   function setBirdsVisible(show) {
     birdsVisible = show;
     if (birdsHeatmapBtn) birdsHeatmapBtn.classList.toggle('active', show);
     if (birdsFloatingBar) birdsFloatingBar.style.display = show ? 'flex' : 'none';
     if (show) {
+      if (!birdsAutoMinimizedOnce && window.innerWidth <= MOBILE_BREAKPOINT) {
+        setBirdsMinimized(true);
+        birdsAutoMinimizedOnce = true;
+      }
       loadEbirdSightings(false);
     } else {
       updateBirdsLayerData();
@@ -3410,6 +3427,12 @@
 
   if (birdsHeatmapBtn) {
     birdsHeatmapBtn.addEventListener('click', () => setBirdsVisible(!birdsVisible));
+  }
+  if (birdsBarMinBtn) {
+    birdsBarMinBtn.addEventListener('click', () => setBirdsMinimized(!birdsMinimized));
+  }
+  if (birdsBarStatus) {
+    birdsBarStatus.addEventListener('click', () => setBirdsMinimized(!birdsMinimized));
   }
   if (birdsBarCloseBtn) {
     birdsBarCloseBtn.addEventListener('click', () => setBirdsVisible(false));

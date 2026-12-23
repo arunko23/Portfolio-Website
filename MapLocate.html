@@ -10,7 +10,7 @@
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="MapLocate.css?v=28" />
+<link rel="stylesheet" href="MapLocate.css?v=29" />
 </head>
 <body>
 
@@ -96,27 +96,32 @@
     <!-- Compact floating Birds Heatmap filter & legend bar -->
     <div class="birds-floating-bar" id="birdsFloatingBar" style="display:none;">
       <div class="birds-bar-top">
-        <span class="birds-bar-title" id="birdsBarStatus">🦅 Loading Nepal bird sightings…</span>
-        <button type="button" class="ht-bar-btn danger" id="birdsBarCloseBtn" title="Hide birds layer">✕</button>
-      </div>
-      <div class="birds-bar-controls">
-        <div class="birds-seg-group">
-          <button type="button" class="birds-seg-btn" data-birds-filter="hazard">Vultures &amp; Eagles</button>
-          <button type="button" class="birds-seg-btn active" data-birds-filter="all">All Birds</button>
+        <span class="birds-bar-title" id="birdsBarStatus" title="Tap to minimize or expand">🦅 Loading Nepal bird sightings…</span>
+        <div class="birds-bar-actions">
+          <button type="button" class="ht-bar-btn" id="birdsBarMinBtn" title="Minimize" aria-label="Minimize birds panel">−</button>
+          <button type="button" class="ht-bar-btn danger" id="birdsBarCloseBtn" title="Hide birds layer" aria-label="Hide birds layer">✕</button>
         </div>
-        <div class="birds-seg-group">
-          <button type="button" class="birds-seg-btn" data-birds-days="7">7d</button>
-          <button type="button" class="birds-seg-btn" data-birds-days="14">14d</button>
-          <button type="button" class="birds-seg-btn active" data-birds-days="30">30d</button>
+      </div>
+      <div class="birds-bar-body" id="birdsBarBody">
+        <div class="birds-bar-controls">
+          <div class="birds-seg-group">
+            <button type="button" class="birds-seg-btn" data-birds-filter="hazard">Vultures &amp; Eagles</button>
+            <button type="button" class="birds-seg-btn active" data-birds-filter="all">All Birds</button>
+          </div>
+          <div class="birds-seg-group">
+            <button type="button" class="birds-seg-btn" data-birds-days="7">7d</button>
+            <button type="button" class="birds-seg-btn" data-birds-days="14">14d</button>
+            <button type="button" class="birds-seg-btn active" data-birds-days="30">30d</button>
+          </div>
+          <button type="button" class="birds-seg-btn" id="birdsRefreshBtn" title="Refresh eBird sightings">↻</button>
         </div>
-        <button type="button" class="birds-seg-btn" id="birdsRefreshBtn" title="Refresh eBird sightings">↻</button>
+        <div class="birds-legend-row">
+          <span class="birds-legend-item"><span class="birds-dot critical"></span>Vulture</span>
+          <span class="birds-legend-item"><span class="birds-dot high"></span>Eagle / Raptor</span>
+          <span class="birds-legend-grad"><span>Low</span><i class="birds-grad-bar"></i><span>High</span></span>
+        </div>
+        <div class="birds-top-list" id="birdsTopSpecies"></div>
       </div>
-      <div class="birds-legend-row">
-        <span class="birds-legend-item"><span class="birds-dot critical"></span>Vulture</span>
-        <span class="birds-legend-item"><span class="birds-dot high"></span>Eagle / Raptor</span>
-        <span class="birds-legend-grad"><span>Low</span><i class="birds-grad-bar"></i><span>High</span></span>
-      </div>
-      <div class="birds-top-list" id="birdsTopSpecies"></div>
     </div>
 
     <!-- Compact floating HT bar shown when HT mode is active and drawer is minimized -->
@@ -511,6 +516,6 @@
 </div>
 
 <script src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
-<script src="MapLocate.js?v=31"></script>
+<script src="MapLocate.js?v=32"></script>
 </body>
 </html>

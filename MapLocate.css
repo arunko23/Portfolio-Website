@@ -1093,10 +1093,37 @@
     justify-content: space-between;
     gap: 8px;
   }
+  .birds-bar-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+  }
   .birds-bar-title {
     font-size: 12.5px;
     font-weight: 600;
     color: var(--ink);
+    cursor: pointer;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .birds-bar-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .birds-floating-bar.is-minimized {
+    padding: 7px 10px;
+    gap: 0;
+  }
+  .birds-floating-bar.is-minimized .birds-bar-body {
+    display: none;
+  }
+  .birds-floating-bar.is-minimized .birds-bar-title {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 12px;
   }
   .birds-bar-title.is-error {
     color: var(--red);
@@ -1214,5 +1241,18 @@
   .birds-tier-badge.moderate { background: #FEF7E0; color: #B06000; }
   .birds-tier-badge.low { background: #F1F3F4; color: #5F6368; }
   @media (max-width: 640px) {
-    .birds-floating-bar { max-width: calc(100vw - 24px); }
+    .birds-floating-bar {
+      max-width: calc(100vw - 16px);
+      padding: 8px 10px;
+      gap: 6px;
+    }
+    .birds-top-list {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+      padding-bottom: 2px;
+    }
+    .birds-top-list::-webkit-scrollbar { display: none; }
+    .birds-species-chip { flex-shrink: 0; white-space: nowrap; }
   }

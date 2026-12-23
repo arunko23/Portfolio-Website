@@ -628,7 +628,6 @@
               <th id="dutyPilotColHeader">Pilot</th>
               <th>Status</th>
               <th>Aircraft</th>
-              <th>Flights / Sectors</th>
               <th>Hours</th>
               <th>Streak</th>
             </tr>
@@ -1540,28 +1539,6 @@
     return '<span class="pill scheduled">Scheduled</span>';
   }
 
-  function renderDutyLegsCell(row) {
-    if (!row.worked) return '<span style="color:var(--ink-soft);">&mdash;</span>';
-    const items = [];
-    for (const leg of (row.flownLegs || [])) {
-      items.push(
-        `<div><span class="duty-leg-tag flown">Flown</span><strong>${esc(leg.aircraft)}</strong> ${esc(leg.takeoffNpt)}&rarr;${esc(leg.landingNpt)} <span style="color:var(--ink-soft);">(${esc(leg.durationText)})</span></div>`
-      );
-    }
-    if ((row.flownLegs || []).length === 0 && row.hasFlown) {
-      items.push(`<div><span class="duty-leg-tag flown">Flown</span>Recorded flight activity</div>`);
-    }
-    for (const s of (row.scheduledSectors || [])) {
-      const tPart = s.flightTime ? `[${esc(s.flightTime)}] ` : '';
-      const nPart = s.notes ? ` <span style="color:var(--ink-soft);">(${esc(s.notes)})</span>` : '';
-      const routeText = s.routeLabel ? esc(s.routeLabel) : `${esc(s.fromLocation)}&rarr;${esc(s.toLocation)}`;
-      items.push(
-        `<div><span class="duty-leg-tag sched">Sched</span>${tPart}<strong>${esc(s.aircraft)}</strong> ${routeText}${nPart}</div>`
-      );
-    }
-    return `<div class="duty-legs-list">${items.join('')}</div>`;
-  }
-
   function renderPilotDuty(data) {
     const threshold = Number(data.alertThresholdDays || 6);
     const pilots = data.pilots || [];
@@ -1720,7 +1697,7 @@
 
       dutyDailyTitle.textContent = `Daily Breakdown — ${selectedPilot} (${rangeLabel})`;
       if (dailyRows.length === 0) {
-        dutyDailyBody.innerHTML = '<tr><td colspan="6" style="color:var(--ink-soft);">No days to display.</td></tr>';
+        dutyDailyBody.innerHTML = '<tr><td colspan="5" style="color:var(--ink-soft);">No days to display.</td></tr>';
       } else {
         dutyDailyBody.innerHTML = dailyRows.map(row => {
           const trClass = row.isStreakAlert
@@ -1745,7 +1722,6 @@
               <td style="white-space:nowrap;"><strong>${esc(row.date)}</strong> <span style="color:var(--ink-soft);">(${esc(row.weekday)})</span>${dayTag}</td>
               <td>${renderDutyStatusPill(row)}</td>
               <td>${row.aircrafts.length > 0 ? esc(row.aircrafts.join(', ')) : '&mdash;'}</td>
-              <td>${renderDutyLegsCell(row)}</td>
               <td style="white-space:nowrap;">${row.flownMs > 0 ? `<strong>${esc(row.flownHhmm)}</strong> <span style="color:var(--ink-soft);">(${esc(row.flownDecimal)}h)</span>` : '&mdash;'}</td>
               <td style="white-space:nowrap;">${streakCell}</td>
             </tr>
@@ -1791,7 +1767,7 @@
 
       dutyDailyTitle.textContent = `Daily Breakdown — All Pilots (${rangeLabel})`;
       if (dailyRows.length === 0) {
-        dutyDailyBody.innerHTML = '<tr><td colspan="7" style="color:var(--ink-soft);">No pilot duty recorded for this date range.</td></tr>';
+        dutyDailyBody.innerHTML = '<tr><td colspan="6" style="color:var(--ink-soft);">No pilot duty recorded for this date range.</td></tr>';
       } else {
         dutyDailyBody.innerHTML = dailyRows.map(row => {
           const trClass = row.isStreakAlert
@@ -1820,7 +1796,6 @@
               <td>${pilotCell}</td>
               <td>${renderDutyStatusPill(row)}</td>
               <td>${row.aircrafts.length > 0 ? esc(row.aircrafts.join(', ')) : '&mdash;'}</td>
-              <td>${renderDutyLegsCell(row)}</td>
               <td style="white-space:nowrap;">${row.flownMs > 0 ? `<strong>${esc(row.flownHhmm)}</strong> <span style="color:var(--ink-soft);">(${esc(row.flownDecimal)}h)</span>` : '&mdash;'}</td>
               <td style="white-space:nowrap;">${streakCell}</td>
             </tr>

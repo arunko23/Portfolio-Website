@@ -587,6 +587,7 @@
           <button type="button" class="btn btn-primary" id="dutyLoadRangeBtn">Load Range</button>
           <button type="button" class="btn active-mode" data-duty-preset="today">Today</button>
           <button type="button" class="btn" data-duty-preset="tomorrow">Tomorrow</button>
+          <button type="button" class="btn" data-duty-preset="last-7-days">Last 7 Days</button>
           <button type="button" class="btn" data-duty-preset="this-week">This Week</button>
           <button type="button" class="btn" id="dutyRefreshBtn">↻ Refresh</button>
         </div>
@@ -1487,6 +1488,9 @@
       const tom = shiftNptDateStr(today, 1);
       dutyStartDate = tom;
       dutyEndDate = tom;
+    } else if (mode === 'last-7-days') {
+      dutyStartDate = shiftNptDateStr(today, -6);
+      dutyEndDate = today;
     } else if (mode === 'this-week') {
       const [y, m, d] = today.split('-').map(Number);
       const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
@@ -1856,8 +1860,10 @@
     const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
     const weekStart = shiftNptDateStr(today, -dow);
     const weekEnd = shiftNptDateStr(weekStart, 6);
+    const last7Start = shiftNptDateStr(today, -6);
     if (startVal === today && endVal === today) setDutyPresetActive('today');
     else if (startVal === tomorrow && endVal === tomorrow) setDutyPresetActive('tomorrow');
+    else if (startVal === last7Start && endVal === today) setDutyPresetActive('last-7-days');
     else if (startVal === weekStart && endVal === weekEnd) setDutyPresetActive('this-week');
     else setDutyPresetActive('custom');
   }

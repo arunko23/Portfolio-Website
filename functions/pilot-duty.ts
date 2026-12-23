@@ -493,116 +493,122 @@ export const onRequestGet: PagesFunction<PilotDutyEnv> = async (context) => {
     }
 
     // 3. Load lightweight pilot-presence data for lookback days [analysisStart .. min(lookbackEnd, todayNpt)]
+    // Always prefer live D1 telemetry over cached daily_flight_reports so stale/partial email
+    // snapshots never hide flights that appear when viewing the same date in a wider range.
     const lookbackCapEnd = lookbackEnd < todayNpt ? lookbackEnd : todayNpt;
     if (analysisStart <= lookbackCapEnd) {
       const lookbackDates = enumerateNptDates(analysisStart, lookbackCapEnd, LOOKBACK_DAYS + 2);
-      const remainingDates = new Set<string>(lookbackDates);
+      const fallbackDates = new Set<string>(lookbackDates);
 
-      // 3a. Reuse cached daily_flight_reports summaries first (1 indexed range read, tiny row count)
-      const { results: cachedReports } = await env.DB.prepare(
-        `SELECT report_date, summary_json
-         FROM daily_flight_reports
-         WHERE report_date >= ? AND report_date <= ? AND length(report_date) = 10`
-      )
-        .bind(analysisStart, lookbackCapEnd)
-        .all<{ report_date: string; summary_json: string }>();
+      const monthsNeeded = Array.from(new Set(lookbackDates.map((d) => d.slice(0, 7))));
+      const monthHasD1 = new Map<string, boolean>();
+      await Promise.all(
+        monthsNeeded.map(async (ym) => {
+          const yr = Number(ym.slice(0, 4));
+          const mo = Number(ym.slice(5, 7));
+          const lastDay = new Date(Date.UTC(yr, mo, 0)).getUTCDate();
+          const mStart = getNptDayUtcBounds(`${ym}-01`).startIso;
+          const mEnd = getNptDayUtcBounds(`${ym}-${String(lastDay).padStart(2, "0")}`).endIso;
+          const hit = await env.DB.prepare(
+            "SELECT 1 FROM v2track_positions WHERE pos_time >= ? AND pos_time < ? LIMIT 1"
+          )
+            .bind(mStart, mEnd)
+            .first();
+          monthHasD1.set(ym, Boolean(hit));
+        })
+      );
 
-      for (const row of cachedReports || []) {
-        if (!remainingDates.has(row.report_date)) continue;
-        try {
-          const parsed = JSON.parse(row.summary_json) as DailyFlightReportData;
-          if (parsed && Array.isArray(parsed.pilots)) {
-            dayFlownSource.set(row.report_date, "cached_summary");
-            for (const p of parsed.pilots) {
-              const pKey = registerPilot(p.pilot);
-              if (!pKey) continue;
-              const act = getActivity(row.report_date, pKey);
-              if ((p.flightCount || 0) > 0 || (p.totalMs || 0) > 0) {
-                act.hasFlownSignal = true;
-              }
-            }
-            // Only trust cached report as complete for past dates (today may still be growing)
-            if (row.report_date < todayNpt) {
-              remainingDates.delete(row.report_date);
-            }
-          }
-        } catch {
-          // Ignore malformed cached JSON and fall back to telemetry / Drive
+      const d1Dates = lookbackDates.filter((d) => monthHasD1.get(d.slice(0, 7)));
+      const purgedDates = lookbackDates.filter((d) => !monthHasD1.get(d.slice(0, 7)));
+
+      // 3a. Query partial index idx_v2track_pilot_time grouped by exact NPT date (+5h45m = +345m)
+      // Returns ~1 row per (day, aircraft, pilot) instead of thousands of raw GPS pings.
+      if (d1Dates.length > 0) {
+        const lbStartIso = getNptDayUtcBounds(d1Dates[0]).startIso;
+        const lbEndIso = getNptDayUtcBounds(d1Dates[d1Dates.length - 1]).endIso;
+        const d1DateSet = new Set(d1Dates);
+        const { results: pilotDays } = await env.DB.prepare(
+          `SELECT strftime('%Y-%m-%d', replace(substr(pos_time, 1, 19), 'T', ' '), '+345 minutes') AS npt_date,
+                  unit_id,
+                  v2_pilot_name
+           FROM v2track_positions
+           WHERE pos_time >= ? AND pos_time < ?
+             AND v2_pilot_name IS NOT NULL AND v2_pilot_name != ''
+           GROUP BY npt_date, unit_id, v2_pilot_name`
+        )
+          .bind(lbStartIso, lbEndIso)
+          .all<{ npt_date: string | null; unit_id: string; v2_pilot_name: string }>();
+
+        for (const row of pilotDays || []) {
+          if (!classifyAircraftRegistration(row.unit_id)) continue;
+          const ptDate = row.npt_date;
+          if (!ptDate || !d1DateSet.has(ptDate)) continue;
+          const pKey = registerPilot(row.v2_pilot_name);
+          if (!pKey) continue;
+          const act = getActivity(ptDate, pKey);
+          act.hasFlownSignal = true;
+          dayFlownSource.set(ptDate, "telemetry");
+          fallbackDates.delete(ptDate);
         }
       }
 
-      // 3b. Check which months of remaining lookback dates have D1 telemetry rows
-      const remList = Array.from(remainingDates).sort();
-      if (remList.length > 0) {
-        const monthsNeeded = Array.from(new Set(remList.map((d) => d.slice(0, 7))));
-        const monthHasD1 = new Map<string, boolean>();
-        await Promise.all(
-          monthsNeeded.map(async (ym) => {
-            const yr = Number(ym.slice(0, 4));
-            const mo = Number(ym.slice(5, 7));
-            const lastDay = new Date(Date.UTC(yr, mo, 0)).getUTCDate();
-            const mStart = getNptDayUtcBounds(`${ym}-01`).startIso;
-            const mEnd = getNptDayUtcBounds(`${ym}-${String(lastDay).padStart(2, "0")}`).endIso;
-            const hit = await env.DB.prepare(
-              "SELECT 1 FROM v2track_positions WHERE pos_time >= ? AND pos_time < ? LIMIT 1"
-            )
-              .bind(mStart, mEnd)
-              .first();
-            monthHasD1.set(ym, Boolean(hit));
-          })
-        );
-
-        const d1Dates = remList.filter((d) => monthHasD1.get(d.slice(0, 7)));
-        const driveDates = remList.filter((d) => !monthHasD1.get(d.slice(0, 7)));
-
-        // Query partial index idx_v2track_pilot_time for D1 lookback dates
-        if (d1Dates.length > 0) {
-          const lbStartIso = getNptDayUtcBounds(d1Dates[0]).startIso;
-          const lbEndIso = getNptDayUtcBounds(d1Dates[d1Dates.length - 1]).endIso;
-          const d1DateSet = new Set(d1Dates);
-          const { results: pilotPts } = await env.DB.prepare(
-            `SELECT pos_time, unit_id, v2_pilot_name
-             FROM v2track_positions
-             WHERE pos_time >= ? AND pos_time < ?
-               AND v2_pilot_name IS NOT NULL AND v2_pilot_name != ''`
-          )
-            .bind(lbStartIso, lbEndIso)
-            .all<{ pos_time: string; unit_id: string; v2_pilot_name: string }>();
-
-          for (const pt of pilotPts || []) {
-            if (!classifyAircraftRegistration(pt.unit_id)) continue;
-            const ms = Date.parse(pt.pos_time);
-            if (!Number.isFinite(ms)) continue;
-            const ptDate = getTodayNptDate(ms);
-            if (!d1DateSet.has(ptDate)) continue;
-            const pKey = registerPilot(pt.v2_pilot_name);
-            if (!pKey) continue;
-            const act = getActivity(ptDate, pKey);
-            act.hasFlownSignal = true;
-            if (!dayFlownSource.has(ptDate)) {
-              dayFlownSource.set(ptDate, "telemetry");
+      // 3b. For older purged months without D1 telemetry, load Google Drive archives first
+      if (purgedDates.length > 0) {
+        const purgedDateSet = new Set(purgedDates);
+        const driveMonths = Array.from(new Set(purgedDates.map((d) => d.slice(0, 7))));
+        for (const ym of driveMonths) {
+          const archive = await loadDriveMonth(ym);
+          if (!archive) continue;
+          for (const d of purgedDates) {
+            if (d.slice(0, 7) === ym) {
+              dayFlownSource.set(d, "google_drive");
+              fallbackDates.delete(d);
+            }
+          }
+          for (const ac of archive.aircraft || []) {
+            for (const leg of ac.legs || []) {
+              const ld = leg.nptDate;
+              if (!ld || !purgedDateSet.has(ld)) continue;
+              const pKey = registerPilot(leg.pilot);
+              if (!pKey) continue;
+              const act = getActivity(ld, pKey);
+              act.hasFlownSignal = true;
+              dayFlownSource.set(ld, "google_drive");
             }
           }
         }
+      }
 
-        // Load older purged months from Google Drive archive
-        if (driveDates.length > 0) {
-          const driveDateSet = new Set(driveDates);
-          const driveMonths = Array.from(new Set(driveDates.map((d) => d.slice(0, 7))));
-          for (const ym of driveMonths) {
-            const archive = await loadDriveMonth(ym);
-            if (!archive) continue;
-            for (const ac of archive.aircraft || []) {
-              for (const leg of ac.legs || []) {
-                const ld = leg.nptDate;
-                if (!ld || !driveDateSet.has(ld)) continue;
-                const pKey = registerPilot(leg.pilot);
+      // 3c. Fallback to cached daily_flight_reports only for dates not covered by live D1 or Drive
+      const remFallback = Array.from(fallbackDates).sort();
+      if (remFallback.length > 0) {
+        const { results: cachedReports } = await env.DB.prepare(
+          `SELECT report_date, summary_json
+           FROM daily_flight_reports
+           WHERE report_date >= ? AND report_date <= ? AND length(report_date) = 10`
+        )
+          .bind(remFallback[0], remFallback[remFallback.length - 1])
+          .all<{ report_date: string; summary_json: string }>();
+
+        for (const row of cachedReports || []) {
+          if (!fallbackDates.has(row.report_date)) continue;
+          try {
+            const parsed = JSON.parse(row.summary_json) as DailyFlightReportData;
+            if (parsed && Array.isArray(parsed.pilots)) {
+              if (!dayFlownSource.has(row.report_date)) {
+                dayFlownSource.set(row.report_date, "cached_summary");
+              }
+              for (const p of parsed.pilots) {
+                const pKey = registerPilot(p.pilot);
                 if (!pKey) continue;
-                const act = getActivity(ld, pKey);
-                act.hasFlownSignal = true;
-                dayFlownSource.set(ld, "google_drive");
+                const act = getActivity(row.report_date, pKey);
+                if ((p.flightCount || 0) > 0 || (p.totalMs || 0) > 0) {
+                  act.hasFlownSignal = true;
+                }
               }
             }
+          } catch {
+            // Ignore malformed cached JSON
           }
         }
       }

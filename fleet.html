@@ -228,7 +228,155 @@
   .pill.approver { background: var(--blue-bg); color: var(--blue); }
   .pill.approved { background: var(--green-bg); color: var(--green); }
   .pill.pending { background: var(--yellow-bg); color: var(--yellow); }
+  .pill.danger { background: var(--red-bg); color: var(--red); border: 1px solid #F5C2C0; }
+  .pill.scheduled { background: #F1EEFE; color: #5B48D9; }
   .pill.none { background: #F1F3F4; color: var(--ink-soft); }
+  .btn.active-mode {
+    background: var(--blue-bg);
+    border-color: #AECBFA;
+    color: var(--blue-dark);
+    font-weight: 600;
+  }
+  .duty-alert-banner {
+    display: none;
+    background: var(--red-bg);
+    border: 1.5px solid #E57373;
+    border-left: 5px solid var(--red);
+    border-radius: 12px;
+    padding: 12px 15px;
+    margin-bottom: 14px;
+    color: #8C1513;
+  }
+  .duty-alert-banner.visible { display: block; }
+  .duty-alert-title {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--red);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+  .duty-alert-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .duty-alert-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-size: 13px;
+    background: rgba(255, 255, 255, 0.72);
+    border: 1px solid #F5C2C0;
+    border-radius: 8px;
+    padding: 7px 10px;
+  }
+  .duty-controls {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    margin-bottom: 14px;
+  }
+  .duty-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .duty-field-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ink-soft);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .duty-select {
+    min-width: 200px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 8px 12px;
+    font-size: 13.5px;
+    font-family: inherit;
+    background: #fff;
+    color: var(--ink);
+    outline: none;
+  }
+  .duty-select:focus {
+    border-color: var(--blue);
+    box-shadow: 0 0 0 3px rgba(26, 115, 232, 0.14);
+  }
+  .duty-strip {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 6px;
+    margin-bottom: 14px;
+  }
+  .duty-day-chip {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 8px 6px;
+    text-align: center;
+    background: #F8F9FA;
+    font-size: 11.5px;
+    line-height: 1.3;
+  }
+  .duty-day-chip.worked {
+    background: var(--green-bg);
+    border-color: #A8DAB5;
+    color: #0D5524;
+  }
+  .duty-day-chip.alert {
+    background: var(--red-bg);
+    border-color: #E57373;
+    color: var(--red);
+    font-weight: 700;
+  }
+  .duty-day-chip .chip-date {
+    font-weight: 700;
+    font-size: 12px;
+    margin: 2px 0;
+  }
+  .duty-day-chip .chip-streak {
+    font-size: 10.5px;
+    opacity: 0.9;
+  }
+  .duty-row-alert {
+    background: #FFF5F5;
+  }
+  .duty-row-alert td:first-child {
+    box-shadow: inset 4px 0 0 var(--red);
+  }
+  .duty-row-today {
+    background: #F4F8FE;
+  }
+  .duty-row-off {
+    color: var(--ink-soft);
+  }
+  .duty-legs-list {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 12px;
+    line-height: 1.35;
+  }
+  .duty-leg-tag {
+    display: inline-block;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 4px;
+    margin-right: 4px;
+    text-transform: uppercase;
+  }
+  .duty-leg-tag.flown { background: var(--green-bg); color: var(--green); }
+  .duty-leg-tag.sched { background: #F1EEFE; color: #5B48D9; }
+  @media (max-width: 640px) {
+    .duty-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .duty-select { width: 100%; min-width: 0; font-size: 16px; }
+  }
   .user-actions {
     display: flex;
     gap: 8px;
@@ -401,6 +549,87 @@
       <div class="stat-card">
         <div class="stat-label">Active Approver</div>
         <div class="stat-value" id="statApprover" style="font-size:15px;margin-top:8px;">None</div>
+      </div>
+    </div>
+
+    <div class="card" id="pilotDutyCard">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+        <div>
+          <h2 style="margin-bottom:2px;">Pilot Duty &amp; Daily Breakdown</h2>
+          <p class="card-sub" style="margin-bottom:0;">
+            Select a pilot and date (<strong>Today</strong>, <strong>Tomorrow</strong>, or <strong>This Week</strong>) to view daily flown (v2track) &amp; scheduled (<a href="/viber">/viber</a>) flights. A <strong>red notification</strong> appears whenever a pilot works <strong>6 consecutive days straight</strong>.
+          </p>
+        </div>
+        <span class="pill none" id="dutyStatusBadge">Checking…</span>
+      </div>
+
+      <div id="dutyAlertBanner" class="duty-alert-banner" role="alert" aria-live="polite">
+        <div class="duty-alert-title" id="dutyAlertTitle">🚨 6-Day Continuous Duty Notification</div>
+        <div class="duty-alert-list" id="dutyAlertList"></div>
+      </div>
+
+      <div class="duty-controls">
+        <div class="duty-field">
+          <label class="duty-field-label" for="dutyPilotSelect">Pilot</label>
+          <select id="dutyPilotSelect" class="duty-select">
+            <option value="">All Pilots</option>
+          </select>
+        </div>
+        <div class="duty-field">
+          <label class="duty-field-label" for="dutyDateInput">Date (NPT)</label>
+          <input type="date" id="dutyDateInput" class="report-date-input" />
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn active-mode" data-duty-preset="today">Today</button>
+          <button type="button" class="btn" data-duty-preset="tomorrow">Tomorrow</button>
+          <button type="button" class="btn" data-duty-preset="this-week">This Week</button>
+          <button type="button" class="btn" id="dutyRefreshBtn">↻ Refresh</button>
+        </div>
+      </div>
+
+      <div id="dutyActionMsg" class="status-msg" style="margin-top:0;margin-bottom:12px;"></div>
+
+      <div id="dutySinglePilotStats" class="fleet-hours-grid" style="display:none;"></div>
+      <div id="dutyStreakStripWrap" style="display:none;">
+        <div class="section-mini-title" id="dutyStreakStripTitle" style="margin-top:0;">Last 7 Days Streak History</div>
+        <div id="dutyStreakStrip" class="duty-strip"></div>
+      </div>
+
+      <div id="dutyOverviewWrap" style="display:none;margin-bottom:14px;">
+        <div class="section-mini-title" id="dutyOverviewTitle" style="margin-top:0;">Pilot Duty Summary</div>
+        <div class="report-table-wrap" style="margin-bottom:0;">
+          <table class="report-table">
+            <thead>
+              <tr>
+                <th>Pilot</th>
+                <th>Worked Days</th>
+                <th>Flying Hours</th>
+                <th>Scheduled</th>
+                <th>Consecutive Streak</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="dutyOverviewBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="section-mini-title" id="dutyDailyTitle">Daily Breakdown</div>
+      <div class="report-table-wrap" style="margin-bottom:0;">
+        <table class="report-table">
+          <thead>
+            <tr>
+              <th>Date (NPT)</th>
+              <th id="dutyPilotColHeader">Pilot</th>
+              <th>Status</th>
+              <th>Aircraft</th>
+              <th>Flights / Sectors</th>
+              <th>Hours</th>
+              <th>Streak</th>
+            </tr>
+          </thead>
+          <tbody id="dutyDailyBody"></tbody>
+        </table>
       </div>
     </div>
 
@@ -669,6 +898,7 @@
       allUsers = data.users || [];
       renderStats();
       renderUsers();
+      loadPilotDuty();
       loadDailyReport(false);
     } catch (err) {
       unlockCard.style.display = 'block';
@@ -1194,6 +1424,463 @@
       reportGroundRunBtn.disabled = false;
     }
   });
+
+  const dutyStatusBadge = document.getElementById('dutyStatusBadge');
+  const dutyAlertBanner = document.getElementById('dutyAlertBanner');
+  const dutyAlertTitle = document.getElementById('dutyAlertTitle');
+  const dutyAlertList = document.getElementById('dutyAlertList');
+  const dutyPilotSelect = document.getElementById('dutyPilotSelect');
+  const dutyDateInput = document.getElementById('dutyDateInput');
+  const dutyRefreshBtn = document.getElementById('dutyRefreshBtn');
+  const dutyActionMsg = document.getElementById('dutyActionMsg');
+  const dutySinglePilotStats = document.getElementById('dutySinglePilotStats');
+  const dutyStreakStripWrap = document.getElementById('dutyStreakStripWrap');
+  const dutyStreakStripTitle = document.getElementById('dutyStreakStripTitle');
+  const dutyStreakStrip = document.getElementById('dutyStreakStrip');
+  const dutyOverviewWrap = document.getElementById('dutyOverviewWrap');
+  const dutyOverviewTitle = document.getElementById('dutyOverviewTitle');
+  const dutyOverviewBody = document.getElementById('dutyOverviewBody');
+  const dutyDailyTitle = document.getElementById('dutyDailyTitle');
+  const dutyPilotColHeader = document.getElementById('dutyPilotColHeader');
+  const dutyDailyBody = document.getElementById('dutyDailyBody');
+  const dutyPresetBtns = Array.from(document.querySelectorAll('button[data-duty-preset]'));
+
+  let dutyMode = 'today'; // 'today' | 'tomorrow' | 'this-week' | 'custom'
+  let dutyStartDate = getTodayNptStr();
+  let dutyEndDate = dutyStartDate;
+  let dutyReqSeq = 0;
+  dutyDateInput.value = dutyStartDate;
+
+  function showDutyMsg(type, text) {
+    if (!text) {
+      dutyActionMsg.className = 'status-msg';
+      dutyActionMsg.style.display = 'none';
+      dutyActionMsg.textContent = '';
+      return;
+    }
+    dutyActionMsg.className = 'status-msg ' + (type === 'ok' ? 'ok' : 'err');
+    dutyActionMsg.style.display = 'block';
+    dutyActionMsg.textContent = text;
+  }
+
+  function setDutyPresetActive(mode) {
+    dutyMode = mode;
+    dutyPresetBtns.forEach(btn => {
+      btn.classList.toggle('active-mode', btn.getAttribute('data-duty-preset') === mode);
+    });
+  }
+
+  function applyDutyPreset(mode) {
+    const today = getTodayNptStr();
+    setDutyPresetActive(mode);
+    if (mode === 'today') {
+      dutyStartDate = today;
+      dutyEndDate = today;
+      dutyDateInput.value = today;
+    } else if (mode === 'tomorrow') {
+      const tom = shiftNptDateStr(today, 1);
+      dutyStartDate = tom;
+      dutyEndDate = tom;
+      dutyDateInput.value = tom;
+    } else if (mode === 'this-week') {
+      const [y, m, d] = today.split('-').map(Number);
+      const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+      dutyStartDate = shiftNptDateStr(today, -dow);
+      dutyEndDate = shiftNptDateStr(dutyStartDate, 6);
+      dutyDateInput.value = today;
+    }
+  }
+
+  function selectDutyPilotAndReload(pilotName) {
+    if (!pilotName) return;
+    let found = false;
+    for (const opt of dutyPilotSelect.options) {
+      if (opt.value.toLowerCase() === pilotName.toLowerCase()) {
+        dutyPilotSelect.value = opt.value;
+        found = true;
+        break;
+      }
+    }
+    if (!found) {
+      const opt = document.createElement('option');
+      opt.value = pilotName;
+      opt.textContent = pilotName;
+      dutyPilotSelect.appendChild(opt);
+      dutyPilotSelect.value = pilotName;
+    }
+    loadPilotDuty();
+  }
+
+  function formatDutySourceText(sources) {
+    if (!Array.isArray(sources) || sources.length === 0) return '';
+    const hasF = sources.includes('flown');
+    const hasS = sources.includes('scheduled');
+    if (hasF && hasS) return 'Flown + Scheduled';
+    if (hasS) return 'Scheduled (/viber)';
+    return 'Flown (v2track)';
+  }
+
+  function renderDutyStatusPill(row) {
+    if (!row.worked) return '<span class="pill none">Off / Rest</span>';
+    if (row.hasFlown && row.hasScheduled) {
+      return '<span class="pill approved">Flown</span> <span class="pill scheduled">Scheduled</span>';
+    }
+    if (row.hasFlown) {
+      return row.source === 'google_drive'
+        ? '<span class="pill approver">Flown (Drive)</span>'
+        : '<span class="pill approved">Flown</span>';
+    }
+    return '<span class="pill scheduled">Scheduled</span>';
+  }
+
+  function renderDutyLegsCell(row) {
+    if (!row.worked) return '<span style="color:var(--ink-soft);">&mdash;</span>';
+    const items = [];
+    for (const leg of (row.flownLegs || [])) {
+      items.push(
+        `<div><span class="duty-leg-tag flown">Flown</span><strong>${esc(leg.aircraft)}</strong> ${esc(leg.takeoffNpt)}&rarr;${esc(leg.landingNpt)} <span style="color:var(--ink-soft);">(${esc(leg.durationText)})</span></div>`
+      );
+    }
+    if ((row.flownLegs || []).length === 0 && row.hasFlown) {
+      items.push(`<div><span class="duty-leg-tag flown">Flown</span>Recorded flight activity</div>`);
+    }
+    for (const s of (row.scheduledSectors || [])) {
+      const tPart = s.flightTime ? `[${esc(s.flightTime)}] ` : '';
+      const nPart = s.notes ? ` <span style="color:var(--ink-soft);">(${esc(s.notes)})</span>` : '';
+      items.push(
+        `<div><span class="duty-leg-tag sched">Sched</span>${tPart}<strong>${esc(s.aircraft)}</strong> ${esc(s.fromLocation)}&rarr;${esc(s.toLocation)}${nPart}</div>`
+      );
+    }
+    return `<div class="duty-legs-list">${items.join('')}</div>`;
+  }
+
+  function renderPilotDuty(data) {
+    const threshold = Number(data.alertThresholdDays || 6);
+    const pilots = data.pilots || [];
+    const summaries = data.pilotSummaries || [];
+    const alerts = data.alerts || [];
+    const dailyRows = data.dailyBreakdown || [];
+    const selectedPilot = data.selectedPilot || '';
+
+    // Preserve pilot selection while updating dropdown options
+    const prevVal = dutyPilotSelect.value || selectedPilot;
+    dutyPilotSelect.innerHTML = '<option value="">All Pilots</option>';
+    for (const p of pilots) {
+      const opt = document.createElement('option');
+      opt.value = p;
+      opt.textContent = p;
+      dutyPilotSelect.appendChild(opt);
+    }
+    if (prevVal) {
+      let matched = false;
+      for (const opt of dutyPilotSelect.options) {
+        if (opt.value.toLowerCase() === prevVal.toLowerCase()) {
+          dutyPilotSelect.value = opt.value;
+          matched = true;
+          break;
+        }
+      }
+      if (!matched) {
+        const opt = document.createElement('option');
+        opt.value = prevVal;
+        opt.textContent = prevVal;
+        dutyPilotSelect.appendChild(opt);
+        dutyPilotSelect.value = prevVal;
+      }
+    }
+
+    // Top badge
+    if (alerts.length > 0) {
+      dutyStatusBadge.className = 'pill danger';
+      dutyStatusBadge.textContent = `⚠ ${alerts.length} Pilot Alert${alerts.length === 1 ? '' : 's'} (${threshold}+ Days)`;
+    } else {
+      dutyStatusBadge.className = 'pill approved';
+      dutyStatusBadge.textContent = 'All Clear';
+    }
+
+    // Red 6-day continuous duty notification banner
+    if (alerts.length > 0) {
+      dutyAlertBanner.classList.add('visible');
+      const selectedAlert = selectedPilot
+        ? alerts.find(a => a.pilot.toLowerCase() === selectedPilot.toLowerCase())
+        : null;
+      if (selectedPilot && selectedAlert) {
+        dutyAlertTitle.textContent = `🚨 Continuous Duty Alert — ${selectedAlert.pilot} has ${selectedAlert.hitLookbackCap ? selectedAlert.maxStreakDays + '+' : selectedAlert.maxStreakDays} consecutive days straight!`;
+      } else {
+        dutyAlertTitle.textContent = `🚨 Continuous Duty Alert — ${alerts.length} pilot${alerts.length === 1 ? '' : 's'} reached ${threshold}+ consecutive days straight`;
+      }
+      dutyAlertList.innerHTML = alerts.map(a => {
+        const streakLabel = `${a.hitLookbackCap ? a.maxStreakDays + '+' : a.maxStreakDays} DAYS STRAIGHT`;
+        const srcText = formatDutySourceText(a.alertSources);
+        const isCurrent = selectedPilot && a.pilot.toLowerCase() === selectedPilot.toLowerCase();
+        return `
+          <div class="duty-alert-item">
+            <div>
+              <span class="pill danger" style="margin-right:6px;">${esc(streakLabel)}</span>
+              <strong>${esc(a.pilot)}</strong>: ${esc(a.alertMessage || `${a.streakStartDate} to ${a.streakEndDate}`)}
+              ${srcText ? `<span style="color:#8C1513;font-size:12px;"> &middot; ${esc(srcText)}</span>` : ''}
+            </div>
+            ${!isCurrent ? `<button type="button" class="btn btn-danger" style="padding:4px 10px;font-size:12px;" data-duty-view-pilot="${esc(a.pilot)}">View Breakdown</button>` : ''}
+          </div>
+        `;
+      }).join('');
+    } else {
+      dutyAlertBanner.classList.remove('visible');
+      dutyAlertList.innerHTML = '';
+    }
+
+    const rangeLabel = data.startDate === data.endDate
+      ? data.startDate
+      : `${data.startDate} to ${data.endDate} (${data.daysCount} days)`;
+
+    if (selectedPilot) {
+      const pSum = summaries.find(s => s.pilot.toLowerCase() === selectedPilot.toLowerCase()) || null;
+      dutyOverviewWrap.style.display = 'none';
+      dutyPilotColHeader.style.display = 'none';
+
+      if (pSum) {
+        dutySinglePilotStats.style.display = 'grid';
+        const streakVal = pSum.maxStreakDays > 0
+          ? `${pSum.hitLookbackCap ? pSum.maxStreakDays + '+' : pSum.maxStreakDays} day${pSum.maxStreakDays === 1 ? '' : 's'}`
+          : '0 days';
+        const streakColor = pSum.isSixDayAlert
+          ? 'var(--red)'
+          : pSum.maxStreakDays === threshold - 1
+            ? 'var(--yellow)'
+            : 'var(--green)';
+        const streakSub = pSum.maxStreakDays > 0
+          ? `${pSum.streakStartDate} → ${pSum.streakEndDate}${pSum.isSixDayAlert ? ' (ALERT!)' : ''}`
+          : 'No consecutive duty streak';
+        const streakCardStyle = pSum.isSixDayAlert
+          ? 'background:var(--red-bg);border-color:#E57373;'
+          : '';
+        dutySinglePilotStats.innerHTML = `
+          <div class="hours-box">
+            <div class="hours-box-reg">WORKED DAYS</div>
+            <div class="hours-box-val">${pSum.workedDaysInRange} / ${data.daysCount}</div>
+            <div class="hours-box-meta">${pSum.flownDaysInRange} flown &middot; ${pSum.scheduledDaysInRange} scheduled</div>
+          </div>
+          <div class="hours-box">
+            <div class="hours-box-reg">FLYING HOURS</div>
+            <div class="hours-box-val">${esc(pSum.totalFlownHhmm)}</div>
+            <div class="hours-box-meta">${esc(pSum.totalFlownDecimal)} hrs &middot; ${pSum.flownLegsCount} leg${pSum.flownLegsCount === 1 ? '' : 's'}</div>
+          </div>
+          <div class="hours-box">
+            <div class="hours-box-reg">SCHEDULED SECTORS</div>
+            <div class="hours-box-val" style="color:#5B48D9;">${pSum.scheduledSectorsCount}</div>
+            <div class="hours-box-meta">From /viber schedule</div>
+          </div>
+          <div class="hours-box" style="${streakCardStyle}">
+            <div class="hours-box-reg">CONSECUTIVE STREAK</div>
+            <div class="hours-box-val" style="color:${streakColor};">${esc(streakVal)}</div>
+            <div class="hours-box-meta">${esc(streakSub)}</div>
+          </div>
+        `;
+
+        if (Array.isArray(pSum.recentStrip) && pSum.recentStrip.length > 0) {
+          dutyStreakStripWrap.style.display = 'block';
+          dutyStreakStripTitle.textContent = `${pSum.pilot} — 7-Day Streak Ending ${data.endDate}`;
+          dutyStreakStrip.innerHTML = pSum.recentStrip.map(chip => {
+            const cls = chip.isAlert ? 'alert' : chip.worked ? 'worked' : '';
+            const tag = chip.isToday ? ' · Today' : chip.isTomorrow ? ' · Tmrw' : '';
+            const shortDate = chip.date.slice(5);
+            const streakLbl = chip.worked
+              ? (chip.isAlert ? `⚠ Day ${chip.streakDays}` : `Day ${chip.streakDays}`)
+              : 'Off';
+            const srcDot = chip.hasFlown && chip.hasScheduled
+              ? 'F+S'
+              : chip.hasFlown
+                ? 'Flown'
+                : chip.hasScheduled
+                  ? 'Sched'
+                  : 'Rest';
+            return `
+              <div class="duty-day-chip ${cls}" title="${esc(chip.date)} (${esc(srcDot)})">
+                <div>${esc(chip.weekday)}${tag}</div>
+                <div class="chip-date">${esc(shortDate)}</div>
+                <div class="chip-streak">${esc(streakLbl)}</div>
+              </div>
+            `;
+          }).join('');
+        } else {
+          dutyStreakStripWrap.style.display = 'none';
+        }
+      } else {
+        dutySinglePilotStats.style.display = 'none';
+        dutyStreakStripWrap.style.display = 'none';
+      }
+
+      dutyDailyTitle.textContent = `Daily Breakdown — ${selectedPilot} (${rangeLabel})`;
+      if (dailyRows.length === 0) {
+        dutyDailyBody.innerHTML = '<tr><td colspan="6" style="color:var(--ink-soft);">No days to display.</td></tr>';
+      } else {
+        dutyDailyBody.innerHTML = dailyRows.map(row => {
+          const trClass = row.isStreakAlert
+            ? 'duty-row-alert'
+            : row.isToday
+              ? 'duty-row-today'
+              : (!row.worked ? 'duty-row-off' : '');
+          const dayTag = row.isToday
+            ? ' <span class="pill approver" style="font-size:10px;padding:2px 6px;">Today</span>'
+            : row.isTomorrow
+              ? ' <span class="pill scheduled" style="font-size:10px;padding:2px 6px;">Tomorrow</span>'
+              : '';
+          const streakCell = !row.worked
+            ? '<span style="color:var(--ink-soft);">&mdash;</span>'
+            : row.isStreakAlert
+              ? `<span class="pill danger">⚠ Day ${row.hitLookbackCap ? row.streakDaysEndingHere + '+' : row.streakDaysEndingHere}</span>`
+              : row.streakDaysEndingHere === threshold - 1
+                ? `<span class="pill pending">Day ${row.streakDaysEndingHere}</span>`
+                : `<span class="pill approved">Day ${row.streakDaysEndingHere}</span>`;
+          return `
+            <tr class="${trClass}">
+              <td style="white-space:nowrap;"><strong>${esc(row.date)}</strong> <span style="color:var(--ink-soft);">(${esc(row.weekday)})</span>${dayTag}</td>
+              <td>${renderDutyStatusPill(row)}</td>
+              <td>${row.aircrafts.length > 0 ? esc(row.aircrafts.join(', ')) : '&mdash;'}</td>
+              <td>${renderDutyLegsCell(row)}</td>
+              <td style="white-space:nowrap;">${row.flownMs > 0 ? `<strong>${esc(row.flownHhmm)}</strong> <span style="color:var(--ink-soft);">(${esc(row.flownDecimal)}h)</span>` : '&mdash;'}</td>
+              <td style="white-space:nowrap;">${streakCell}</td>
+            </tr>
+          `;
+        }).join('');
+      }
+    } else {
+      dutySinglePilotStats.style.display = 'none';
+      dutyStreakStripWrap.style.display = 'none';
+      dutyPilotColHeader.style.display = '';
+
+      dutyOverviewWrap.style.display = 'block';
+      dutyOverviewTitle.textContent = `Pilot Duty Summary (${rangeLabel})`;
+      if (summaries.length === 0) {
+        dutyOverviewBody.innerHTML = '<tr><td colspan="6" style="color:var(--ink-soft);">No pilots found in telemetry or /viber schedules yet.</td></tr>';
+      } else {
+        dutyOverviewBody.innerHTML = summaries.map(s => {
+          const streakLabel = s.maxStreakDays > 0
+            ? `${s.hitLookbackCap ? s.maxStreakDays + '+' : s.maxStreakDays} day${s.maxStreakDays === 1 ? '' : 's'}`
+            : '0 days';
+          const streakBadge = s.isSixDayAlert
+            ? `<span class="pill danger">⚠ ${esc(streakLabel)}</span>`
+            : s.maxStreakDays === threshold - 1
+              ? `<span class="pill pending">${esc(streakLabel)}</span>`
+              : s.maxStreakDays > 0
+                ? `<span class="pill approved">${esc(streakLabel)}</span>`
+                : `<span class="pill none">Off</span>`;
+          const rangeSub = s.maxStreakDays > 0 && s.streakStartDate
+            ? ` <span style="font-size:11.5px;color:var(--ink-soft);">(${esc(s.streakStartDate)} &rarr; ${esc(s.streakEndDate)})</span>`
+            : '';
+          return `
+            <tr class="${s.isSixDayAlert ? 'duty-row-alert' : ''}">
+              <td><strong>${esc(s.pilot)}</strong></td>
+              <td>${s.workedDaysInRange} / ${data.daysCount}</td>
+              <td>${s.totalFlownMs > 0 ? `<strong>${esc(s.totalFlownHhmm)}</strong> <span style="color:var(--ink-soft);">(${esc(s.totalFlownDecimal)}h)</span>` : '&mdash;'}</td>
+              <td>${s.scheduledSectorsCount > 0 ? `${s.scheduledSectorsCount} sector${s.scheduledSectorsCount === 1 ? '' : 's'}` : '&mdash;'}</td>
+              <td>${streakBadge}${rangeSub}</td>
+              <td><button type="button" class="btn" style="padding:4px 10px;font-size:12px;" data-duty-view-pilot="${esc(s.pilot)}">View</button></td>
+            </tr>
+          `;
+        }).join('');
+      }
+
+      dutyDailyTitle.textContent = `Daily Breakdown — All Pilots (${rangeLabel})`;
+      if (dailyRows.length === 0) {
+        dutyDailyBody.innerHTML = '<tr><td colspan="7" style="color:var(--ink-soft);">No pilot duty recorded for this date range.</td></tr>';
+      } else {
+        dutyDailyBody.innerHTML = dailyRows.map(row => {
+          const trClass = row.isStreakAlert
+            ? 'duty-row-alert'
+            : row.isToday
+              ? 'duty-row-today'
+              : (!row.worked ? 'duty-row-off' : '');
+          const dayTag = row.isToday
+            ? ' <span class="pill approver" style="font-size:10px;padding:2px 6px;">Today</span>'
+            : row.isTomorrow
+              ? ' <span class="pill scheduled" style="font-size:10px;padding:2px 6px;">Tomorrow</span>'
+              : '';
+          const pilotCell = row.pilot
+            ? `<button type="button" style="background:none;border:none;padding:0;font:inherit;font-weight:600;color:var(--blue);cursor:pointer;text-align:left;" data-duty-view-pilot="${esc(row.pilot)}">${esc(row.pilot)}</button>`
+            : '<span style="color:var(--ink-soft);">No flights / duty</span>';
+          const streakCell = !row.worked
+            ? '<span style="color:var(--ink-soft);">&mdash;</span>'
+            : row.isStreakAlert
+              ? `<span class="pill danger">⚠ Day ${row.hitLookbackCap ? row.streakDaysEndingHere + '+' : row.streakDaysEndingHere}</span>`
+              : row.streakDaysEndingHere === threshold - 1
+                ? `<span class="pill pending">Day ${row.streakDaysEndingHere}</span>`
+                : `<span class="pill approved">Day ${row.streakDaysEndingHere}</span>`;
+          return `
+            <tr class="${trClass}">
+              <td style="white-space:nowrap;"><strong>${esc(row.date)}</strong> <span style="color:var(--ink-soft);">(${esc(row.weekday)})</span>${dayTag}</td>
+              <td>${pilotCell}</td>
+              <td>${renderDutyStatusPill(row)}</td>
+              <td>${row.aircrafts.length > 0 ? esc(row.aircrafts.join(', ')) : '&mdash;'}</td>
+              <td>${renderDutyLegsCell(row)}</td>
+              <td style="white-space:nowrap;">${row.flownMs > 0 ? `<strong>${esc(row.flownHhmm)}</strong> <span style="color:var(--ink-soft);">(${esc(row.flownDecimal)}h)</span>` : '&mdash;'}</td>
+              <td style="white-space:nowrap;">${streakCell}</td>
+            </tr>
+          `;
+        }).join('');
+      }
+    }
+
+    document.querySelectorAll('#pilotDutyCard [data-duty-view-pilot]').forEach(el => {
+      el.addEventListener('click', () => {
+        selectDutyPilotAndReload(el.getAttribute('data-duty-view-pilot'));
+      });
+    });
+  }
+
+  async function loadPilotDuty() {
+    if (!dutyStartDate) applyDutyPreset('today');
+    const reqId = ++dutyReqSeq;
+    dutyRefreshBtn.disabled = true;
+    showDutyMsg('', '');
+    try {
+      const qs = new URLSearchParams({
+        start: dutyStartDate,
+        end: dutyEndDate || dutyStartDate,
+      });
+      const pilot = dutyPilotSelect.value.trim();
+      if (pilot) qs.set('pilot', pilot);
+      const res = await fetch('/pilot-duty?' + qs.toString(), {
+        headers: getAuthHeaders(),
+      });
+      const data = await res.json();
+      if (reqId !== dutyReqSeq) return;
+      if (!res.ok) throw new Error(data.error || 'Failed to load pilot duty breakdown');
+      renderPilotDuty(data);
+    } catch (err) {
+      if (reqId !== dutyReqSeq) return;
+      dutyStatusBadge.className = 'pill none';
+      dutyStatusBadge.textContent = 'Error';
+      showDutyMsg('err', err.message);
+    } finally {
+      if (reqId === dutyReqSeq) {
+        dutyRefreshBtn.disabled = false;
+      }
+    }
+  }
+
+  dutyPresetBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      applyDutyPreset(btn.getAttribute('data-duty-preset'));
+      loadPilotDuty();
+    });
+  });
+
+  dutyDateInput.addEventListener('change', () => {
+    const val = dutyDateInput.value;
+    if (!val) return;
+    const today = getTodayNptStr();
+    const tomorrow = shiftNptDateStr(today, 1);
+    dutyStartDate = val;
+    dutyEndDate = val;
+    if (val === today) setDutyPresetActive('today');
+    else if (val === tomorrow) setDutyPresetActive('tomorrow');
+    else setDutyPresetActive('custom');
+    loadPilotDuty();
+  });
+
+  dutyPilotSelect.addEventListener('change', loadPilotDuty);
+  dutyRefreshBtn.addEventListener('click', loadPilotDuty);
 
   loadUsers();
 </script>

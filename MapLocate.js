@@ -1222,6 +1222,11 @@
         const ptsHtml = pts.map((p, i) =>
           `<p class="pop-coords-inline" style="margin:0 0 2px;">P${i + 1}: ${Number(p.lat).toFixed(5)}, ${Number(p.lng).toFixed(5)}</p>`
         ).join('');
+        const canDelete = Boolean(
+          currentUser &&
+          line.createdByUserId &&
+          Number(currentUser.id) === Number(line.createdByUserId)
+        );
         new maplibregl.Popup({ offset: 8, closeButton: false })
           .setLngLat(e.lngLat)
           .setHTML(`
@@ -1230,6 +1235,11 @@
               <p class="pop-title" style="font-size:14.5px;">${escapeHtml(line.name && line.name.trim() ? line.name : 'High tension line')}</p>
               <p class="pop-meta-time">${pts.length} points${line.createdByName ? ` · Logged by ${escapeHtml(line.createdByName)}` : ''}${line.createdAt ? `<br><strong>Entered:</strong> ${escapeHtml(formatDateTime(line.createdAt))}` : ''}</p>
               <div style="max-height:110px;overflow-y:auto;margin-bottom:4px;">${ptsHtml}</div>
+              ${canDelete ? `
+                <div class="pop-actions" style="margin-bottom:0;">
+                  <button type="button" class="pop-btn pop-btn-del" onclick="deleteHtLine('${escapeHtml(String(id))}')">🗑️ Delete</button>
+                </div>
+              ` : ''}
             </div>
           `)
           .addTo(map);
@@ -1624,9 +1634,13 @@
   htCancelBtn.addEventListener('click', exitHtLineMode);
 
   window.deleteHtLine = async function(id){
+    if (!confirm('Delete this high tension line? This cannot be undone.')) return;
     try {
       const res = await fetch('/delete-line?id=' + encodeURIComponent(id), { method: 'DELETE' });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || ('HTTP ' + res.status));
+      }
     } catch (e) {
       console.error('Delete failed', e);
       alert('Could not remove this line: ' + e.message);
@@ -1656,6 +1670,7 @@
           points: Array.isArray(row.points) && row.points.length >= 2
             ? row.points
             : [{ lat: row.lat1, lng: row.lng1 }, { lat: row.lat2, lng: row.lng2 }],
+          createdByUserId: row.created_by_user_id || null,
           createdByName: row.created_by_name || null,
           createdAt: row.created_at || null,
           loggedAt: new Date(row.created_at).getTime()

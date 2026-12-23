@@ -33,6 +33,7 @@ interface ViberScheduleRow {
   pilot_name: string;
   from_location: string;
   to_location: string;
+  route_stops_json?: string | null;
   flight_time: string | null;
   notes: string | null;
 }
@@ -51,6 +52,7 @@ interface ScheduledSectorCompact {
   aircraft: string;
   fromLocation: string;
   toLocation: string;
+  routeLabel: string;
   flightTime: string | null;
   notes: string | null;
 }
@@ -84,17 +86,18 @@ async function ensureViberScheduleTable(db: D1Database): Promise<void> {
   await db.batch([
     db.prepare(`
       CREATE TABLE IF NOT EXISTS viber_flight_schedules (
-        id              INTEGER PRIMARY KEY AUTOINCREMENT,
-        flight_date     TEXT NOT NULL,
-        aircraft        TEXT NOT NULL,
-        pilot_name      TEXT NOT NULL,
-        from_location   TEXT NOT NULL,
-        to_location     TEXT NOT NULL,
-        flight_time     TEXT,
-        notes           TEXT,
-        created_by_name TEXT,
-        created_at      TEXT NOT NULL,
-        updated_at      TEXT
+        id               INTEGER PRIMARY KEY AUTOINCREMENT,
+        flight_date      TEXT NOT NULL,
+        aircraft         TEXT NOT NULL,
+        pilot_name       TEXT NOT NULL,
+        from_location    TEXT NOT NULL,
+        to_location      TEXT NOT NULL,
+        route_stops_json TEXT,
+        flight_time      TEXT,
+        notes            TEXT,
+        created_by_name  TEXT,
+        created_at       TEXT NOT NULL,
+        updated_at       TEXT
       )
     `),
     db.prepare(`
@@ -102,7 +105,31 @@ async function ensureViberScheduleTable(db: D1Database): Promise<void> {
       ON viber_flight_schedules (flight_date DESC, id ASC)
     `),
   ]);
+  try {
+    await db
+      .prepare("ALTER TABLE viber_flight_schedules ADD COLUMN route_stops_json TEXT")
+      .run();
+  } catch {
+    // Column already exists
+  }
   viberTableReady = true;
+}
+
+function buildScheduledRouteLabel(row: ViberScheduleRow): string {
+  if (row.route_stops_json) {
+    try {
+      const parsed = JSON.parse(row.route_stops_json);
+      if (Array.isArray(parsed)) {
+        const names = parsed
+          .map((s) => (s && typeof s === "object" ? String((s as { name?: unknown }).name ?? "").trim() : ""))
+          .filter(Boolean);
+        if (names.length >= 2) return names.join(" → ");
+      }
+    } catch {
+      // Fallback below
+    }
+  }
+  return `${row.from_location} → ${row.to_location}`;
 }
 
 function constantTimeStrEqual(a: string, b: string): boolean {
@@ -393,7 +420,7 @@ export const onRequestGet: PagesFunction<PilotDutyEnv> = async (context) => {
 
     // 1. Load scheduled flights across entire [analysisStart .. analysisEnd] in one indexed query
     const { results: schedRows } = await env.DB.prepare(
-      `SELECT id, flight_date, aircraft, pilot_name, from_location, to_location, flight_time, notes
+      `SELECT id, flight_date, aircraft, pilot_name, from_location, to_location, route_stops_json, flight_time, notes
        FROM viber_flight_schedules
        WHERE flight_date >= ? AND flight_date <= ?
        ORDER BY flight_date ASC, pilot_name ASC, COALESCE(flight_time, '99:99') ASC, id ASC`
@@ -410,6 +437,7 @@ export const onRequestGet: PagesFunction<PilotDutyEnv> = async (context) => {
         aircraft: row.aircraft,
         fromLocation: row.from_location,
         toLocation: row.to_location,
+        routeLabel: buildScheduledRouteLabel(row),
         flightTime: row.flight_time || null,
         notes: row.notes || null,
       });

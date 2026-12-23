@@ -4,6 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Viber Flight Schedule &amp; Daily Logs · MapLocate</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
@@ -142,6 +143,88 @@
   .day-log-date { font-weight: 700; font-size: 14px; color: var(--ink); }
   .day-log-meta { font-size: 12px; color: var(--ink-soft); }
   .day-log-legs { font-size: 13px; color: var(--ink); line-height: 1.5; }
+  .route-builder {
+    background: #F8F9FA; border: 1px solid var(--line); border-radius: 12px;
+    padding: 12px; margin-bottom: 12px;
+  }
+  .route-builder-hdr {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+    margin-bottom: 8px;
+  }
+  .route-stops-list { display: flex; flex-direction: column; gap: 8px; }
+  .route-stop-row {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px;
+  }
+  .route-stop-badge {
+    min-width: 58px; text-align: center; font-size: 11px; font-weight: 700;
+    padding: 4px 8px; border-radius: 999px; background: var(--blue-bg); color: var(--blue-dark);
+    text-transform: uppercase; letter-spacing: 0.03em; flex-shrink: 0;
+  }
+  .route-stop-badge.mid { background: #F1EEFE; color: var(--viber-dark); }
+  .route-stop-badge.end { background: var(--green-bg); color: var(--green); }
+  .route-stop-name { flex: 1 1 180px; }
+  .route-coord-btn {
+    padding: 7px 11px; font-size: 12px; white-space: nowrap; flex-shrink: 0;
+  }
+  .route-coord-btn.has-coord {
+    background: var(--green-bg); border-color: #A8DAB5; color: var(--green);
+  }
+  .route-stop-remove {
+    padding: 6px 10px; font-size: 13px; line-height: 1; flex-shrink: 0;
+  }
+  .route-coord-meta {
+    width: 100%; font-size: 11.5px; color: var(--ink-soft);
+    display: flex; align-items: center; gap: 8px; padding-left: 66px;
+  }
+  .route-coord-clear {
+    background: none; border: none; color: var(--red); cursor: pointer;
+    font-size: 11.5px; font-weight: 600; padding: 0; font-family: inherit;
+  }
+  .route-preview-line {
+    margin-top: 8px; font-size: 12.5px; color: var(--ink-soft);
+    display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  }
+  .route-preview-line strong { color: var(--ink); }
+  .leg-coords-sub {
+    display: block; font-size: 11.5px; color: var(--ink-soft); margin-top: 2px;
+  }
+  .leg-coords-sub a { color: var(--blue); text-decoration: none; }
+  .leg-coords-sub a:hover { text-decoration: underline; }
+  /* Coordinate Picker Modal */
+  .coord-modal-backdrop {
+    position: fixed; inset: 0; background: rgba(32, 33, 36, 0.55);
+    display: none; align-items: center; justify-content: center;
+    padding: 16px; z-index: 100;
+  }
+  .coord-modal-backdrop.open { display: flex; }
+  .coord-modal {
+    width: 100%; max-width: 680px; background: var(--surface);
+    border-radius: 16px; overflow: hidden;
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.28);
+    display: flex; flex-direction: column; max-height: 92vh;
+  }
+  .coord-modal-hdr {
+    padding: 14px 18px; border-bottom: 1px solid var(--line);
+    display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  }
+  .coord-modal-hdr h3 { margin: 0; font-size: 15.5px; }
+  .coord-modal-body {
+    padding: 14px 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px;
+  }
+  .coord-map-wrap {
+    position: relative; width: 100%; height: 320px; border-radius: 12px;
+    overflow: hidden; border: 1px solid var(--line); background: #E8EAED;
+  }
+  #coordPickerMap { width: 100%; height: 100%; }
+  .coord-layer-toggle {
+    position: absolute; top: 10px; left: 10px; z-index: 5;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+  }
+  .coord-modal-ftr {
+    padding: 12px 18px; border-top: 1px solid var(--line);
+    display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+  }
   @media (max-width: 640px) {
     header { padding: 10px 14px; }
     .hdr-left h1 { font-size: 16px; }
@@ -149,6 +232,8 @@
     .card { padding: 14px; }
     .input, .select { font-size: 16px; }
     .btn { padding: 8px 12px; font-size: 12.5px; }
+    .route-coord-meta { padding-left: 0; }
+    .coord-map-wrap { height: 260px; }
   }
 </style>
 </head>
@@ -268,24 +353,32 @@
             </datalist>
           </div>
           <div class="field-group">
-            <label class="field-label" for="formFromInput">From</label>
-            <input type="text" id="formFromInput" class="input" placeholder="e.g. Kathmandu (VNKT)" required />
-          </div>
-          <div class="field-group">
-            <label class="field-label" for="formToInput">To</label>
-            <input type="text" id="formToInput" class="input" placeholder="e.g. Lukla" required />
-          </div>
-          <div class="field-group">
             <label class="field-label" for="formTimeInput">Time (Optional)</label>
             <input type="text" id="formTimeInput" class="input" placeholder="e.g. 07:00" />
           </div>
         </div>
+
+        <datalist id="locationDatalist"></datalist>
+        <div class="route-builder">
+          <div class="route-builder-hdr">
+            <div>
+              <span class="field-label">Route Stops</span>
+              <span style="font-size:12px;color:var(--ink-soft);margin-left:6px;">Use <strong>+ Add Stop</strong> for routes like Lukla → Namche → Dingboche → Kalapatthar. Coordinates are optional.</span>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn" id="swapRouteBtn" style="padding:5px 12px;font-size:12.5px;" title="Reverse route order">⇄ Reverse</button>
+              <button type="button" class="btn btn-primary" id="addStopBtn" style="padding:5px 12px;font-size:12.5px;">+ Add Stop</button>
+            </div>
+          </div>
+          <div id="routeStopsList" class="route-stops-list"></div>
+          <div id="routePreviewLine" class="route-preview-line"></div>
+        </div>
+
         <div class="controls-row" style="margin-bottom:0;">
           <div class="field-group" style="flex:2 1 260px;">
             <label class="field-label" for="formNotesInput">Notes / Pax / Charter (Optional)</label>
             <input type="text" id="formNotesInput" class="input" placeholder="e.g. 4 pax charter, sling, medical..." />
           </div>
-          <button type="button" class="btn" id="swapRouteBtn" title="Swap From and To">⇄ Swap From/To</button>
           <button type="submit" class="btn btn-primary" id="saveFlightBtn">+ Add Flight Sector</button>
         </div>
       </form>
@@ -302,7 +395,7 @@
               <th>Time</th>
               <th>Pilot</th>
               <th>Aircraft</th>
-              <th>From → To</th>
+              <th>Route</th>
               <th>Notes</th>
               <th>Actions</th>
             </tr>
@@ -321,6 +414,45 @@
   </div>
 </main>
 
+<!-- Optional Coordinate Picker Modal -->
+<div id="coordModalBackdrop" class="coord-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="coordModalTitle">
+  <div class="coord-modal">
+    <div class="coord-modal-hdr">
+      <h3 id="coordModalTitle">Pick Coordinates (Optional)</h3>
+      <button type="button" class="btn" id="coordCloseBtn" style="padding:5px 11px;">✕</button>
+    </div>
+    <div class="coord-modal-body">
+      <div class="form-grid" style="margin-bottom:0;">
+        <div class="field-group">
+          <label class="field-label" for="coordSavedLocSelect">Saved Location (Optional)</label>
+          <select id="coordSavedLocSelect" class="select">
+            <option value="">Choose from saved locations…</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="coordPasteInput">Lat, Lng (Paste or Type)</label>
+          <input type="text" id="coordPasteInput" class="input" placeholder="e.g. 27.6869, 86.7297" />
+        </div>
+      </div>
+      <div class="coord-map-wrap">
+        <button type="button" class="btn coord-layer-toggle" id="coordLayerBtn" style="padding:5px 10px;font-size:12px;">🗺 Street View</button>
+        <div id="coordPickerMap"></div>
+      </div>
+      <div id="coordHintText" style="font-size:12px;color:var(--ink-soft);">
+        Tap/click anywhere on the map to place a pin, or choose a saved location above. Leave blank if coordinates aren't needed.
+      </div>
+    </div>
+    <div class="coord-modal-ftr">
+      <button type="button" class="btn btn-danger" id="coordClearBtn">Clear Coordinates</button>
+      <div style="display:flex;gap:8px;">
+        <button type="button" class="btn" id="coordCancelBtn">Cancel</button>
+        <button type="button" class="btn btn-primary" id="coordApplyBtn">Use Coordinates</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
 <script>
   const DEV_KEY_STORAGE = 'maplocate_dev_admin_key';
   const unlockCard = document.getElementById('unlockCard');
@@ -351,14 +483,27 @@
   const formDateInput = document.getElementById('formDateInput');
   const formPilotInput = document.getElementById('formPilotInput');
   const formAircraftInput = document.getElementById('formAircraftInput');
-  const formFromInput = document.getElementById('formFromInput');
-  const formToInput = document.getElementById('formToInput');
   const formTimeInput = document.getElementById('formTimeInput');
   const formNotesInput = document.getElementById('formNotesInput');
   const pilotDatalist = document.getElementById('pilotDatalist');
+  const locationDatalist = document.getElementById('locationDatalist');
+  const routeStopsList = document.getElementById('routeStopsList');
+  const routePreviewLine = document.getElementById('routePreviewLine');
+  const addStopBtn = document.getElementById('addStopBtn');
   const swapRouteBtn = document.getElementById('swapRouteBtn');
   const saveFlightBtn = document.getElementById('saveFlightBtn');
   const cancelEditBtn = document.getElementById('cancelEditBtn');
+
+  const coordModalBackdrop = document.getElementById('coordModalBackdrop');
+  const coordModalTitle = document.getElementById('coordModalTitle');
+  const coordCloseBtn = document.getElementById('coordCloseBtn');
+  const coordCancelBtn = document.getElementById('coordCancelBtn');
+  const coordClearBtn = document.getElementById('coordClearBtn');
+  const coordApplyBtn = document.getElementById('coordApplyBtn');
+  const coordSavedLocSelect = document.getElementById('coordSavedLocSelect');
+  const coordPasteInput = document.getElementById('coordPasteInput');
+  const coordLayerBtn = document.getElementById('coordLayerBtn');
+  const coordHintText = document.getElementById('coordHintText');
 
   const selectedTableHeading = document.getElementById('selectedTableHeading');
   const selectedFlightsBody = document.getElementById('selectedFlightsBody');
@@ -366,6 +511,17 @@
 
   let currentState = null;
   let editingId = null;
+  let routeStops = [
+    { name: '', lat: null, lng: null },
+    { name: '', lat: null, lng: null },
+  ];
+  let savedLocations = [];
+  let coordEditingIndex = -1;
+  let coordTempLat = null;
+  let coordTempLng = null;
+  let coordMap = null;
+  let coordMarker = null;
+  let coordLayerMode = 'satellite';
 
   function getAuthHeaders(extra = {}) {
     const key = sessionStorage.getItem(DEV_KEY_STORAGE);
@@ -399,6 +555,286 @@
     return d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : '';
   }
 
+  function getRowStops(row) {
+    if (Array.isArray(row?.stops) && row.stops.length >= 2) {
+      return row.stops.map(s => ({
+        name: String(s?.name || '').trim(),
+        lat: typeof s?.lat === 'number' && Number.isFinite(s.lat) ? s.lat : null,
+        lng: typeof s?.lng === 'number' && Number.isFinite(s.lng) ? s.lng : null,
+      })).filter(s => s.name);
+    }
+    if (row?.route_stops_json) {
+      try {
+        const parsed = JSON.parse(row.route_stops_json);
+        if (Array.isArray(parsed) && parsed.length >= 2) {
+          return parsed.map(s => ({
+            name: String(s?.name || '').trim(),
+            lat: typeof s?.lat === 'number' && Number.isFinite(s.lat) ? s.lat : null,
+            lng: typeof s?.lng === 'number' && Number.isFinite(s.lng) ? s.lng : null,
+          })).filter(s => s.name);
+        }
+      } catch {
+        // Ignore malformed JSON and fall back to from_location/to_location
+      }
+    }
+    return [
+      { name: String(row?.from_location || '').trim(), lat: null, lng: null },
+      { name: String(row?.to_location || '').trim(), lat: null, lng: null },
+    ].filter(s => s.name);
+  }
+
+  function formatRowRouteText(row) {
+    const stops = getRowStops(row);
+    if (stops.length >= 2) return stops.map(s => s.name).join(' -> ');
+    return `${row.from_location || ''} -> ${row.to_location || ''}`;
+  }
+
+  function formatRowCoordsPlain(row) {
+    const withCoords = getRowStops(row).filter(s => s.lat !== null && s.lng !== null);
+    if (withCoords.length === 0) return '';
+    return withCoords.map(s => `${s.name} (${s.lat.toFixed(5)}, ${s.lng.toFixed(5)})`).join(', ');
+  }
+
+  function renderRowCoordsHtml(row) {
+    const withCoords = getRowStops(row).filter(s => s.lat !== null && s.lng !== null);
+    if (withCoords.length === 0) return '';
+    const links = withCoords.map(s => {
+      const coords = `${s.lat.toFixed(5)}, ${s.lng.toFixed(5)}`;
+      const mapUrl = `https://www.google.com/maps?q=${encodeURIComponent(`${s.lat},${s.lng}`)}`;
+      return `<a href="${esc(mapUrl)}" target="_blank" rel="noopener" title="Open ${esc(s.name)} in Google Maps">📍 ${esc(s.name)} (${esc(coords)})</a>`;
+    }).join(' &middot; ');
+    return `<span class="leg-coords-sub">${links}</span>`;
+  }
+
+  function updateRoutePreview() {
+    const filled = routeStops.map(s => s.name.trim()).filter(Boolean);
+    if (filled.length === 0) {
+      routePreviewLine.innerHTML = 'Route preview: <span style="color:var(--ink-soft);">Enter stops above</span>';
+      return;
+    }
+    const coordCount = routeStops.filter(s => s.lat !== null && s.lng !== null).length;
+    const coordHint = coordCount > 0 ? ` <span style="color:var(--green);">(${coordCount} coordinate${coordCount === 1 ? '' : 's'} attached)</span>` : '';
+    routePreviewLine.innerHTML = `Route preview: <strong>${esc(filled.join(' → '))}</strong>${coordHint}`;
+  }
+
+  function renderRouteStops() {
+    routeStopsList.innerHTML = '';
+    const canRemove = routeStops.length > 2;
+    routeStops.forEach((stop, idx) => {
+      const isFirst = idx === 0;
+      const isLast = idx === routeStops.length - 1;
+      const badgeCls = isFirst ? '' : isLast ? 'end' : 'mid';
+      const badgeLabel = isFirst ? 'From' : isLast ? 'To' : `Stop ${idx + 1}`;
+      const hasCoords = stop.lat !== null && stop.lng !== null;
+      const placeholder = isFirst
+        ? 'e.g. Lukla'
+        : isLast
+          ? 'e.g. Kalapatthar'
+          : `e.g. Stop ${idx + 1} (Namche, Dingboche...)`;
+
+      const row = document.createElement('div');
+      row.className = 'route-stop-row';
+      row.innerHTML = `
+        <span class="route-stop-badge ${badgeCls}">${badgeLabel}</span>
+        <input type="text" class="input route-stop-name" list="locationDatalist" placeholder="${esc(placeholder)}" value="${esc(stop.name)}" data-stop-idx="${idx}" required />
+        <button type="button" class="btn route-coord-btn ${hasCoords ? 'has-coord' : ''}" data-pick-coord="${idx}" title="Pick optional coordinates on map">${hasCoords ? '📍 Edit Coords' : '📍 Coords (Optional)'}</button>
+        ${canRemove ? `<button type="button" class="btn btn-danger route-stop-remove" data-remove-stop="${idx}" title="Remove stop">×</button>` : ''}
+        ${hasCoords ? `<div class="route-coord-meta"><span>Selected: <strong>${stop.lat.toFixed(5)}, ${stop.lng.toFixed(5)}</strong></span><button type="button" class="route-coord-clear" data-clear-coord="${idx}">Clear</button></div>` : ''}
+      `;
+      routeStopsList.appendChild(row);
+    });
+
+    routeStopsList.querySelectorAll('input[data-stop-idx]').forEach(inp => {
+      inp.addEventListener('input', () => {
+        const i = Number(inp.getAttribute('data-stop-idx'));
+        if (routeStops[i]) {
+          routeStops[i].name = inp.value;
+          updateRoutePreview();
+        }
+      });
+    });
+
+    routeStopsList.querySelectorAll('button[data-pick-coord]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        openCoordModal(Number(btn.getAttribute('data-pick-coord')));
+      });
+    });
+
+    routeStopsList.querySelectorAll('button[data-remove-stop]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const i = Number(btn.getAttribute('data-remove-stop'));
+        if (routeStops.length > 2) {
+          routeStops.splice(i, 1);
+          renderRouteStops();
+        }
+      });
+    });
+
+    routeStopsList.querySelectorAll('button[data-clear-coord]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const i = Number(btn.getAttribute('data-clear-coord'));
+        if (routeStops[i]) {
+          routeStops[i].lat = null;
+          routeStops[i].lng = null;
+          renderRouteStops();
+        }
+      });
+    });
+
+    updateRoutePreview();
+  }
+
+  function getSatelliteStyle() {
+    return {
+      version: 8,
+      sources: {
+        'esri-satellite': {
+          type: 'raster',
+          tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+          tileSize: 256,
+          attribution: 'Tiles © Esri',
+        },
+        'esri-labels': {
+          type: 'raster',
+          tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'],
+          tileSize: 256,
+        },
+      },
+      layers: [
+        { id: 'esri-satellite-layer', type: 'raster', source: 'esri-satellite', minzoom: 0, maxzoom: 22 },
+        { id: 'esri-labels-layer', type: 'raster', source: 'esri-labels', minzoom: 0, maxzoom: 22 },
+      ],
+    };
+  }
+
+  function getStreetStyle() {
+    return {
+      version: 8,
+      sources: {
+        osm: {
+          type: 'raster',
+          tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+          tileSize: 256,
+          attribution: '© OpenStreetMap',
+        },
+      },
+      layers: [{ id: 'osm-layer', type: 'raster', source: 'osm', minzoom: 0, maxzoom: 19 }],
+    };
+  }
+
+  function setTempCoord(lat, lng, moveMap) {
+    if (typeof lat !== 'number' || typeof lng !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+      coordTempLat = null;
+      coordTempLng = null;
+      coordPasteInput.value = '';
+      if (coordMarker) {
+        coordMarker.remove();
+        coordMarker = null;
+      }
+      coordHintText.textContent = "Tap/click anywhere on the map to place a pin, or choose a saved location above. Leave blank if coordinates aren't needed.";
+      return;
+    }
+    coordTempLat = Math.round(lat * 1000000) / 1000000;
+    coordTempLng = Math.round(lng * 1000000) / 1000000;
+    coordPasteInput.value = `${coordTempLat.toFixed(5)}, ${coordTempLng.toFixed(5)}`;
+    coordHintText.innerHTML = `Selected pin: <strong>${coordTempLat.toFixed(5)}, ${coordTempLng.toFixed(5)}</strong> (drag marker or click map to adjust)`;
+    if (coordMap && window.maplibregl) {
+      if (!coordMarker) {
+        coordMarker = new maplibregl.Marker({ color: '#C5221F', draggable: true })
+          .setLngLat([coordTempLng, coordTempLat])
+          .addTo(coordMap);
+        coordMarker.on('dragend', () => {
+          const p = coordMarker.getLngLat();
+          setTempCoord(p.lat, p.lng, false);
+        });
+      } else {
+        coordMarker.setLngLat([coordTempLng, coordTempLat]);
+      }
+      if (moveMap) {
+        coordMap.flyTo({ center: [coordTempLng, coordTempLat], zoom: Math.max(coordMap.getZoom(), 12), essential: true });
+      }
+    }
+  }
+
+  function openCoordModal(stopIdx) {
+    const stop = routeStops[stopIdx];
+    if (!stop) return;
+    coordEditingIndex = stopIdx;
+    const stopLabel = stop.name.trim() || (stopIdx === 0 ? 'From' : stopIdx === routeStops.length - 1 ? 'To' : `Stop ${stopIdx + 1}`);
+    coordModalTitle.textContent = `Pick Coordinates — ${stopLabel} (Optional)`;
+    coordSavedLocSelect.value = '';
+    coordModalBackdrop.classList.add('open');
+
+    if (window.maplibregl) {
+      if (!coordMap) {
+        coordMap = new maplibregl.Map({
+          container: 'coordPickerMap',
+          style: coordLayerMode === 'satellite' ? getSatelliteStyle() : getStreetStyle(),
+          center: [85.3240, 27.7172],
+          zoom: 7,
+        });
+        coordMap.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+        coordMap.on('click', (e) => {
+          setTempCoord(e.lngLat.lat, e.lngLat.lng, false);
+        });
+      }
+      setTimeout(() => {
+        if (coordMap) coordMap.resize();
+        if (stop.lat !== null && stop.lng !== null) {
+          setTempCoord(stop.lat, stop.lng, true);
+        } else {
+          setTempCoord(null, null, false);
+          // If stop name matches a saved location, center map near it without forcing selection
+          const match = savedLocations.find(l => l.name && l.name.toLowerCase() === stop.name.trim().toLowerCase());
+          if (match && Number.isFinite(Number(match.lat)) && Number.isFinite(Number(match.lng)) && coordMap) {
+            coordMap.flyTo({ center: [Number(match.lng), Number(match.lat)], zoom: 11, essential: true });
+          }
+        }
+      }, 60);
+    } else {
+      if (stop.lat !== null && stop.lng !== null) {
+        setTempCoord(stop.lat, stop.lng, false);
+      } else {
+        setTempCoord(null, null, false);
+      }
+      coordHintText.textContent = 'Map library unavailable — paste/type lat, lng above or select a saved location.';
+    }
+  }
+
+  function closeCoordModal() {
+    coordModalBackdrop.classList.remove('open');
+    coordEditingIndex = -1;
+  }
+
+  async function loadSavedLocations() {
+    try {
+      const res = await fetch('/locations');
+      if (!res.ok) return;
+      const rows = await res.json();
+      if (!Array.isArray(rows)) return;
+      savedLocations = rows
+        .filter(r => r && r.name)
+        .sort((a, b) => String(a.name).localeCompare(String(b.name)));
+
+      locationDatalist.innerHTML = '';
+      coordSavedLocSelect.innerHTML = '<option value="">Choose from saved locations…</option>';
+      for (const loc of savedLocations) {
+        const dopt = document.createElement('option');
+        dopt.value = loc.name;
+        locationDatalist.appendChild(dopt);
+        if (Number.isFinite(Number(loc.lat)) && Number.isFinite(Number(loc.lng))) {
+          const sopt = document.createElement('option');
+          sopt.value = `${loc.lat},${loc.lng}`;
+          sopt.setAttribute('data-loc-name', loc.name);
+          sopt.textContent = `${loc.name} (${Number(loc.lat).toFixed(4)}, ${Number(loc.lng).toFixed(4)})`;
+          coordSavedLocSelect.appendChild(sopt);
+        }
+      }
+    } catch {
+      // Optional enhancement; ignore network errors silently
+    }
+  }
+
   function buildClientMessage(dateStr, entries, pilotFilter) {
     const rows = pilotFilter
       ? entries.filter(e => e.pilot_name.toLowerCase() === pilotFilter.toLowerCase())
@@ -430,7 +866,12 @@
         const t = leg.flight_time ? `[${leg.flight_time}] ` : '';
         const ac = leg.aircraft ? `(${leg.aircraft}) ` : '';
         const n = leg.notes ? ` — ${leg.notes}` : '';
-        lines.push(`${i + 1}. ${t}${ac}${leg.from_location} -> ${leg.to_location}${n}`);
+        const routeText = formatRowRouteText(leg);
+        lines.push(`${i + 1}. ${t}${ac}${routeText}${n}`);
+        const coordsText = formatRowCoordsPlain(leg);
+        if (coordsText) {
+          lines.push(`   Coords: ${coordsText}`);
+        }
       });
       lines.push('');
     }
@@ -506,7 +947,7 @@
           <td>${esc(row.flight_time || '—')}</td>
           <td><strong>${esc(row.pilot_name)}</strong></td>
           <td>${esc(row.aircraft)}</td>
-          <td>${esc(row.from_location)} &rarr; ${esc(row.to_location)}</td>
+          <td>${esc(formatRowRouteText(row).replace(/ -> /g, ' → '))}${renderRowCoordsHtml(row)}</td>
           <td style="color:var(--ink-soft);">${esc(row.notes || '—')}</td>
           <td style="white-space:nowrap;">
             <button type="button" class="btn" style="padding:4px 10px;font-size:12px;" data-act="return" data-id="${row.id}">⇄ Return</button>
@@ -530,7 +971,8 @@
         const legLines = (day.legs || []).map(l => {
           const tHtml = l.flight_time ? '<strong>[' + esc(l.flight_time) + ']</strong> ' : '';
           const nHtml = l.notes ? ' <span style="color:var(--ink-soft);">(' + esc(l.notes) + ')</span>' : '';
-          return `<div>${tHtml}<strong>${esc(l.aircraft)}</strong> &middot; ${esc(l.pilot_name)}: ${esc(l.from_location)} &rarr; ${esc(l.to_location)}${nHtml}</div>`;
+          const routeHtml = esc(formatRowRouteText(l).replace(/ -> /g, ' → '));
+          return `<div>${tHtml}<strong>${esc(l.aircraft)}</strong> &middot; ${esc(l.pilot_name)}: ${routeHtml}${nHtml}${renderRowCoordsHtml(l)}</div>`;
         }).join('');
         div.innerHTML = `
           <div class="day-log-hdr">
@@ -590,8 +1032,11 @@
     formHeading.textContent = 'Add Flight for Schedule';
     saveFlightBtn.textContent = '+ Add Flight Sector';
     cancelEditBtn.style.display = 'none';
-    formFromInput.value = '';
-    formToInput.value = '';
+    routeStops = [
+      { name: '', lat: null, lng: null },
+      { name: '', lat: null, lng: null },
+    ];
+    renderRouteStops();
     formTimeInput.value = '';
     formNotesInput.value = '';
     if (currentState) formDateInput.value = currentState.selectedDate;
@@ -599,14 +1044,118 @@
 
   cancelEditBtn.addEventListener('click', resetForm);
 
+  addStopBtn.addEventListener('click', () => {
+    routeStops.push({ name: '', lat: null, lng: null });
+    renderRouteStops();
+    const inputs = routeStopsList.querySelectorAll('input[data-stop-idx]');
+    if (inputs.length > 0) inputs[inputs.length - 1].focus();
+  });
+
   swapRouteBtn.addEventListener('click', () => {
-    const tmp = formFromInput.value;
-    formFromInput.value = formToInput.value;
-    formToInput.value = tmp;
+    routeStops.reverse();
+    renderRouteStops();
+  });
+
+  coordCloseBtn.addEventListener('click', closeCoordModal);
+  coordCancelBtn.addEventListener('click', closeCoordModal);
+  coordModalBackdrop.addEventListener('click', (e) => {
+    if (e.target === coordModalBackdrop) closeCoordModal();
+  });
+
+  coordSavedLocSelect.addEventListener('change', () => {
+    const val = coordSavedLocSelect.value;
+    if (!val) return;
+    const parts = val.split(',').map(Number);
+    if (parts.length === 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
+      setTempCoord(parts[0], parts[1], true);
+      const selectedOpt = coordSavedLocSelect.options[coordSavedLocSelect.selectedIndex];
+      const locName = selectedOpt?.getAttribute('data-loc-name') || '';
+      if (locName && coordEditingIndex >= 0 && routeStops[coordEditingIndex] && !routeStops[coordEditingIndex].name.trim()) {
+        routeStops[coordEditingIndex].name = locName;
+      }
+    }
+  });
+
+  coordPasteInput.addEventListener('input', () => {
+    const raw = coordPasteInput.value.trim();
+    if (!raw) {
+      coordTempLat = null;
+      coordTempLng = null;
+      if (coordMarker) {
+        coordMarker.remove();
+        coordMarker = null;
+      }
+      return;
+    }
+    const m = /^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/.exec(raw);
+    if (m) {
+      const lat = Number(m[1]);
+      const lng = Number(m[2]);
+      if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+        coordTempLat = Math.round(lat * 1000000) / 1000000;
+        coordTempLng = Math.round(lng * 1000000) / 1000000;
+        coordHintText.innerHTML = `Selected pin: <strong>${coordTempLat.toFixed(5)}, ${coordTempLng.toFixed(5)}</strong>`;
+        if (coordMap && window.maplibregl) {
+          if (!coordMarker) {
+            coordMarker = new maplibregl.Marker({ color: '#C5221F', draggable: true })
+              .setLngLat([coordTempLng, coordTempLat])
+              .addTo(coordMap);
+            coordMarker.on('dragend', () => {
+              const p = coordMarker.getLngLat();
+              setTempCoord(p.lat, p.lng, false);
+            });
+          } else {
+            coordMarker.setLngLat([coordTempLng, coordTempLat]);
+          }
+          coordMap.flyTo({ center: [coordTempLng, coordTempLat], zoom: Math.max(coordMap.getZoom(), 12), essential: true });
+        }
+      }
+    }
+  });
+
+  coordLayerBtn.addEventListener('click', () => {
+    if (!coordMap) return;
+    coordLayerMode = coordLayerMode === 'satellite' ? 'street' : 'satellite';
+    coordMap.setStyle(coordLayerMode === 'satellite' ? getSatelliteStyle() : getStreetStyle());
+    coordLayerBtn.textContent = coordLayerMode === 'satellite' ? '🗺 Street View' : '🛰 Satellite';
+  });
+
+  coordClearBtn.addEventListener('click', () => {
+    if (coordEditingIndex >= 0 && routeStops[coordEditingIndex]) {
+      routeStops[coordEditingIndex].lat = null;
+      routeStops[coordEditingIndex].lng = null;
+      renderRouteStops();
+    }
+    closeCoordModal();
+  });
+
+  coordApplyBtn.addEventListener('click', () => {
+    if (coordEditingIndex >= 0 && routeStops[coordEditingIndex]) {
+      routeStops[coordEditingIndex].lat = coordTempLat;
+      routeStops[coordEditingIndex].lng = coordTempLng;
+      renderRouteStops();
+    }
+    closeCoordModal();
   });
 
   flightForm.addEventListener('submit', async (e) => {
     e.preventDefault();
+    const cleanedStops = routeStops
+      .map(s => {
+        const stop = { name: s.name.trim() };
+        if (s.lat !== null && s.lng !== null && Number.isFinite(s.lat) && Number.isFinite(s.lng)) {
+          stop.lat = s.lat;
+          stop.lng = s.lng;
+        }
+        return stop;
+      })
+      .filter(s => s.name);
+
+    if (cleanedStops.length < 2) {
+      showActionMsg('err', 'Please enter at least 2 route stops (From and To).');
+      return;
+    }
+
     saveFlightBtn.disabled = true;
     showActionMsg('', '');
     const payload = {
@@ -615,8 +1164,9 @@
       flightDate: formDateInput.value,
       pilotName: formPilotInput.value.trim(),
       aircraft: formAircraftInput.value.trim(),
-      fromLocation: formFromInput.value.trim(),
-      toLocation: formToInput.value.trim(),
+      fromLocation: cleanedStops[0].name,
+      toLocation: cleanedStops[cleanedStops.length - 1].name,
+      stops: cleanedStops,
       flightTime: formTimeInput.value.trim(),
       notes: formNotesInput.value.trim(),
       pilotFilter: choosePilotSelect.value.trim() || undefined,
@@ -659,8 +1209,14 @@
       formDateInput.value = row.flight_date;
       formPilotInput.value = row.pilot_name;
       formAircraftInput.value = row.aircraft;
-      formFromInput.value = row.from_location;
-      formToInput.value = row.to_location;
+      const loadedStops = getRowStops(row);
+      routeStops = loadedStops.length >= 2
+        ? loadedStops
+        : [
+            { name: row.from_location || '', lat: null, lng: null },
+            { name: row.to_location || '', lat: null, lng: null },
+          ];
+      renderRouteStops();
       formTimeInput.value = row.flight_time || '';
       formNotesInput.value = row.notes || '';
       formDateInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -675,8 +1231,14 @@
       formDateInput.value = row.flight_date;
       formPilotInput.value = row.pilot_name;
       formAircraftInput.value = row.aircraft;
-      formFromInput.value = row.to_location;
-      formToInput.value = row.from_location;
+      const loadedStops = getRowStops(row).reverse();
+      routeStops = loadedStops.length >= 2
+        ? loadedStops
+        : [
+            { name: row.to_location || '', lat: null, lng: null },
+            { name: row.from_location || '', lat: null, lng: null },
+          ];
+      renderRouteStops();
       formTimeInput.value = '';
       formNotesInput.value = row.notes || '';
       formTimeInput.focus();
@@ -684,7 +1246,7 @@
     }
 
     if (act === 'del') {
-      if (!confirm(`Delete ${row.pilot_name}: ${row.from_location} -> ${row.to_location}?`)) return;
+      if (!confirm(`Delete ${row.pilot_name}: ${formatRowRouteText(row)}?`)) return;
       btn.disabled = true;
       try {
         const res = await fetch('/viber-schedule', {
@@ -807,6 +1369,8 @@
     loadSchedule(getInitialDateParam());
   });
 
+  renderRouteStops();
+  loadSavedLocations();
   loadSchedule(getInitialDateParam());
 </script>
 </body>

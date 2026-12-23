@@ -22,6 +22,12 @@ interface ViberEnv extends AuthEnv {
   VIBER_WEBHOOK_URL?: string;
 }
 
+interface RouteStop {
+  name: string;
+  lat?: number | null;
+  lng?: number | null;
+}
+
 interface ScheduleRow {
   id: number;
   flight_date: string;
@@ -29,6 +35,8 @@ interface ScheduleRow {
   pilot_name: string;
   from_location: string;
   to_location: string;
+  route_stops_json?: string | null;
+  stops?: RouteStop[];
   flight_time: string | null;
   notes: string | null;
   created_by_name: string | null;
@@ -59,17 +67,18 @@ async function ensureViberTables(db: D1Database): Promise<void> {
   await db.batch([
     db.prepare(`
       CREATE TABLE IF NOT EXISTS viber_flight_schedules (
-        id              INTEGER PRIMARY KEY AUTOINCREMENT,
-        flight_date     TEXT NOT NULL,
-        aircraft        TEXT NOT NULL,
-        pilot_name      TEXT NOT NULL,
-        from_location   TEXT NOT NULL,
-        to_location     TEXT NOT NULL,
-        flight_time     TEXT,
-        notes           TEXT,
-        created_by_name TEXT,
-        created_at      TEXT NOT NULL,
-        updated_at      TEXT
+        id               INTEGER PRIMARY KEY AUTOINCREMENT,
+        flight_date      TEXT NOT NULL,
+        aircraft         TEXT NOT NULL,
+        pilot_name       TEXT NOT NULL,
+        from_location    TEXT NOT NULL,
+        to_location      TEXT NOT NULL,
+        route_stops_json TEXT,
+        flight_time      TEXT,
+        notes            TEXT,
+        created_by_name  TEXT,
+        created_at       TEXT NOT NULL,
+        updated_at       TEXT
       )
     `),
     db.prepare(`
@@ -87,7 +96,83 @@ async function ensureViberTables(db: D1Database): Promise<void> {
       )
     `),
   ]);
+  // Safe migration for existing tables created before route_stops_json existed
+  try {
+    await db
+      .prepare("ALTER TABLE viber_flight_schedules ADD COLUMN route_stops_json TEXT")
+      .run();
+  } catch {
+    // Column already exists
+  }
   viberTablesEnsured = true;
+}
+
+function parseOptionalCoord(val: unknown, min: number, max: number): number | null {
+  if (val === null || val === undefined || val === "") return null;
+  const n = Number(val);
+  if (!Number.isFinite(n) || n < min || n > max) return null;
+  return Math.round(n * 1_000_000) / 1_000_000;
+}
+
+function normalizeRouteStops(
+  rawStops: unknown,
+  fallbackFrom: string,
+  fallbackTo: string
+): RouteStop[] {
+  const cleaned: RouteStop[] = [];
+  if (Array.isArray(rawStops)) {
+    for (const item of rawStops) {
+      if (!item || typeof item !== "object") continue;
+      const rec = item as { name?: unknown; lat?: unknown; lng?: unknown };
+      const name = String(rec.name ?? "").replace(/\s+/g, " ").trim();
+      if (!name) continue;
+      const lat = parseOptionalCoord(rec.lat, -90, 90);
+      const lng = parseOptionalCoord(rec.lng, -180, 180);
+      const stop: RouteStop = { name };
+      if (lat !== null && lng !== null) {
+        stop.lat = lat;
+        stop.lng = lng;
+      }
+      cleaned.push(stop);
+    }
+  }
+  if (cleaned.length >= 2) return cleaned;
+  const fromClean = String(fallbackFrom || "").replace(/\s+/g, " ").trim();
+  const toClean = String(fallbackTo || "").replace(/\s+/g, " ").trim();
+  if (fromClean && toClean) {
+    return [{ name: fromClean }, { name: toClean }];
+  }
+  return cleaned;
+}
+
+function hydrateRowStops(row: ScheduleRow): ScheduleRow {
+  let parsed: unknown = null;
+  if (row.route_stops_json) {
+    try {
+      parsed = JSON.parse(row.route_stops_json);
+    } catch {
+      parsed = null;
+    }
+  }
+  const stops = normalizeRouteStops(parsed, row.from_location, row.to_location);
+  return { ...row, stops };
+}
+
+function formatRouteText(leg: ScheduleRow): string {
+  const stops = leg.stops && leg.stops.length > 0 ? leg.stops : hydrateRowStops(leg).stops || [];
+  if (stops.length >= 2) return stops.map((s) => s.name).join(" -> ");
+  return `${leg.from_location} -> ${leg.to_location}`;
+}
+
+function formatRouteCoordsText(leg: ScheduleRow): string {
+  const stops = leg.stops && leg.stops.length > 0 ? leg.stops : hydrateRowStops(leg).stops || [];
+  const withCoords = stops.filter(
+    (s) => typeof s.lat === "number" && typeof s.lng === "number" && Number.isFinite(s.lat) && Number.isFinite(s.lng)
+  );
+  if (withCoords.length === 0) return "";
+  return withCoords
+    .map((s) => `${s.name} (${s.lat!.toFixed(5)}, ${s.lng!.toFixed(5)})`)
+    .join(", ");
 }
 
 function constantTimeStrEqual(a: string, b: string): boolean {
@@ -215,7 +300,12 @@ function buildViberMessageText(
       const timePart = leg.flight_time ? `[${leg.flight_time}] ` : "";
       const acPart = leg.aircraft ? `(${leg.aircraft}) ` : "";
       const notePart = leg.notes ? ` — ${leg.notes}` : "";
-      lines.push(`${idx + 1}. ${timePart}${acPart}${leg.from_location} -> ${leg.to_location}${notePart}`);
+      const routeText = formatRouteText(leg);
+      lines.push(`${idx + 1}. ${timePart}${acPart}${routeText}${notePart}`);
+      const coordsText = formatRouteCoordsText(leg);
+      if (coordsText) {
+        lines.push(`   Coords: ${coordsText}`);
+      }
     });
     lines.push("");
   }
@@ -277,7 +367,7 @@ async function loadScheduleState(db: D1Database, selectedDate: string, pilotFilt
   const { results: dateRows } = await db
     .prepare(
       `SELECT id, flight_date, aircraft, pilot_name, from_location, to_location,
-              flight_time, notes, created_by_name, created_at, updated_at
+              route_stops_json, flight_time, notes, created_by_name, created_at, updated_at
        FROM viber_flight_schedules
        WHERE flight_date = ?
        ORDER BY pilot_name ASC, COALESCE(flight_time, '99:99') ASC, id ASC`
@@ -285,13 +375,13 @@ async function loadScheduleState(db: D1Database, selectedDate: string, pilotFilt
     .bind(selectedDate)
     .all<ScheduleRow>();
 
-  const entries = dateRows || [];
+  const entries = (dateRows || []).map(hydrateRowStops);
 
   // Everyday log summary grouped by date (last 45 days / upcoming dates)
   const { results: recentRows } = await db
     .prepare(
       `SELECT id, flight_date, aircraft, pilot_name, from_location, to_location,
-              flight_time, notes, created_by_name, created_at, updated_at
+              route_stops_json, flight_time, notes, created_by_name, created_at, updated_at
        FROM viber_flight_schedules
        ORDER BY flight_date DESC, pilot_name ASC, COALESCE(flight_time, '99:99') ASC, id ASC
        LIMIT 300`
@@ -308,7 +398,8 @@ async function loadScheduleState(db: D1Database, selectedDate: string, pilotFilt
       legs: ScheduleRow[];
     }
   >();
-  for (const r of recentRows || []) {
+  for (const rawRow of recentRows || []) {
+    const r = hydrateRowStops(rawRow);
     if (pilotFilter && r.pilot_name.toLowerCase() !== pilotFilter.toLowerCase()) continue;
     let bucket = dayMap.get(r.flight_date);
     if (!bucket) {
@@ -447,6 +538,7 @@ export const onRequestPost: PagesFunction<ViberEnv> = async (context) => {
       pilotName?: string;
       fromLocation?: string;
       toLocation?: string;
+      stops?: RouteStop[];
       flightTime?: string;
       notes?: string;
       pilotFilter?: string;
@@ -467,17 +559,23 @@ export const onRequestPost: PagesFunction<ViberEnv> = async (context) => {
       const flightDate = String(body.flightDate || "").trim();
       const aircraft = String(body.aircraft || "").trim();
       const pilotName = String(body.pilotName || "").trim();
-      const fromLocation = String(body.fromLocation || "").trim();
-      const toLocation = String(body.toLocation || "").trim();
+      const stops = normalizeRouteStops(
+        body.stops,
+        String(body.fromLocation || "").trim(),
+        String(body.toLocation || "").trim()
+      );
+      const fromLocation = stops[0]?.name || "";
+      const toLocation = stops[stops.length - 1]?.name || "";
+      const routeStopsJson = stops.length >= 2 ? JSON.stringify(stops) : null;
       const flightTime = String(body.flightTime || "").trim() || null;
       const notes = String(body.notes || "").trim() || null;
 
       if (!isValidDateStr(flightDate)) {
         return errorResponse("Valid flight date (YYYY-MM-DD) is required", 400);
       }
-      if (!aircraft || !pilotName || !fromLocation || !toLocation) {
+      if (!aircraft || !pilotName || stops.length < 2) {
         return errorResponse(
-          "Aircraft, Pilot, From location, and To location are required",
+          "Aircraft, Pilot, and at least 2 route stops (From and To) are required",
           400
         );
       }
@@ -485,8 +583,8 @@ export const onRequestPost: PagesFunction<ViberEnv> = async (context) => {
       await env.DB.prepare(
         `INSERT INTO viber_flight_schedules (
            flight_date, aircraft, pilot_name, from_location, to_location,
-           flight_time, notes, created_by_name, created_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           route_stops_json, flight_time, notes, created_by_name, created_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
         .bind(
           flightDate,
@@ -494,6 +592,7 @@ export const onRequestPost: PagesFunction<ViberEnv> = async (context) => {
           pilotName,
           fromLocation,
           toLocation,
+          routeStopsJson,
           flightTime,
           notes,
           authz.actorName,
@@ -510,22 +609,31 @@ export const onRequestPost: PagesFunction<ViberEnv> = async (context) => {
       const flightDate = String(body.flightDate || "").trim();
       const aircraft = String(body.aircraft || "").trim();
       const pilotName = String(body.pilotName || "").trim();
-      const fromLocation = String(body.fromLocation || "").trim();
-      const toLocation = String(body.toLocation || "").trim();
+      const stops = normalizeRouteStops(
+        body.stops,
+        String(body.fromLocation || "").trim(),
+        String(body.toLocation || "").trim()
+      );
+      const fromLocation = stops[0]?.name || "";
+      const toLocation = stops[stops.length - 1]?.name || "";
+      const routeStopsJson = stops.length >= 2 ? JSON.stringify(stops) : null;
       const flightTime = String(body.flightTime || "").trim() || null;
       const notes = String(body.notes || "").trim() || null;
 
       if (!Number.isFinite(id) || id <= 0) {
         return errorResponse("Valid schedule ID is required", 400);
       }
-      if (!isValidDateStr(flightDate) || !aircraft || !pilotName || !fromLocation || !toLocation) {
-        return errorResponse("Date, Aircraft, Pilot, From, and To are required", 400);
+      if (!isValidDateStr(flightDate) || !aircraft || !pilotName || stops.length < 2) {
+        return errorResponse(
+          "Date, Aircraft, Pilot, and at least 2 route stops (From and To) are required",
+          400
+        );
       }
 
       await env.DB.prepare(
         `UPDATE viber_flight_schedules
          SET flight_date = ?, aircraft = ?, pilot_name = ?, from_location = ?,
-             to_location = ?, flight_time = ?, notes = ?, updated_at = ?
+             to_location = ?, route_stops_json = ?, flight_time = ?, notes = ?, updated_at = ?
          WHERE id = ?`
       )
         .bind(
@@ -534,6 +642,7 @@ export const onRequestPost: PagesFunction<ViberEnv> = async (context) => {
           pilotName,
           fromLocation,
           toLocation,
+          routeStopsJson,
           flightTime,
           notes,
           nowIso,
@@ -598,7 +707,7 @@ export const onRequestPost: PagesFunction<ViberEnv> = async (context) => {
 
       const { results: schedRows } = await env.DB.prepare(
         `SELECT id, flight_date, aircraft, pilot_name, from_location, to_location,
-                flight_time, notes, created_by_name, created_at, updated_at
+                route_stops_json, flight_time, notes, created_by_name, created_at, updated_at
          FROM viber_flight_schedules
          WHERE flight_date = ?
          ORDER BY pilot_name ASC, COALESCE(flight_time, '99:99') ASC, id ASC`
@@ -606,7 +715,7 @@ export const onRequestPost: PagesFunction<ViberEnv> = async (context) => {
         .bind(targetDate)
         .all<ScheduleRow>();
 
-      const rows = schedRows || [];
+      const rows = (schedRows || []).map(hydrateRowStops);
       if (rows.length === 0) {
         return jsonResponse({
           success: true,

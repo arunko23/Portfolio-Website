@@ -1554,8 +1554,9 @@
     for (const s of (row.scheduledSectors || [])) {
       const tPart = s.flightTime ? `[${esc(s.flightTime)}] ` : '';
       const nPart = s.notes ? ` <span style="color:var(--ink-soft);">(${esc(s.notes)})</span>` : '';
+      const routeText = s.routeLabel ? esc(s.routeLabel) : `${esc(s.fromLocation)}&rarr;${esc(s.toLocation)}`;
       items.push(
-        `<div><span class="duty-leg-tag sched">Sched</span>${tPart}<strong>${esc(s.aircraft)}</strong> ${esc(s.fromLocation)}&rarr;${esc(s.toLocation)}${nPart}</div>`
+        `<div><span class="duty-leg-tag sched">Sched</span>${tPart}<strong>${esc(s.aircraft)}</strong> ${routeText}${nPart}</div>`
       );
     }
     return `<div class="duty-legs-list">${items.join('')}</div>`;

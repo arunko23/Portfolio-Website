@@ -521,7 +521,7 @@ export const onRequestGet: PagesFunction<WeatherEnv> = async (context) => {
       return resp;
     }
 
-    // Single-point detailed aviation forecast (prefers Windy Point Forecast API v2)
+    // Single-point detailed aviation forecast (Open-Meteo ECMWF/GFS primary — free, unshifted, no quota limits)
     const lat = Number(url.searchParams.get("lat"));
     const lng = Number(url.searchParams.get("lng") || url.searchParams.get("lon"));
     const label = (url.searchParams.get("name") || "").trim();
@@ -533,30 +533,13 @@ export const onRequestGet: PagesFunction<WeatherEnv> = async (context) => {
       });
     }
 
-    let provider = "open-meteo";
-    let model = "Open-Meteo GFS/ECMWF";
-    let windyStatus = windyKey ? "not_tried" : "not_configured";
-    let windyError = "";
-    let timeline: ForecastPoint[] = [];
-
-    if (windyKey) {
-      const wRes = await fetchWindyPoint(lat, lng, windyKey);
-      windyStatus = wRes.status;
-      windyError = wRes.error || "";
-      if (wRes.ok && wRes.timeline.length > 0) {
-        provider = "windy";
-        model = wRes.model;
-        timeline = wRes.timeline;
-      }
-    }
-
-    if (timeline.length === 0) {
-      timeline = await fetchOpenMeteoPoint(lat, lng);
-    }
+    const provider = "open-meteo";
+    const model = "Open-Meteo (ECMWF/GFS)";
+    const timeline = await fetchOpenMeteoPoint(lat, lng);
 
     if (timeline.length === 0) {
       return new Response(
-        JSON.stringify({ error: "Weather providers temporarily unavailable", windyStatus }),
+        JSON.stringify({ error: "Weather provider temporarily unavailable" }),
         { status: 502, headers: { "Content-Type": "application/json" } }
       );
     }
@@ -570,8 +553,7 @@ export const onRequestGet: PagesFunction<WeatherEnv> = async (context) => {
         provider,
         model,
         windyConfigured: Boolean(windyKey),
-        windyStatus,
-        windyError: windyError || undefined,
+        windyMapConfigured: Boolean(windyMapKey),
         updatedAt: new Date().toISOString(),
         current: timeline[0],
         timeline,

@@ -5701,8 +5701,8 @@
     const isWindy = data.provider === 'windy';
 
     if (weatherSourceBadge) {
-      weatherSourceBadge.textContent = isWindy ? `✓ ${data.model || 'Windy · GFS'}` : (data.model || 'Open-Meteo');
-      weatherSourceBadge.classList.toggle('windy', isWindy);
+      weatherSourceBadge.textContent = isWindy ? `✓ ${data.model || 'Windy · GFS'}` : `✓ ${data.model || 'Open-Meteo (ECMWF/GFS)'}`;
+      weatherSourceBadge.classList.add('windy');
     }
     if (weatherUpdatedLbl) {
       weatherUpdatedLbl.textContent = data.updatedAt ? `Updated ${fmtLocalShortTime(data.updatedAt)}` : '';
@@ -5714,13 +5714,7 @@
     }
     updateWindyExtLink(data.lat, data.lng);
 
-    let noteHtml = '';
-    if (!isWindy && data.windyStatus === 'not_configured') {
-      noteHtml = `<div class="weather-note">Showing Open-Meteo fallback. Add <code>WINDY_API_KEY</code> in Cloudflare Pages secrets to activate live Windy Point Forecast v2.</div>`;
-    } else if (!isWindy && data.windyStatus && data.windyStatus !== 'ok') {
-      const extra = data.windyError ? ` — ${escapeHtml(String(data.windyError).slice(0, 120))}` : '';
-      noteHtml = `<div class="weather-note">Windy returned <code>${escapeHtml(data.windyStatus)}</code>${extra}. Showing Open-Meteo forecast.</div>`;
-    }
+    const noteHtml = '';
 
     const wCls = windSeverityClass(cur.windKt);
     const gCls = windSeverityClass(cur.gustKt);

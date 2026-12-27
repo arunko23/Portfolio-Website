@@ -71,12 +71,12 @@ interface WeatherGridPoint {
 }
 
 const WEATHER_GRID_BOUNDS = {
-  south: 26.0,
-  north: 30.6,
-  west: 79.8,
-  east: 88.4,
-  cols: 9,
-  rows: 5,
+  south: 5.0,
+  north: 52.0,
+  west: 50.0,
+  east: 120.0,
+  cols: 11,
+  rows: 7,
 } as const;
 
 const CACHE_TTL_SEC = 600; // 10 minutes
@@ -408,8 +408,8 @@ async function fetchNepalWeatherGrid(): Promise<WeatherGridPoint[]> {
   }
 
   const qs = new URLSearchParams({
-    latitude: coords.map((p) => p.lat.toFixed(3)).join(","),
-    longitude: coords.map((p) => p.lng.toFixed(3)).join(","),
+    latitude: coords.map((p) => p.lat.toFixed(1)).join(","),
+    longitude: coords.map((p) => p.lng.toFixed(1)).join(","),
     current: "temperature_2m,precipitation,cloud_cover,wind_speed_10m,wind_direction_10m,wind_gusts_10m",
     hourly: "wind_speed_700hPa,wind_direction_700hPa,temperature_700hPa",
     forecast_hours: "2",

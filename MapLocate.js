@@ -5411,8 +5411,8 @@
       vals.push(rowArr);
     }
 
-    const W = 200;
-    const H = 112;
+    const W = 240;
+    const H = 160;
     const canvas = document.createElement('canvas');
     canvas.width = W;
     canvas.height = H;
@@ -5427,14 +5427,14 @@
       const r0 = Math.floor(fy);
       const r1 = Math.min(rows - 1, r0 + 1);
       const ty = fy - r0;
-      const edgeY = Math.min(y / 14, (H - 1 - y) / 14, 1);
+      const edgeY = Math.min(y / 12, (H - 1 - y) / 12, 1);
 
       for (let x = 0; x < W; x++) {
         const fx = (x / (W - 1)) * (cols - 1);
         const c0 = Math.floor(fx);
         const c1 = Math.min(cols - 1, c0 + 1);
         const tx = fx - c0;
-        const edgeX = Math.min(x / 16, (W - 1 - x) / 16, 1);
+        const edgeX = Math.min(x / 14, (W - 1 - x) / 14, 1);
 
         // Smooth bilinear interpolation
         const v00 = vals[r0][c0];
@@ -5865,10 +5865,12 @@
       if (window.innerWidth <= MOBILE_BREAKPOINT) setPanelOpen(false);
       if (!weatherAutoFitDone) {
         weatherAutoFitDone = true;
-        map.fitBounds([[79.9, 26.2], [88.3, 30.5]], {
-          padding: { top: 75, bottom: 55, left: window.innerWidth > MOBILE_BREAKPOINT ? 420 : 24, right: 40 },
-          duration: 750,
-        });
+        if (map.getZoom() > 6.5) {
+          map.fitBounds([[54, 8], [116, 48]], {
+            padding: { top: 60, bottom: 40, left: window.innerWidth > MOBILE_BREAKPOINT ? 410 : 20, right: 20 },
+            duration: 750,
+          });
+        }
       }
       loadWeatherGrid(false);
       loadWeatherHubs(false);

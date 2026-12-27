@@ -127,6 +127,7 @@
   .gm-chip.active#birdsHeatmapBtn { background: #C2410C; color: #fff; }
   .gm-chip.active#routePlanBtn { background: #1D4ED8; color: #fff; }
   .gm-chip.active#helipadToggleBtn { background: #DC2626; color: #fff; }
+  .gm-chip.active#weatherToggleBtn { background: #0284C7; color: #fff; }
   .helipad-chip-dot {
     width: 9px;
     height: 9px;
@@ -1872,4 +1873,192 @@
       padding: 8px 10px;
     }
     .helipad-list { max-height: 220px; }
+  }
+
+  /* ── Aviation Weather Floating Panel & Map Badges ── */
+  .weather-floating-bar {
+    pointer-events: auto;
+    width: 100%;
+    max-width: 400px;
+    max-height: calc(100vh - 155px);
+    background: rgba(255, 255, 255, 0.97);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--line);
+    border-left: 4px solid #0284C7;
+    border-radius: 14px;
+    padding: 10px 12px;
+    box-shadow: 0 6px 24px rgba(32, 33, 36, 0.18);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    overflow: hidden;
+  }
+  .weather-floating-bar.is-minimized {
+    padding: 8px 11px;
+    gap: 0;
+  }
+  .weather-floating-bar.is-minimized .weather-bar-body { display: none; }
+  .weather-bar-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    overflow-y: auto;
+    padding-right: 2px;
+  }
+  .weather-actions-row {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .weather-windy-link {
+    text-decoration: none;
+    color: #0369A1 !important;
+    margin-left: auto;
+  }
+  .weather-source-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 10.5px;
+  }
+  .weather-source-pill {
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #E0F2FE;
+    color: #0369A1;
+  }
+  .weather-source-pill.windy {
+    background: #DCFCE7;
+    color: #166534;
+  }
+  .weather-updated-lbl { color: var(--ink-soft); }
+  .weather-point-content {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .weather-loc-hdr {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .weather-loc-name {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .weather-loc-coords {
+    font-size: 10.5px;
+    color: var(--ink-soft);
+  }
+  .weather-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 5px;
+  }
+  .weather-kpi {
+    background: #F8FAFC;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    padding: 6px 7px;
+    text-align: center;
+  }
+  .weather-kpi-val {
+    font-size: 13.5px;
+    font-weight: 800;
+    color: var(--ink);
+  }
+  .weather-kpi-val.wind-ok { color: #15803D; }
+  .weather-kpi-val.wind-mod { color: #C2410C; }
+  .weather-kpi-val.wind-high { color: #C5221F; }
+  .weather-kpi-lbl {
+    font-size: 9.5px;
+    color: var(--ink-soft);
+    margin-top: 2px;
+  }
+  .weather-section-box {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    overflow: hidden;
+    background: #fff;
+  }
+  .weather-section-title {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 5px 8px;
+    background: #F1F5F9;
+    border-bottom: 1px solid var(--line);
+    color: var(--ink);
+  }
+  .weather-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11px;
+  }
+  .weather-table th {
+    font-size: 9.5px;
+    font-weight: 700;
+    color: var(--ink-soft);
+    text-align: left;
+    padding: 4px 6px;
+    background: #F8FAFC;
+    border-bottom: 1px solid #EEF2F7;
+  }
+  .weather-table td {
+    padding: 4px 6px;
+    border-bottom: 1px solid #F1F5F9;
+    white-space: nowrap;
+  }
+  .weather-table tr:last-child td { border-bottom: none; }
+  .weather-forecast-scroll {
+    max-height: 155px;
+    overflow-y: auto;
+  }
+  .weather-note {
+    font-size: 10.5px;
+    color: #9A3412;
+    background: #FFF7ED;
+    border: 1px solid #FED7AA;
+    border-radius: 8px;
+    padding: 5px 8px;
+  }
+  .weather-map-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 7px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: #fff;
+    background: #0284C7;
+    border: 1.5px solid #fff;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: transform .12s;
+  }
+  .weather-map-badge:hover { transform: scale(1.06); }
+  .weather-map-badge.wind-ok { background: #15803D; }
+  .weather-map-badge.wind-mod { background: #D97706; }
+  .weather-map-badge.wind-high { background: #DC2626; }
+  .weather-map-badge .w-sub {
+    font-weight: 500;
+    opacity: 0.92;
+  }
+  #weatherPickMapBtn.picking {
+    background: #0284C7;
+    border-color: #0284C7;
+    color: #fff;
+  }
+  @media (max-width: 640px) {
+    .weather-floating-bar {
+      max-width: calc(100vw - 16px);
+      max-height: calc(100dvh - 155px);
+      padding: 8px 10px;
+    }
   }

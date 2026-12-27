@@ -849,6 +849,9 @@
   };
 
   map.on('click', function(e){
+    if (typeof handleWeatherMapPick === 'function' && handleWeatherMapPick(e.lngLat)) {
+      return;
+    }
     if (typeof handleRouteMapPick === 'function' && handleRouteMapPick(e.lngLat)) {
       return;
     }
@@ -3954,6 +3957,7 @@
         <div class="pop-actions" style="margin-top:8px; margin-bottom:0; display:flex; flex-wrap:wrap; gap:5px;">
           <button type="button" class="pop-btn" data-heli-act="from">Set From</button>
           <button type="button" class="pop-btn" data-heli-act="to">Set To</button>
+          <button type="button" class="pop-btn" data-heli-act="weather">⛅ Weather</button>
           <button type="button" class="pop-btn" data-heli-act="copy">Copy</button>
           <a href="${escapeHtml(gmUrl)}" target="_blank" rel="noopener" class="pop-btn" style="text-decoration:none;">Maps ↗</a>
         </div>
@@ -3983,6 +3987,11 @@
             } catch {
               btn.textContent = coordsStr;
             }
+            return;
+          }
+          if (act === 'weather') {
+            openWeatherForPoint(lat, lng, name);
+            pop.remove();
             return;
           }
           if (act === 'from' || act === 'to') {
@@ -4929,6 +4938,306 @@
     } catch (err) {
       setRouteStatus(err.message || 'Could not load schedule.', true);
     }
+  }
+
+  // ── Aviation Weather & Winds Aloft (Windy Point Forecast API v2 / Open-Meteo fallback) ──
+  const weatherToggleBtn = document.getElementById('weatherToggleBtn');
+  const weatherFloatingBar = document.getElementById('weatherFloatingBar');
+  const weatherBarTitleWrap = document.getElementById('weatherBarTitleWrap');
+  const weatherBarSub = document.getElementById('weatherBarSub');
+  const weatherRefreshBtn = document.getElementById('weatherRefreshBtn');
+  const weatherBarMinBtn = document.getElementById('weatherBarMinBtn');
+  const weatherBarCloseBtn = document.getElementById('weatherBarCloseBtn');
+  const weatherPickMapBtn = document.getElementById('weatherPickMapBtn');
+  const weatherCenterBtn = document.getElementById('weatherCenterBtn');
+  const weatherWindyExtLink = document.getElementById('weatherWindyExtLink');
+  const weatherSourceBadge = document.getElementById('weatherSourceBadge');
+  const weatherUpdatedLbl = document.getElementById('weatherUpdatedLbl');
+  const weatherPointContent = document.getElementById('weatherPointContent');
+
+  let weatherVisible = false;
+  let weatherMinimized = false;
+  let weatherPickMode = false;
+  let weatherHubMarkers = [];
+  let weatherActiveTarget = { lat: 27.6966, lng: 85.3591, name: 'Kathmandu (VNKT)' };
+
+  function windSeverityClass(kt) {
+    const n = Number(kt);
+    if (!Number.isFinite(n)) return '';
+    if (n >= 22) return 'wind-high';
+    if (n >= 12) return 'wind-mod';
+    return 'wind-ok';
+  }
+
+  function windDirArrow(deg) {
+    if (deg === null || deg === undefined || !Number.isFinite(Number(deg))) return '';
+    // Arrow points where wind is blowing TO (deg + 180)
+    const toDeg = (Number(deg) + 180) % 360;
+    const dirs = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
+    return dirs[Math.round(toDeg / 45) % 8];
+  }
+
+  function fmtLocalShortTime(iso) {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return iso;
+    return d.toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+  }
+
+  function updateWindyExtLink(lat, lng) {
+    if (!weatherWindyExtLink) return;
+    weatherWindyExtLink.href = `https://www.windy.com/${Number(lat).toFixed(4)}/${Number(lng).toFixed(4)}?${Number(lat).toFixed(4)},${Number(lng).toFixed(4)},9`;
+  }
+
+  function clearWeatherHubMarkers() {
+    for (const m of weatherHubMarkers) m.remove();
+    weatherHubMarkers = [];
+  }
+
+  function renderWeatherHubMarkers(hubs) {
+    clearWeatherHubMarkers();
+    if (!weatherVisible || !Array.isArray(hubs)) return;
+    for (const h of hubs) {
+      if (!Number.isFinite(Number(h.lat)) || !Number.isFinite(Number(h.lng))) continue;
+      const cls = windSeverityClass(h.windKt);
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.className = `weather-map-badge ${cls}`;
+      el.title = `${h.name}: ${h.tempC ?? '—'}°C · Wind ${h.windKt ?? '—'} kt (${h.windDirDeg ?? '—'}°) — click for full forecast`;
+      const tempTxt = h.tempC !== null && h.tempC !== undefined ? `${Math.round(h.tempC)}°` : '—';
+      const windTxt = h.windKt !== null && h.windKt !== undefined ? `${Math.round(h.windKt)}kt` : '';
+      const arrow = windDirArrow(h.windDirDeg);
+      el.innerHTML = `<span>${escapeHtml(h.code || h.name)}</span><span class="w-sub">${escapeHtml(tempTxt)} ${escapeHtml(windTxt)}${arrow}</span>`;
+      el.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        openWeatherForPoint(Number(h.lat), Number(h.lng), `${h.name} (${h.code})`);
+      });
+      const marker = new maplibregl.Marker({ element: el, anchor: 'center' })
+        .setLngLat([Number(h.lng), Number(h.lat)])
+        .addTo(map);
+      weatherHubMarkers.push(marker);
+    }
+  }
+
+  async function loadWeatherHubs(force = false) {
+    try {
+      const res = await fetch('/weather?hubs=1' + (force ? '&refresh=1' : ''));
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && Array.isArray(data.hubs)) {
+        renderWeatherHubMarkers(data.hubs);
+      }
+    } catch (err) {
+      console.error('Weather hubs load error:', err);
+    }
+  }
+
+  function renderWeatherPointData(data) {
+    if (!weatherPointContent) return;
+    const cur = data.current || {};
+    const timeline = Array.isArray(data.timeline) ? data.timeline : [];
+    const isWindy = data.provider === 'windy';
+
+    if (weatherSourceBadge) {
+      weatherSourceBadge.textContent = isWindy ? `✓ ${data.model || 'Windy · GFS'}` : (data.model || 'Open-Meteo');
+      weatherSourceBadge.classList.toggle('windy', isWindy);
+    }
+    if (weatherUpdatedLbl) {
+      weatherUpdatedLbl.textContent = data.updatedAt ? `Updated ${fmtLocalShortTime(data.updatedAt)}` : '';
+    }
+    if (weatherBarSub) {
+      const wTxt = cur.windKt != null ? `${cur.windKt} kt ${windDirArrow(cur.windDirDeg)}` : '—';
+      const tTxt = cur.tempC != null ? `${cur.tempC}°C` : '—';
+      weatherBarSub.textContent = `${data.label} · ${tTxt} · Wind ${wTxt}`;
+    }
+    updateWindyExtLink(data.lat, data.lng);
+
+    let noteHtml = '';
+    if (!isWindy && data.windyStatus === 'not_configured') {
+      noteHtml = `<div class="weather-note">Showing Open-Meteo fallback. Add <code>WINDY_API_KEY</code> in Cloudflare Pages secrets to activate live Windy Point Forecast v2.</div>`;
+    } else if (!isWindy && data.windyStatus && data.windyStatus !== 'ok') {
+      noteHtml = `<div class="weather-note">Windy returned <code>${escapeHtml(data.windyStatus)}</code> (check key type/quota). Showing Open-Meteo aviation forecast.</div>`;
+    }
+
+    const wCls = windSeverityClass(cur.windKt);
+    const gCls = windSeverityClass(cur.gustKt);
+    const cloudTxt = `${cur.cloudLowPct ?? '—'}/${cur.cloudMidPct ?? '—'}/${cur.cloudHighPct ?? '—'}%`;
+
+    let upperRows = '';
+    for (const u of (cur.upperWinds || [])) {
+      const uCls = windSeverityClass(u.windKt);
+      upperRows += `<tr>
+        <td><strong>${escapeHtml(u.level)}</strong> <span style="color:#5F6368;">(${escapeHtml(u.altFt)})</span></td>
+        <td class="${uCls}" style="font-weight:700;">${u.windKt ?? '—'} kt ${windDirArrow(u.windDirDeg)} (${u.windDirDeg ?? '—'}°)</td>
+        <td>${u.tempC != null ? u.tempC + '°C' : '—'}</td>
+      </tr>`;
+    }
+
+    let forecastRows = '';
+    for (const f of timeline) {
+      const fcCls = windSeverityClass(f.windKt);
+      forecastRows += `<tr>
+        <td>${escapeHtml(fmtLocalShortTime(f.timeIso))}</td>
+        <td class="${fcCls}" style="font-weight:700;">${f.windKt ?? '—'}${f.gustKt != null ? `/${Math.round(f.gustKt)}` : ''} kt ${windDirArrow(f.windDirDeg)}</td>
+        <td>${f.tempC != null ? Math.round(f.tempC) + '°' : '—'}</td>
+        <td>${f.cloudLowPct ?? '—'}%</td>
+        <td>${f.precipMm != null ? f.precipMm + ' mm' : '—'}</td>
+      </tr>`;
+    }
+
+    weatherPointContent.innerHTML = `
+      ${noteHtml}
+      <div class="weather-loc-hdr">
+        <span class="weather-loc-name">${escapeHtml(data.label)}</span>
+        <span class="weather-loc-coords">${Number(data.lat).toFixed(4)}, ${Number(data.lng).toFixed(4)}</span>
+      </div>
+      <div class="weather-kpi-grid">
+        <div class="weather-kpi">
+          <div class="weather-kpi-val ${wCls}">${cur.windKt ?? '—'} kt ${windDirArrow(cur.windDirDeg)}</div>
+          <div class="weather-kpi-lbl">Wind (${cur.windDirDeg ?? '—'}°)</div>
+        </div>
+        <div class="weather-kpi">
+          <div class="weather-kpi-val ${gCls}">${cur.gustKt ?? '—'} kt</div>
+          <div class="weather-kpi-lbl">Gusts</div>
+        </div>
+        <div class="weather-kpi">
+          <div class="weather-kpi-val">${cur.tempC ?? '—'}°C</div>
+          <div class="weather-kpi-lbl">Dew ${cur.dewpointC ?? '—'}°C</div>
+        </div>
+        <div class="weather-kpi">
+          <div class="weather-kpi-val">${cloudTxt}</div>
+          <div class="weather-kpi-lbl">Cloud L/M/H</div>
+        </div>
+        <div class="weather-kpi">
+          <div class="weather-kpi-val">${cur.precipMm ?? '—'} mm</div>
+          <div class="weather-kpi-lbl">Precip</div>
+        </div>
+        <div class="weather-kpi">
+          <div class="weather-kpi-val">${cur.pressureHpa ?? '—'}</div>
+          <div class="weather-kpi-lbl">hPa</div>
+        </div>
+      </div>
+      ${upperRows ? `
+        <div class="weather-section-box">
+          <div class="weather-section-title">Winds Aloft (Mountain Ops)</div>
+          <table class="weather-table">
+            <thead><tr><th>Level</th><th>Wind</th><th>Temp</th></tr></thead>
+            <tbody>${upperRows}</tbody>
+          </table>
+        </div>
+      ` : ''}
+      ${forecastRows ? `
+        <div class="weather-section-box">
+          <div class="weather-section-title">3-Hour Forecast (next 48h)</div>
+          <div class="weather-forecast-scroll">
+            <table class="weather-table">
+              <thead><tr><th>Time</th><th>Wind/Gust</th><th>Temp</th><th>Low Cld</th><th>Rain</th></tr></thead>
+              <tbody>${forecastRows}</tbody>
+            </table>
+          </div>
+        </div>
+      ` : ''}
+    `;
+  }
+
+  async function loadWeatherPoint(lat, lng, name, force = false) {
+    weatherActiveTarget = { lat: Number(lat), lng: Number(lng), name: name || `${Number(lat).toFixed(4)}, ${Number(lng).toFixed(4)}` };
+    updateWindyExtLink(lat, lng);
+    if (weatherPointContent) {
+      weatherPointContent.innerHTML = `<span class="route-empty-note">Loading forecast for ${escapeHtml(weatherActiveTarget.name)}…</span>`;
+    }
+    try {
+      const qs = new URLSearchParams({
+        lat: String(Number(lat).toFixed(4)),
+        lng: String(Number(lng).toFixed(4)),
+        name: weatherActiveTarget.name,
+      });
+      if (force) qs.set('refresh', '1');
+      const res = await fetch('/weather?' + qs.toString());
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+      renderWeatherPointData(data);
+    } catch (err) {
+      if (weatherSourceBadge) {
+        weatherSourceBadge.textContent = 'Offline';
+        weatherSourceBadge.classList.remove('windy');
+      }
+      if (weatherPointContent) {
+        weatherPointContent.innerHTML = `<div class="weather-note">Could not load weather: ${escapeHtml(err.message || 'Network error')}</div>`;
+      }
+    }
+  }
+
+  function openWeatherForPoint(lat, lng, name) {
+    setWeatherVisible(true, false);
+    setWeatherMinimized(false);
+    loadWeatherPoint(lat, lng, name, false);
+  }
+
+  function handleWeatherMapPick(lngLat) {
+    if (!weatherPickMode) return false;
+    weatherPickMode = false;
+    if (weatherPickMapBtn) weatherPickMapBtn.classList.remove('picking');
+    map.getCanvas().style.cursor = '';
+    setWeatherMinimized(false);
+    loadWeatherPoint(lngLat.lat, lngLat.lng, `${lngLat.lat.toFixed(4)}, ${lngLat.lng.toFixed(4)}`, false);
+    return true;
+  }
+
+  function setWeatherMinimized(min) {
+    weatherMinimized = Boolean(min);
+    if (weatherFloatingBar) weatherFloatingBar.classList.toggle('is-minimized', weatherMinimized);
+    if (weatherBarMinBtn) {
+      weatherBarMinBtn.textContent = weatherMinimized ? '+' : '−';
+      weatherBarMinBtn.title = weatherMinimized ? 'Expand' : 'Minimize';
+    }
+  }
+
+  function setWeatherVisible(show, autoFetchDefault = true) {
+    weatherVisible = Boolean(show);
+    if (weatherToggleBtn) weatherToggleBtn.classList.toggle('active', weatherVisible);
+    if (weatherFloatingBar) weatherFloatingBar.style.display = weatherVisible ? 'flex' : 'none';
+    if (weatherVisible) {
+      setWeatherMinimized(false);
+      if (window.innerWidth <= MOBILE_BREAKPOINT) setPanelOpen(false);
+      loadWeatherHubs(false);
+      if (autoFetchDefault) {
+        loadWeatherPoint(weatherActiveTarget.lat, weatherActiveTarget.lng, weatherActiveTarget.name, false);
+      }
+    } else {
+      weatherPickMode = false;
+      if (weatherPickMapBtn) weatherPickMapBtn.classList.remove('picking');
+      map.getCanvas().style.cursor = '';
+      clearWeatherHubMarkers();
+    }
+  }
+
+  if (weatherToggleBtn) weatherToggleBtn.addEventListener('click', () => setWeatherVisible(!weatherVisible));
+  if (weatherBarMinBtn) weatherBarMinBtn.addEventListener('click', () => setWeatherMinimized(!weatherMinimized));
+  if (weatherBarTitleWrap) weatherBarTitleWrap.addEventListener('click', () => setWeatherMinimized(!weatherMinimized));
+  if (weatherBarCloseBtn) weatherBarCloseBtn.addEventListener('click', () => setWeatherVisible(false));
+  if (weatherRefreshBtn) {
+    weatherRefreshBtn.addEventListener('click', () => {
+      loadWeatherHubs(true);
+      loadWeatherPoint(weatherActiveTarget.lat, weatherActiveTarget.lng, weatherActiveTarget.name, true);
+    });
+  }
+  if (weatherPickMapBtn) {
+    weatherPickMapBtn.addEventListener('click', () => {
+      weatherPickMode = !weatherPickMode;
+      weatherPickMapBtn.classList.toggle('picking', weatherPickMode);
+      map.getCanvas().style.cursor = weatherPickMode ? 'crosshair' : '';
+      if (weatherPickMode) {
+        if (weatherBarSub) weatherBarSub.textContent = 'Tap anywhere on the map to check weather…';
+        if (window.innerWidth <= MOBILE_BREAKPOINT) setWeatherMinimized(true);
+      }
+    });
+  }
+  if (weatherCenterBtn) {
+    weatherCenterBtn.addEventListener('click', () => {
+      const c = map.getCenter();
+      loadWeatherPoint(c.lat, c.lng, `Map center (${c.lat.toFixed(3)}, ${c.lng.toFixed(3)})`, false);
+    });
   }
 
   // Panel starts open on desktop/tablet, collapsed on small screens so the map is visible first.

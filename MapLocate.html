@@ -10,7 +10,7 @@
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="MapLocate.css?v=31" />
+<link rel="stylesheet" href="MapLocate.css?v=32" />
 </head>
 <body>
 
@@ -93,6 +93,36 @@
       <button type="button" class="gm-chip" id="birdsHeatmapBtn" title="eBird live bird hazard heatmap"><span class="ht-bolt">🦅</span>Birds</button>
       <button type="button" class="gm-chip route-chip" id="routePlanBtn" title="Pre-flight route &amp; corridor hazard briefing"><span class="ht-bolt">🧭</span>Route check</button>
       <button type="button" class="gm-chip helipad-chip" id="helipadToggleBtn" title="Show Nepal helipads &amp; coordinates"><span class="helipad-chip-dot"></span>Helipads</button>
+      <button type="button" class="gm-chip weather-chip" id="weatherToggleBtn" title="Aviation weather, winds aloft &amp; forecast (Windy)"><span class="ht-bolt">⛅</span>Weather</button>
+    </div>
+
+    <!-- Floating Aviation Weather & Winds Aloft Panel (Windy / Open-Meteo) -->
+    <div class="weather-floating-bar" id="weatherFloatingBar" style="display:none;" role="region" aria-label="Aviation weather forecast">
+      <div class="route-bar-top">
+        <div class="route-bar-title-wrap" id="weatherBarTitleWrap" title="Tap to minimize or expand">
+          <span class="route-bar-title">⛅ Aviation Weather</span>
+          <span class="route-bar-sub" id="weatherBarSub">Tap a hub badge or pick a point on map</span>
+        </div>
+        <div class="birds-bar-actions">
+          <button type="button" class="ht-bar-btn" id="weatherRefreshBtn" title="Refresh weather">↻</button>
+          <button type="button" class="ht-bar-btn" id="weatherBarMinBtn" title="Minimize" aria-label="Minimize weather panel">−</button>
+          <button type="button" class="ht-bar-btn danger" id="weatherBarCloseBtn" title="Hide weather layer" aria-label="Hide weather layer">✕</button>
+        </div>
+      </div>
+      <div class="weather-bar-body" id="weatherBarBody">
+        <div class="weather-actions-row">
+          <button type="button" class="ht-mini-btn" id="weatherPickMapBtn">📍 Check point on map</button>
+          <button type="button" class="ht-mini-btn" id="weatherCenterBtn">◎ Map center</button>
+          <a href="#" target="_blank" rel="noopener" class="ht-mini-btn weather-windy-link" id="weatherWindyExtLink" title="Open full live radar on Windy.com">Windy ↗</a>
+        </div>
+        <div class="weather-source-row">
+          <span class="weather-source-pill" id="weatherSourceBadge">Loading…</span>
+          <span class="weather-updated-lbl" id="weatherUpdatedLbl"></span>
+        </div>
+        <div id="weatherPointContent" class="weather-point-content">
+          <span class="route-empty-note">Loading Nepal weather stations…</span>
+        </div>
+      </div>
     </div>
 
     <!-- Floating Nepal Helipads Directory Panel -->
@@ -603,6 +633,6 @@
 </div>
 
 <script src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
-<script src="MapLocate.js?v=34"></script>
+<script src="MapLocate.js?v=35"></script>
 </body>
 </html>

@@ -849,6 +849,9 @@
   };
 
   map.on('click', function(e){
+    if (typeof handleRouteMapPick === 'function' && handleRouteMapPick(e.lngLat)) {
+      return;
+    }
     if (htLineMode){
       handleHtLineClick(e.lngLat);
       return;
@@ -2325,11 +2328,16 @@
 
   function refreshFleetAccessState() {
     if (canViewFleet()) {
+      if (fleetToggleBtn) fleetToggleBtn.style.display = 'inline-flex';
       if (fleetRefreshBtn) fleetRefreshBtn.style.display = 'inline-block';
       setFleetVisibility(fleetVisible);
       startFleetPolling();
     } else {
       clearFleetMarkers();
+      if (fleetToggleBtn) {
+        fleetToggleBtn.style.display = 'none';
+        fleetToggleBtn.classList.remove('active');
+      }
       if (fleetPanel) fleetPanel.classList.remove('hidden');
       renderFleetLockedState();
     }
@@ -3463,6 +3471,1115 @@
     });
   });
 
+  // ── Pre-Flight Route & Corridor Hazard Briefing ──
+  const routePlanBtn = document.getElementById('routePlanBtn');
+  const routeFloatingBar = document.getElementById('routeFloatingBar');
+  const routeBarTitleWrap = document.getElementById('routeBarTitleWrap');
+  const routeBarSub = document.getElementById('routeBarSub');
+  const routeBarMinBtn = document.getElementById('routeBarMinBtn');
+  const routeBarCloseBtn = document.getElementById('routeBarCloseBtn');
+  const routeTabSchedule = document.getElementById('routeTabSchedule');
+  const routeTabManual = document.getElementById('routeTabManual');
+  const routeSchedDateInput = document.getElementById('routeSchedDateInput');
+  const routeSchedRefreshBtn = document.getElementById('routeSchedRefreshBtn');
+  const routeSchedList = document.getElementById('routeSchedList');
+  const routePlannerStopsEl = document.getElementById('routePlannerStops');
+  const routeAddStopBtn = document.getElementById('routeAddStopBtn');
+  const routeSwapStopsBtn = document.getElementById('routeSwapStopsBtn');
+  const routeClearBtn = document.getElementById('routeClearBtn');
+  const routeCorridorRange = document.getElementById('routeCorridorRange');
+  const routeCorridorVal = document.getElementById('routeCorridorVal');
+  const routeAnalyzeBtn = document.getElementById('routeAnalyzeBtn');
+  const routeStatusMsg = document.getElementById('routeStatusMsg');
+  const routeResultsEl = document.getElementById('routeResults');
+
+  // Common Nepal aviation airports/helipads for fast offline coordinate resolution
+  const NEPAL_HUB_COORDS = [
+    { name: 'Kathmandu (TIA / VNKT)', keys: ['ktm', 'kathmandu', 'tia', 'vnkt', 'tribhuvan'], lat: 27.6966, lng: 85.3591 },
+    { name: 'Lukla (VNLK)', keys: ['lukla', 'vnlk', 'lua', 'tenzing'], lat: 27.6869, lng: 86.7297 },
+    { name: 'Pokhara (VNPR)', keys: ['pokhara', 'vnpr', 'pkr'], lat: 28.1897, lng: 84.0149 },
+    { name: 'Namche Bazaar', keys: ['namche', 'namche bazaar'], lat: 27.8069, lng: 86.7140 },
+    { name: 'Syangboche (VNSB)', keys: ['syangboche', 'vnsb'], lat: 27.8117, lng: 86.7125 },
+    { name: 'Dingboche', keys: ['dingboche'], lat: 27.8924, lng: 86.8323 },
+    { name: 'Pheriche', keys: ['pheriche'], lat: 27.8950, lng: 86.8190 },
+    { name: 'Gorak Shep', keys: ['gorak shep', 'gorakshep'], lat: 27.9806, lng: 86.8286 },
+    { name: 'Kalapatthar', keys: ['kalapatthar', 'kala patthar'], lat: 27.9959, lng: 86.8284 },
+    { name: 'Everest Base Camp (EBC)', keys: ['ebc', 'everest base camp'], lat: 28.0026, lng: 86.8528 },
+    { name: 'Gokyo', keys: ['gokyo'], lat: 27.9539, lng: 86.6904 },
+    { name: 'Ramechhap (VNRC)', keys: ['ramechhap', 'manthali', 'vnrc'], lat: 27.3939, lng: 86.0614 },
+    { name: 'Phaplu (VNPL)', keys: ['phaplu', 'vnpl'], lat: 27.5181, lng: 86.5844 },
+    { name: 'Jomsom (VNJS)', keys: ['jomsom', 'vnjs'], lat: 28.7803, lng: 83.7228 },
+    { name: 'Manang (VNMA)', keys: ['manang', 'vnma'], lat: 28.6394, lng: 84.0883 },
+    { name: 'Annapurna Base Camp (ABC)', keys: ['abc', 'annapurna base camp'], lat: 28.5300, lng: 83.8780 },
+    { name: 'Langtang', keys: ['langtang'], lat: 28.2133, lng: 85.5600 },
+    { name: 'Kyanjin Gompa', keys: ['kyanjin', 'kyanjin gompa'], lat: 28.2121, lng: 85.5653 },
+    { name: 'Gosainkunda', keys: ['gosainkunda', 'gosaikunda'], lat: 28.0819, lng: 85.4143 },
+    { name: 'Rara (Talcha / VNRR)', keys: ['rara', 'talcha', 'vnrr'], lat: 29.5284, lng: 82.1049 },
+    { name: 'Simikot (VNST)', keys: ['simikot', 'vnst'], lat: 29.9711, lng: 81.8189 },
+    { name: 'Juphal / Dolpa (VNDP)', keys: ['juphal', 'dolpa', 'vndp'], lat: 28.9855, lng: 82.8190 },
+    { name: 'Nepalgunj (VNNG)', keys: ['nepalgunj', 'vnng'], lat: 28.1036, lng: 81.6670 },
+    { name: 'Surkhet (VNSK)', keys: ['surkhet', 'vnsk'], lat: 28.5861, lng: 81.6353 },
+    { name: 'Bhairahawa / Lumbini (VNBW)', keys: ['bhairahawa', 'lumbini', 'vnbw'], lat: 27.5057, lng: 83.4163 },
+    { name: 'Bharatpur / Chitwan (VNBP)', keys: ['bharatpur', 'chitwan', 'vnbp'], lat: 27.6781, lng: 84.4294 },
+    { name: 'Biratnagar (VNVT)', keys: ['biratnagar', 'vnvt'], lat: 26.4815, lng: 87.2640 },
+    { name: 'Tumlingtar (VNTR)', keys: ['tumlingtar', 'vntr'], lat: 27.3150, lng: 87.1933 },
+    { name: 'Taplejung (VNTJ)', keys: ['taplejung', 'suketar', 'vntj'], lat: 27.3511, lng: 87.6947 },
+    { name: 'Jiri', keys: ['jiri'], lat: 27.6305, lng: 86.2314 },
+    { name: 'Chaurjahari', keys: ['chaurjahari'], lat: 28.6272, lng: 82.1942 },
+  ];
+
+  let routePanelOpen = false;
+  let routePanelMinimized = false;
+  let routeActiveTab = 'manual';
+  let routePickingStopIdx = -1;
+  let routeCorridorKm = 5.5;
+  let routeSavedLocations = null;
+  let routeWaypointMarkers = [];
+  let routeCrossingMarkers = [];
+  let routeLastAnalysis = null;
+  let routeSearchTimers = {};
+  let routePlannerStops = [
+    { name: '', lat: null, lng: null },
+    { name: '', lat: null, lng: null },
+  ];
+
+  function routeHaversineKm(a, b) {
+    const rad = Math.PI / 180;
+    const dLat = (b.lat - a.lat) * rad;
+    const dLng = (b.lng - a.lng) * rad;
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) ** 2;
+    return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
+  }
+
+  // Generate clean rounded buffer polygon around a polyline in local equirectangular km coordinates
+  function buildCorridorPolygonGeoJson(routePoints, halfWidthKm) {
+    if (!Array.isArray(routePoints) || routePoints.length < 2) return null;
+    const refLat = routePoints.reduce((s, p) => s + p.lat, 0) / routePoints.length;
+    const refLng = routePoints.reduce((s, p) => s + p.lng, 0) / routePoints.length;
+    const kmPerLat = 111.32;
+    const kmPerLng = Math.max(20, 111.32 * Math.cos(refLat * Math.PI / 180));
+    const toXY = (p) => [(p.lng - refLng) * kmPerLng, (p.lat - refLat) * kmPerLat];
+    const toLL = (x, y) => [refLng + x / kmPerLng, refLat + y / kmPerLat];
+
+    const xy = [];
+    for (const p of routePoints) {
+      const pt = toXY(p);
+      if (xy.length === 0 || Math.hypot(pt[0] - xy[xy.length - 1][0], pt[1] - xy[xy.length - 1][1]) > 0.05) {
+        xy.push(pt);
+      }
+    }
+    if (xy.length < 2) return null;
+
+    const leftPts = [];
+    const rightPts = [];
+    for (let i = 0; i < xy.length; i++) {
+      let nx = 0, ny = 0;
+      if (i > 0) {
+        const dx = xy[i][0] - xy[i - 1][0];
+        const dy = xy[i][1] - xy[i - 1][1];
+        const len = Math.hypot(dx, dy) || 1;
+        nx += -dy / len;
+        ny += dx / len;
+      }
+      if (i < xy.length - 1) {
+        const dx = xy[i + 1][0] - xy[i][0];
+        const dy = xy[i + 1][1] - xy[i][1];
+        const len = Math.hypot(dx, dy) || 1;
+        nx += -dy / len;
+        ny += dx / len;
+      }
+      const nLen = Math.hypot(nx, ny) || 1;
+      nx /= nLen;
+      ny /= nLen;
+      // Clamp miter extension on very sharp bends
+      let scale = halfWidthKm;
+      if (i > 0 && i < xy.length - 1) {
+        const dx = xy[i][0] - xy[i - 1][0];
+        const dy = xy[i][1] - xy[i - 1][1];
+        const len = Math.hypot(dx, dy) || 1;
+        const dot = Math.max(0.45, nx * (-dy / len) + ny * (dx / len));
+        scale = Math.min(halfWidthKm * 1.4, halfWidthKm / dot);
+      }
+      leftPts.push([xy[i][0] + nx * scale, xy[i][1] + ny * scale]);
+      rightPts.push([xy[i][0] - nx * scale, xy[i][1] - ny * scale]);
+    }
+
+    // Semicircular endcaps around start & end (always sweep clockwise outward)
+    const buildCap = (center, fromPt, toPt, steps = 12) => {
+      const a1 = Math.atan2(fromPt[1] - center[1], fromPt[0] - center[0]);
+      const a2 = Math.atan2(toPt[1] - center[1], toPt[0] - center[0]);
+      let diff = a2 - a1;
+      while (diff > -0.01) diff -= 2 * Math.PI;
+      while (diff < -2 * Math.PI) diff += 2 * Math.PI;
+      const cap = [];
+      for (let k = 1; k < steps; k++) {
+        const ang = a1 + (diff * k) / steps;
+        cap.push([center[0] + Math.cos(ang) * halfWidthKm, center[1] + Math.sin(ang) * halfWidthKm]);
+      }
+      return cap;
+    };
+
+    const endCap = buildCap(xy[xy.length - 1], leftPts[leftPts.length - 1], rightPts[rightPts.length - 1], 10);
+    const startCap = buildCap(xy[0], rightPts[0], leftPts[0], 10);
+
+    const ring = [
+      ...leftPts,
+      ...endCap,
+      ...rightPts.slice().reverse(),
+      ...startCap,
+    ].map(([x, y]) => toLL(x, y));
+    ring.push(ring[0]);
+
+    return {
+      type: 'Feature',
+      properties: {},
+      geometry: {
+        type: 'Polygon',
+        coordinates: [ring],
+      },
+    };
+  }
+
+  function pointToRouteDistanceKm(lat, lng, routePoints) {
+    if (!Array.isArray(routePoints) || routePoints.length < 2) return Infinity;
+    const kmPerLat = 111.32;
+    const kmPerLng = Math.max(20, 111.32 * Math.cos(lat * Math.PI / 180));
+    let minD = Infinity;
+    for (let i = 0; i < routePoints.length - 1; i++) {
+      const ax = (routePoints[i].lng - lng) * kmPerLng;
+      const ay = (routePoints[i].lat - lat) * kmPerLat;
+      const bx = (routePoints[i + 1].lng - lng) * kmPerLng;
+      const by = (routePoints[i + 1].lat - lat) * kmPerLat;
+      const dx = bx - ax;
+      const dy = by - ay;
+      const lenSq = dx * dx + dy * dy;
+      const t = lenSq < 1e-12 ? 0 : Math.max(0, Math.min(1, (-ax * dx - ay * dy) / lenSq));
+      const d = Math.hypot(ax + t * dx, ay + t * dy);
+      if (d < minD) minD = d;
+    }
+    return minD;
+  }
+
+  function setRouteStatus(text, isErr = false) {
+    if (!routeStatusMsg) return;
+    if (!text) {
+      routeStatusMsg.style.display = 'none';
+      routeStatusMsg.textContent = '';
+      routeStatusMsg.classList.remove('err');
+      return;
+    }
+    routeStatusMsg.textContent = text;
+    routeStatusMsg.classList.toggle('err', isErr);
+    routeStatusMsg.style.display = 'block';
+  }
+
+  function clearRouteMapMarkers() {
+    for (const m of routeWaypointMarkers) m.remove();
+    routeWaypointMarkers = [];
+    for (const m of routeCrossingMarkers) m.remove();
+    routeCrossingMarkers = [];
+  }
+
+  function ensureRouteMapLayers() {
+    if (!map.getSource('route-corridor-source')) {
+      map.addSource('route-corridor-source', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    }
+    if (!map.getSource('route-alt-tracks-source')) {
+      map.addSource('route-alt-tracks-source', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    }
+    if (!map.getSource('route-main-source')) {
+      map.addSource('route-main-source', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    }
+    if (!map.getLayer('route-corridor-fill')) {
+      map.addLayer({
+        id: 'route-corridor-fill',
+        type: 'fill',
+        source: 'route-corridor-source',
+        paint: { 'fill-color': '#1D4ED8', 'fill-opacity': 0.14 },
+      });
+    }
+    if (!map.getLayer('route-corridor-outline')) {
+      map.addLayer({
+        id: 'route-corridor-outline',
+        type: 'line',
+        source: 'route-corridor-source',
+        paint: { 'line-color': '#1D4ED8', 'line-width': 2, 'line-dasharray': [3, 2], 'line-opacity': 0.75 },
+      });
+    }
+    if (!map.getLayer('route-alt-tracks-layer')) {
+      map.addLayer({
+        id: 'route-alt-tracks-layer',
+        type: 'line',
+        source: 'route-alt-tracks-source',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': '#475569', 'line-width': 2, 'line-dasharray': [2, 2], 'line-opacity': 0.55 },
+      });
+    }
+    if (!map.getLayer('route-main-casing')) {
+      map.addLayer({
+        id: 'route-main-casing',
+        type: 'line',
+        source: 'route-main-source',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': '#FFFFFF', 'line-width': 6.5, 'line-opacity': 0.92 },
+      });
+    }
+    if (!map.getLayer('route-main-line')) {
+      map.addLayer({
+        id: 'route-main-line',
+        type: 'line',
+        source: 'route-main-source',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': '#1D4ED8', 'line-width': 3.5, 'line-opacity': 0.96 },
+      });
+    }
+    if (!map.getLayer('route-main-arrows')) {
+      ensureTrailArrowImage();
+      map.addLayer({
+        id: 'route-main-arrows',
+        type: 'symbol',
+        source: 'route-main-source',
+        layout: {
+          'symbol-placement': 'line',
+          'symbol-spacing': 70,
+          'icon-image': 'aircraft-trail-arrow',
+          'icon-size': 0.9,
+          'icon-rotation-alignment': 'map',
+          'icon-pitch-alignment': 'map',
+          'icon-keep-upright': false,
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true,
+        },
+      });
+    }
+  }
+
+  function redrawRouteOnMap() {
+    ensureRouteMapLayers();
+    clearRouteMapMarkers();
+    const corridorSrc = map.getSource('route-corridor-source');
+    const altSrc = map.getSource('route-alt-tracks-source');
+    const mainSrc = map.getSource('route-main-source');
+
+    if (!routeLastAnalysis || !Array.isArray(routeLastAnalysis.routePoints) || routeLastAnalysis.routePoints.length < 2) {
+      if (corridorSrc) corridorSrc.setData({ type: 'FeatureCollection', features: [] });
+      if (altSrc) altSrc.setData({ type: 'FeatureCollection', features: [] });
+      if (mainSrc) mainSrc.setData({ type: 'FeatureCollection', features: [] });
+      return;
+    }
+
+    const rPts = routeLastAnalysis.routePoints;
+    const poly = buildCorridorPolygonGeoJson(rPts, routeLastAnalysis.corridorKm);
+    if (corridorSrc) {
+      corridorSrc.setData({ type: 'FeatureCollection', features: poly ? [poly] : [] });
+    }
+    if (altSrc) {
+      const altFeatures = (routeLastAnalysis.altTracks || [])
+        .filter(t => Array.isArray(t) && t.length >= 2)
+        .map(t => ({
+          type: 'Feature',
+          properties: {},
+          geometry: { type: 'LineString', coordinates: t.map(p => [p.lng, p.lat]) },
+        }));
+      altSrc.setData({ type: 'FeatureCollection', features: altFeatures });
+    }
+    if (mainSrc) {
+      mainSrc.setData({
+        type: 'FeatureCollection',
+        features: [{
+          type: 'Feature',
+          properties: {},
+          geometry: { type: 'LineString', coordinates: rPts.map(p => [p.lng, p.lat]) },
+        }],
+      });
+    }
+
+    // Waypoint markers
+    const stops = routeLastAnalysis.stops || [];
+    stops.forEach((s, idx) => {
+      const isStart = idx === 0;
+      const isEnd = idx === stops.length - 1;
+      const el = document.createElement('div');
+      el.className = 'route-waypoint-marker' + (isStart ? ' start' : isEnd ? ' end' : '');
+      el.textContent = `${idx + 1}. ${s.name || (isStart ? 'Start' : isEnd ? 'Dest' : 'Stop')}`;
+      const m = new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, -4] })
+        .setLngLat([s.lng, s.lat])
+        .addTo(map);
+      routeWaypointMarkers.push(m);
+    });
+
+    // Crossing markers for HT & cable lines intersecting the route
+    const crossings = [
+      ...(routeLastAnalysis.htLines || []).filter(h => h.crossesRoute).map(h => ({ name: h.name, point: h.closestPoint, type: 'HT line' })),
+      ...(routeLastAnalysis.cables || []).filter(c => c.crossesRoute).slice(0, 15).map(c => ({ name: c.name, point: c.closestPoint, type: 'Cable' })),
+    ];
+    for (const cr of crossings) {
+      if (!cr.point || !Number.isFinite(cr.point.lat) || !Number.isFinite(cr.point.lng)) continue;
+      const el = document.createElement('div');
+      el.className = 'route-crossing-marker';
+      el.title = `⚠ ${cr.type} crosses route: ${cr.name}`;
+      el.textContent = '⚡';
+      el.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const pop = new maplibregl.Popup({ offset: 12, maxWidth: '240px' })
+          .setLngLat([cr.point.lng, cr.point.lat])
+          .setHTML(`<div style="font-size:12px;"><strong>⚡ ${escapeHtml(cr.type)} crosses route</strong><br>${escapeHtml(cr.name)}<br><span style="color:#5F6368;">${cr.point.lat.toFixed(5)}, ${cr.point.lng.toFixed(5)}</span></div>`)
+          .addTo(map);
+        if (activePinnedPopup && activePinnedPopup !== pop) activePinnedPopup.remove();
+        activePinnedPopup = pop;
+      });
+      const m = new maplibregl.Marker({ element: el, anchor: 'center' })
+        .setLngLat([cr.point.lng, cr.point.lat])
+        .addTo(map);
+      routeCrossingMarkers.push(m);
+    }
+  }
+
+  map.on('styledata', () => {
+    if (!map.isStyleLoaded()) return;
+    if (routeLastAnalysis && (!map.getSource('route-main-source') || !map.getLayer('route-corridor-fill'))) {
+      redrawRouteOnMap();
+    }
+  });
+
+  function clearRouteAnalysis() {
+    routeLastAnalysis = null;
+    redrawRouteOnMap();
+    if (routeResultsEl) {
+      routeResultsEl.innerHTML = '';
+      routeResultsEl.style.display = 'none';
+    }
+    if (routeBarSub) routeBarSub.textContent = 'Pick schedule or stops to analyze corridor';
+    setRouteStatus('');
+  }
+
+  async function ensureRouteSavedLocations() {
+    if (routeSavedLocations !== null) return routeSavedLocations;
+    try {
+      const res = await fetch('/locations');
+      if (!res.ok) {
+        routeSavedLocations = [];
+        return [];
+      }
+      const rows = await res.json();
+      routeSavedLocations = Array.isArray(rows) ? rows.filter(r => r && r.name && Number.isFinite(Number(r.lat)) && Number.isFinite(Number(r.lng))) : [];
+    } catch {
+      routeSavedLocations = [];
+    }
+    return routeSavedLocations;
+  }
+
+  async function resolveStopNameToCoord(name) {
+    const clean = String(name || '').trim();
+    if (!clean) return null;
+    const ql = clean.toLowerCase();
+
+    // 1. Direct "lat, lng" string
+    const cm = /^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/.exec(clean);
+    if (cm) {
+      const lat = Number(cm[1]);
+      const lng = Number(cm[2]);
+      if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) return { lat, lng };
+    }
+
+    // 2. Saved DB locations
+    const locs = await ensureRouteSavedLocations();
+    const dbMatch = locs.find(l => l.name.toLowerCase() === ql) || locs.find(l => l.name.toLowerCase().includes(ql) || ql.includes(l.name.toLowerCase()));
+    if (dbMatch) return { lat: Number(dbMatch.lat), lng: Number(dbMatch.lng) };
+
+    // 3. Built-in Nepal aviation hubs
+    const hub = NEPAL_HUB_COORDS.find(h => h.keys.some(k => ql === k || ql.includes(k)));
+    if (hub) return { lat: hub.lat, lng: hub.lng };
+
+    // 4. Nominatim fallback biased to Nepal
+    try {
+      const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(clean + ', Nepal')}&limit=1&accept-language=en`;
+      const res = await fetch(url);
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data) && data[0] && Number.isFinite(Number(data[0].lat)) && Number.isFinite(Number(data[0].lon))) {
+          return { lat: Number(data[0].lat), lng: Number(data[0].lon) };
+        }
+      }
+    } catch {}
+    return null;
+  }
+
+  function handleRouteMapPick(lngLat) {
+    if (routePickingStopIdx < 0 || !routePlannerStops[routePickingStopIdx]) return false;
+    const idx = routePickingStopIdx;
+    routePlannerStops[idx].lat = Math.round(lngLat.lat * 1000000) / 1000000;
+    routePlannerStops[idx].lng = Math.round(lngLat.lng * 1000000) / 1000000;
+    if (!routePlannerStops[idx].name.trim()) {
+      routePlannerStops[idx].name = `${routePlannerStops[idx].lat.toFixed(4)}, ${routePlannerStops[idx].lng.toFixed(4)}`;
+    }
+    routePickingStopIdx = -1;
+    map.getCanvas().style.cursor = '';
+    renderRoutePlannerStops();
+    setRouteStatus(`Stop ${idx + 1} set to ${lngLat.lat.toFixed(5)}, ${lngLat.lng.toFixed(5)}`);
+    return true;
+  }
+
+  function renderRoutePlannerStops() {
+    if (!routePlannerStopsEl) return;
+    routePlannerStopsEl.innerHTML = '';
+    const canDel = routePlannerStops.length > 2;
+
+    routePlannerStops.forEach((stop, idx) => {
+      const isStart = idx === 0;
+      const isEnd = idx === routePlannerStops.length - 1;
+      const hasCoord = typeof stop.lat === 'number' && typeof stop.lng === 'number' && Number.isFinite(stop.lat) && Number.isFinite(stop.lng);
+      const isPicking = routePickingStopIdx === idx;
+
+      const wrap = document.createElement('div');
+      wrap.className = 'route-stop-item';
+      wrap.innerHTML = `
+        <div class="route-stop-row">
+          <span class="route-stop-badge ${isStart ? 'start' : isEnd ? 'end' : ''}">${idx + 1}</span>
+          <input type="text" class="route-input" placeholder="${isStart ? 'From (e.g. Kathmandu or lat,lng)' : isEnd ? 'To (e.g. Lukla or lat,lng)' : 'Stop name or lat,lng'}" value="${escapeHtml(stop.name)}" data-rstop-input="${idx}" autocomplete="off" />
+          <button type="button" class="route-stop-pick-btn ${isPicking ? 'picking' : ''}" data-rstop-pick="${idx}" title="${isPicking ? 'Tap map to place stop (click to cancel)' : 'Pick stop on map'}">📍</button>
+          ${canDel ? `<button type="button" class="route-stop-del-btn" data-rstop-del="${idx}" title="Remove stop">×</button>` : ''}
+        </div>
+        <div class="route-stop-coord-hint ${hasCoord ? 'ok' : ''}">${isPicking ? 'Tap anywhere on the map to set this stop…' : hasCoord ? `✓ ${stop.lat.toFixed(5)}, ${stop.lng.toFixed(5)}` : 'Search place, paste lat,lng, or tap 📍'}</div>
+        <div class="route-stop-suggest" id="routeSuggest_${idx}"></div>
+      `;
+      routePlannerStopsEl.appendChild(wrap);
+    });
+
+    routePlannerStopsEl.querySelectorAll('input[data-rstop-input]').forEach(inp => {
+      const idx = Number(inp.getAttribute('data-rstop-input'));
+      const suggestEl = document.getElementById(`routeSuggest_${idx}`);
+
+      inp.addEventListener('input', () => {
+        const val = inp.value;
+        if (!routePlannerStops[idx]) return;
+        routePlannerStops[idx].name = val;
+
+        // Direct "lat, lng" paste updates coords instantly
+        const cm = /^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/.exec(val.trim());
+        if (cm) {
+          const lat = Number(cm[1]);
+          const lng = Number(cm[2]);
+          if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+            routePlannerStops[idx].lat = lat;
+            routePlannerStops[idx].lng = lng;
+            const hint = inp.closest('.route-stop-item')?.querySelector('.route-stop-coord-hint');
+            if (hint) {
+              hint.className = 'route-stop-coord-hint ok';
+              hint.textContent = `✓ ${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+            }
+            if (suggestEl) suggestEl.classList.remove('open');
+            return;
+          }
+        }
+
+        // Clear stale coords when user types a new place name
+        routePlannerStops[idx].lat = null;
+        routePlannerStops[idx].lng = null;
+        const hint = inp.closest('.route-stop-item')?.querySelector('.route-stop-coord-hint');
+        if (hint) {
+          hint.className = 'route-stop-coord-hint';
+          hint.textContent = 'Search place, paste lat,lng, or tap 📍';
+        }
+
+        clearTimeout(routeSearchTimers[idx]);
+        const q = val.trim();
+        if (q.length < 2 || !suggestEl) {
+          if (suggestEl) suggestEl.classList.remove('open');
+          return;
+        }
+
+        routeSearchTimers[idx] = setTimeout(async () => {
+          const ql = q.toLowerCase();
+          const locs = await ensureRouteSavedLocations();
+          const items = [];
+          for (const h of NEPAL_HUB_COORDS) {
+            if (h.name.toLowerCase().includes(ql) || h.keys.some(k => k.includes(ql))) {
+              items.push({ title: h.name, sub: `${h.lat.toFixed(4)}, ${h.lng.toFixed(4)} · Heli/Airport`, lat: h.lat, lng: h.lng });
+            }
+          }
+          for (const l of locs) {
+            if (l.name.toLowerCase().includes(ql)) {
+              items.push({ title: l.name, sub: `${Number(l.lat).toFixed(4)}, ${Number(l.lng).toFixed(4)} · Saved`, lat: Number(l.lat), lng: Number(l.lng) });
+            }
+          }
+          try {
+            const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q)}&limit=4&accept-language=en&viewbox=80.0,30.5,88.3,26.2&bounded=0`;
+            const res = await fetch(url);
+            if (res.ok) {
+              const data = await res.json();
+              for (const it of (Array.isArray(data) ? data : [])) {
+                const parts = String(it.display_name || '').split(',');
+                items.push({
+                  title: (parts[0] || q).trim(),
+                  sub: parts.slice(1, 3).join(',').trim() || `${Number(it.lat).toFixed(4)}, ${Number(it.lon).toFixed(4)}`,
+                  lat: Number(it.lat),
+                  lng: Number(it.lon),
+                });
+              }
+            }
+          } catch {}
+
+          if (!suggestEl) return;
+          if (items.length === 0) {
+            suggestEl.classList.remove('open');
+            return;
+          }
+          suggestEl.innerHTML = '';
+          items.slice(0, 7).forEach(it => {
+            const row = document.createElement('div');
+            row.className = 'route-suggest-item';
+            row.innerHTML = `${escapeHtml(it.title)}<span class="route-suggest-sub">${escapeHtml(it.sub)}</span>`;
+            row.addEventListener('click', () => {
+              routePlannerStops[idx] = { name: it.title, lat: it.lat, lng: it.lng };
+              suggestEl.classList.remove('open');
+              renderRoutePlannerStops();
+            });
+            suggestEl.appendChild(row);
+          });
+          suggestEl.classList.add('open');
+        }, 250);
+      });
+    });
+
+    routePlannerStopsEl.querySelectorAll('button[data-rstop-pick]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.getAttribute('data-rstop-pick'));
+        if (routePickingStopIdx === idx) {
+          routePickingStopIdx = -1;
+          map.getCanvas().style.cursor = '';
+        } else {
+          routePickingStopIdx = idx;
+          map.getCanvas().style.cursor = 'crosshair';
+          setRouteStatus(`Tap on the map to set Stop ${idx + 1}.`);
+          if (window.innerWidth <= MOBILE_BREAKPOINT) setRoutePanelMinimized(true);
+        }
+        renderRoutePlannerStops();
+      });
+    });
+
+    routePlannerStopsEl.querySelectorAll('button[data-rstop-del]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.getAttribute('data-rstop-del'));
+        if (routePlannerStops.length > 2) {
+          routePlannerStops.splice(idx, 1);
+          if (routePickingStopIdx === idx) routePickingStopIdx = -1;
+          renderRoutePlannerStops();
+        }
+      });
+    });
+  }
+
+  async function fetchEbirdForCorridor(routePoints, corridorKm) {
+    try {
+      let data = birdsCacheByDays[14] || birdsCacheByDays[30] || birdsCacheByDays[7];
+      if (!data) {
+        const res = await fetch('/ebird?back=14');
+        if (!res.ok) return null;
+        data = await res.json();
+        birdsCacheByDays[14] = data;
+      }
+      const obs = Array.isArray(data?.observations) ? data.observations : [];
+      const inside = [];
+      let totalBirds = 0;
+      let criticalCount = 0;
+      let highCount = 0;
+      let largeFlocks = 0;
+
+      for (const o of obs) {
+        if (!Number.isFinite(Number(o.lat)) || !Number.isFinite(Number(o.lng))) continue;
+        const d = pointToRouteDistanceKm(Number(o.lat), Number(o.lng), routePoints);
+        if (d <= corridorKm) {
+          const count = Math.max(1, Number(o.howMany) || 1);
+          totalBirds += count;
+          if (o.riskTier === 'critical') criticalCount++;
+          else if (o.riskTier === 'high') highCount++;
+          if (count >= 10) largeFlocks++;
+          inside.push({
+            ...o,
+            howMany: count,
+            distanceKm: Math.round(d * 100) / 100,
+          });
+        }
+      }
+
+      const tierScore = (t) => t === 'critical' ? 4 : t === 'high' ? 3 : t === 'moderate' ? 2 : 1;
+      inside.sort((a, b) => tierScore(b.riskTier) - tierScore(a.riskTier) || b.howMany - a.howMany || a.distanceKm - b.distanceKm);
+
+      return {
+        windowDays: data?.windowDays || 14,
+        totalSightings: inside.length,
+        totalBirds,
+        criticalCount,
+        highCount,
+        largeFlocks,
+        alerts: inside.filter(o => o.riskTier === 'critical' || o.riskTier === 'high' || o.howMany >= 10).slice(0, 20),
+        topAll: inside.slice(0, 20),
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  function renderRouteResults(data, ebirdSummary) {
+    if (!routeResultsEl) return;
+    const sum = data.summary || {};
+    const c = sum.counts || {};
+    const ebirdCritical = ebirdSummary ? (ebirdSummary.criticalCount + ebirdSummary.highCount + ebirdSummary.largeFlocks) : 0;
+    const overallLevel =
+      sum.riskLevel === 'high' || (ebirdSummary && (ebirdSummary.criticalCount > 0 || ebirdSummary.totalBirds >= 80))
+        ? 'high'
+        : sum.riskLevel === 'caution' || ebirdCritical > 0
+          ? 'caution'
+          : 'clear';
+
+    const levelLabel = overallLevel === 'high' ? '⚠ HIGH RISK CORRIDOR' : overallLevel === 'caution' ? '▲ CAUTION ADVISED' : '✓ CORRIDOR CLEAR';
+    const srcLabel = sum.routeSource === 'historical'
+      ? `Historical (${sum.matchedFlights} track${sum.matchedFlights === 1 ? '' : 's'})`
+      : sum.routeSource === 'mixed'
+        ? `Mixed tracks + direct`
+        : data.hasFleetAccess
+          ? 'Direct (no DB track)'
+          : 'Direct line';
+
+    const altLine = sum.avgAltM ? ` · Avg alt ~${sum.avgAltM.toLocaleString()} m (${Math.round(sum.avgAltM * 3.28084).toLocaleString()} ft)` : '';
+    const fleetNote = !data.hasFleetAccess ? '<div style="font-size:10px;opacity:0.85;margin-top:2px;">Sign in with Fleet access to match previous aircraft tracks from DB.</div>' : '';
+
+    const htCross = c.htCrossings || 0;
+    const cableCross = c.cablesCrossing || 0;
+    const totalCross = htCross + cableCross;
+    const wireCount = (c.htLines || 0) + (c.cables || 0);
+
+    let html = `
+      <div class="route-brief-banner ${overallLevel}">
+        <div class="route-brief-head">
+          <span>${levelLabel}</span>
+          <span class="route-source-pill">${escapeHtml(srcLabel)}</span>
+        </div>
+        <div class="route-brief-meta">
+          <strong>${sum.totalDistanceKm} km</strong> (~${sum.estimatedMinutes} min est.) · ±${data.corridorKm} km corridor${escapeHtml(altLine)}
+          ${fleetNote}
+        </div>
+      </div>
+      <div class="route-stats-grid">
+        <div class="route-stat-box">
+          <div class="route-stat-num ${c.highHazards > 0 ? 'alert' : ''}">${c.hazards || 0}</div>
+          <div class="route-stat-lbl">Hazard logs</div>
+        </div>
+        <div class="route-stat-box">
+          <div class="route-stat-num ${totalCross > 0 ? 'alert' : wireCount > 0 ? 'warn' : ''}">${wireCount}${totalCross > 0 ? ` (${totalCross}✕)` : ''}</div>
+          <div class="route-stat-lbl">HT / Cables</div>
+        </div>
+        <div class="route-stat-box">
+          <div class="route-stat-num ${c.birdStrikes > 0 ? 'alert' : ''}">${c.birdStrikes || 0}</div>
+          <div class="route-stat-lbl">Bird strikes</div>
+        </div>
+        <div class="route-stat-box">
+          <div class="route-stat-num ${ebirdSummary && ebirdSummary.criticalCount > 0 ? 'alert' : ebirdCritical > 0 ? 'warn' : ''}">${ebirdSummary ? ebirdSummary.totalBirds : '—'}</div>
+          <div class="route-stat-lbl">eBird (${ebirdSummary ? ebirdSummary.windowDays + 'd' : 'n/a'})</div>
+        </div>
+      </div>
+    `;
+
+    // Section: High Tension & Cable Lines
+    const combinedWires = [
+      ...(data.htLines || []).map(h => ({ ...h, kind: 'HT Line' })),
+      ...(data.cables || []).map(cb => ({ ...cb, kind: cb.group || 'Cable' })),
+    ];
+    html += `<div class="route-section ${combinedWires.length === 0 ? 'collapsed' : ''}">
+      <div class="route-section-hdr" data-rsec-toggle="1">
+        <span>⚡ High Tension &amp; Cable Lines (${wireCount})</span>
+        <span>${totalCross > 0 ? `<span class="route-badge cross">${totalCross} crossing</span>` : '▾'}</span>
+      </div>
+      <div class="route-section-list">`;
+    if (combinedWires.length === 0) {
+      html += `<div class="route-empty-note" style="padding:7px 9px;">No logged HT or cable lines within ±${data.corridorKm} km.</div>`;
+    } else {
+      for (const w of combinedWires) {
+        html += `<button type="button" class="route-alert-item" data-fly-lat="${w.closestPoint.lat}" data-fly-lng="${w.closestPoint.lng}" data-fly-zoom="14">
+          <div class="route-alert-top">
+            <span>${escapeHtml(w.name)}</span>
+            <span class="route-badge ${w.crossesRoute ? 'cross' : 'med'}">${w.crossesRoute ? 'CROSSES ROUTE' : w.distanceKm.toFixed(2) + ' km'}</span>
+          </div>
+          <div class="route-alert-sub">${escapeHtml(w.kind)} · ~${w.alongKm} km along route</div>
+        </button>`;
+      }
+      if (c.cables > (data.cables || []).length) {
+        html += `<div class="route-empty-note" style="padding:6px 9px;">Showing closest ${(data.cables || []).length} of ${c.cables} cable lines.</div>`;
+      }
+    }
+    html += `</div></div>`;
+
+    // Section: Sector Hazard Logs
+    const hazards = data.hazards || [];
+    html += `<div class="route-section ${hazards.length === 0 ? 'collapsed' : ''}">
+      <div class="route-section-hdr" data-rsec-toggle="1">
+        <span>⚠️ Sector Hazard Logs (${hazards.length})</span>
+        <span>${c.highHazards > 0 ? `<span class="route-badge high">${c.highHazards} High</span>` : '▾'}</span>
+      </div>
+      <div class="route-section-list">`;
+    if (hazards.length === 0) {
+      html += `<div class="route-empty-note" style="padding:7px 9px;">No hazard logs within ±${data.corridorKm} km.</div>`;
+    } else {
+      for (const h of hazards) {
+        const badgeCls = h.overallRisk === 'High' ? 'high' : h.overallRisk === 'Medium' ? 'med' : 'low';
+        const notes = h.remarks ? ` · ${h.remarks.slice(0, 75)}${h.remarks.length > 75 ? '…' : ''}` : '';
+        html += `<button type="button" class="route-alert-item" data-fly-lat="${h.lat}" data-fly-lng="${h.lng}" data-fly-zoom="14" data-open-pin="${h.id}">
+          <div class="route-alert-top">
+            <span>${escapeHtml(h.location_name)}</span>
+            <span class="route-badge ${badgeCls}">${escapeHtml(h.overallRisk)} · ${h.distanceKm.toFixed(1)} km</span>
+          </div>
+          <div class="route-alert-sub">PIC: ${escapeHtml(h.pic)} · ~${h.alongKm} km along route${escapeHtml(notes)}</div>
+        </button>`;
+      }
+    }
+    html += `</div></div>`;
+
+    // Section: Logged Bird Strikes
+    const strikes = data.birdStrikes || [];
+    html += `<div class="route-section ${strikes.length === 0 ? 'collapsed' : ''}">
+      <div class="route-section-hdr" data-rsec-toggle="1">
+        <span>🦅 Logged Bird Strikes (${strikes.length})</span>
+        <span>▾</span>
+      </div>
+      <div class="route-section-list">`;
+    if (strikes.length === 0) {
+      html += `<div class="route-empty-note" style="padding:7px 9px;">No bird strike logs within ±${data.corridorKm} km.</div>`;
+    } else {
+      for (const b of strikes) {
+        const meta = [b.bird_type, b.bird_count ? `${b.bird_count} bird(s)` : '', b.altitude].filter(Boolean).join(' · ');
+        html += `<button type="button" class="route-alert-item" data-fly-lat="${b.lat}" data-fly-lng="${b.lng}" data-fly-zoom="14">
+          <div class="route-alert-top">
+            <span>${escapeHtml(b.title)}</span>
+            <span class="route-badge high">${b.distanceKm.toFixed(1)} km</span>
+          </div>
+          <div class="route-alert-sub">${escapeHtml(meta || b.location_name || 'Bird strike')}${b.description ? ' — ' + escapeHtml(b.description.slice(0, 60)) : ''}</div>
+        </button>`;
+      }
+    }
+    html += `</div></div>`;
+
+    // Section: Live eBird Activity
+    const eAlerts = ebirdSummary ? (ebirdSummary.alerts.length > 0 ? ebirdSummary.alerts : ebirdSummary.topAll) : [];
+    html += `<div class="route-section ${!ebirdSummary || ebirdSummary.totalSightings === 0 ? 'collapsed' : ''}">
+      <div class="route-section-hdr" data-rsec-toggle="1">
+        <span>🐦 Live Bird Activity (${ebirdSummary ? `${ebirdSummary.totalBirds} birds / ${ebirdSummary.totalSightings} obs` : 'unavailable'})</span>
+        <span>${ebirdSummary && ebirdSummary.criticalCount > 0 ? `<span class="route-badge high">${ebirdSummary.criticalCount} Vulture</span>` : '▾'}</span>
+      </div>
+      <div class="route-section-list">`;
+    if (!ebirdSummary) {
+      html += `<div class="route-empty-note" style="padding:7px 9px;">Could not load live eBird sightings right now.</div>`;
+    } else if (eAlerts.length === 0) {
+      html += `<div class="route-empty-note" style="padding:7px 9px;">No recent eBird sightings within ±${data.corridorKm} km.</div>`;
+    } else {
+      for (const o of eAlerts) {
+        const bCls = o.riskTier === 'critical' ? 'high' : (o.riskTier === 'high' || o.howMany >= 10) ? 'med' : 'low';
+        const tag = o.riskTier === 'critical' ? 'VULTURE' : o.riskTier === 'high' ? 'RAPTOR' : o.howMany >= 10 ? 'FLOCK' : 'OBS';
+        html += `<button type="button" class="route-alert-item" data-fly-lat="${o.lat}" data-fly-lng="${o.lng}" data-fly-zoom="12">
+          <div class="route-alert-top">
+            <span>${escapeHtml(o.comName)} (×${o.howMany})</span>
+            <span class="route-badge ${bCls}">${tag} · ${o.distanceKm.toFixed(1)} km</span>
+          </div>
+          <div class="route-alert-sub">${escapeHtml(o.locName || '')}${o.obsDt ? ' · ' + escapeHtml(o.obsDt) : ''}</div>
+        </button>`;
+      }
+    }
+    html += `</div></div>`;
+
+    routeResultsEl.innerHTML = html;
+    routeResultsEl.style.display = 'flex';
+
+    // Collapsible headers
+    routeResultsEl.querySelectorAll('[data-rsec-toggle]').forEach(hdr => {
+      hdr.addEventListener('click', () => {
+        hdr.closest('.route-section')?.classList.toggle('collapsed');
+      });
+    });
+
+    // Clickable fly-to alert rows
+    routeResultsEl.querySelectorAll('button[data-fly-lat]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const lat = Number(btn.getAttribute('data-fly-lat'));
+        const lng = Number(btn.getAttribute('data-fly-lng'));
+        const z = Number(btn.getAttribute('data-fly-zoom')) || 13;
+        const pinId = btn.getAttribute('data-open-pin');
+        if (Number.isFinite(lat) && Number.isFinite(lng)) {
+          map.flyTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), z), essential: true });
+          if (pinId && savedMarkers[pinId] && savedMarkers[pinId]._popup) {
+            if (activePinnedPopup && activePinnedPopup !== savedMarkers[pinId]._popup) activePinnedPopup.remove();
+            activePinnedPopup = savedMarkers[pinId]._popup;
+            savedMarkers[pinId]._popup.addTo(map);
+          }
+          if (window.innerWidth <= MOBILE_BREAKPOINT) setRoutePanelMinimized(true);
+        }
+      });
+    });
+
+    if (routeBarSub) {
+      const fromN = (data.stops && data.stops[0]?.name) || 'Start';
+      const toN = (data.stops && data.stops[data.stops.length - 1]?.name) || 'Dest';
+      routeBarSub.textContent = `${fromN} → ${toN} · ${sum.totalDistanceKm} km · ${overallLevel.toUpperCase()}`;
+    }
+  }
+
+  async function runRouteAnalysis() {
+    if (!routeAnalyzeBtn) return;
+    routeAnalyzeBtn.disabled = true;
+    routeAnalyzeBtn.textContent = 'Analyzing route & corridor…';
+    setRouteStatus('Resolving stop coordinates…');
+
+    try {
+      const resolvedStops = [];
+      for (let i = 0; i < routePlannerStops.length; i++) {
+        const s = routePlannerStops[i];
+        const cleanName = String(s.name || '').trim();
+        if (!cleanName && (s.lat === null || s.lng === null)) continue;
+        let lat = s.lat;
+        let lng = s.lng;
+        if (lat === null || lng === null || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+          const found = await resolveStopNameToCoord(cleanName);
+          if (!found) {
+            throw new Error(`Could not find coordinates for "${cleanName || 'Stop ' + (i + 1)}". Pick it on the map (📍) or enter lat,lng.`);
+          }
+          lat = found.lat;
+          lng = found.lng;
+          routePlannerStops[i].lat = lat;
+          routePlannerStops[i].lng = lng;
+        }
+        resolvedStops.push({ name: cleanName || `Stop ${resolvedStops.length + 1}`, lat, lng });
+      }
+      renderRoutePlannerStops();
+
+      if (resolvedStops.length < 2) {
+        throw new Error('Enter at least 2 route stops (From and To).');
+      }
+
+      setRouteStatus(`Matching previous tracks & checking ±${routeCorridorKm} km corridor…`);
+      const res = await fetch('/route-analysis', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ stops: resolvedStops, corridorKm: routeCorridorKm }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+
+      routeLastAnalysis = data;
+      redrawRouteOnMap();
+
+      // Fit map bounds around the analyzed route + corridor padding
+      if (Array.isArray(data.routePoints) && data.routePoints.length >= 2) {
+        const bounds = new maplibregl.LngLatBounds();
+        data.routePoints.forEach(p => bounds.extend([p.lng, p.lat]));
+        map.fitBounds(bounds, {
+          padding: { top: 80, bottom: 70, left: window.innerWidth > MOBILE_BREAKPOINT ? 430 : 40, right: 60 },
+          maxZoom: 12,
+          duration: 850,
+        });
+      }
+
+      // Check live eBird sightings in the same corridor
+      setRouteStatus('Checking live bird activity (eBird)…');
+      const ebirdSummary = await fetchEbirdForCorridor(data.routePoints, data.corridorKm);
+
+      setRouteStatus('');
+      renderRouteResults(data, ebirdSummary);
+    } catch (err) {
+      setRouteStatus(err.message || 'Route analysis failed', true);
+    } finally {
+      routeAnalyzeBtn.disabled = false;
+      routeAnalyzeBtn.textContent = 'Analyze Route & Hazards';
+    }
+  }
+
+  async function loadRouteSchedules(dateOverride) {
+    if (!routeSchedList) return;
+    if (!canViewFleet()) {
+      routeSchedList.innerHTML = `<div class="route-empty-note">${currentUser ? 'Approved Live Fleet or Approver access is required to load scheduled flights.' : 'Sign in with Live Fleet access to load flights from the Viber schedule.'}</div>`;
+      return;
+    }
+    routeSchedList.innerHTML = '<div class="route-empty-note">Loading flight schedules…</div>';
+    try {
+      const qs = new URLSearchParams();
+      if (dateOverride) qs.set('date', dateOverride);
+      const res = await fetch('/route-analysis' + (qs.toString() ? '?' + qs.toString() : ''));
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+      if (routeSchedDateInput && !routeSchedDateInput.value && data.tomorrowNpt) {
+        routeSchedDateInput.value = data.tomorrowNpt;
+      }
+      const list = Array.isArray(data.schedules) ? data.schedules : [];
+      if (list.length === 0) {
+        routeSchedList.innerHTML = '<div class="route-empty-note">No scheduled flights found for this date. Clear date to see recent/upcoming flights.</div>';
+        return;
+      }
+      routeSchedList.innerHTML = '';
+      list.forEach(sc => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'route-sched-card';
+        const routeTxt = (sc.stops || []).map(s => s.name).join(' → ');
+        const coordCount = (sc.stops || []).filter(s => typeof s.lat === 'number' && typeof s.lng === 'number').length;
+        btn.innerHTML = `
+          <div class="route-sched-card-top">
+            <span>${escapeHtml(sc.flight_date)}${sc.flight_time ? ' · ' + escapeHtml(sc.flight_time) : ''}</span>
+            <span>${escapeHtml(sc.aircraft)}</span>
+          </div>
+          <div class="route-sched-card-route">${escapeHtml(routeTxt)}</div>
+          <div class="route-sched-card-meta">Pilot: ${escapeHtml(sc.pilot_name)}${coordCount > 0 ? ` · ${coordCount} coords saved` : ''}</div>
+        `;
+        btn.addEventListener('click', () => {
+          routePlannerStops = (sc.stops || []).map(s => ({
+            name: String(s.name || '').trim(),
+            lat: typeof s.lat === 'number' && Number.isFinite(s.lat) ? s.lat : null,
+            lng: typeof s.lng === 'number' && Number.isFinite(s.lng) ? s.lng : null,
+          }));
+          if (routePlannerStops.length < 2) {
+            routePlannerStops = [
+              { name: sc.from_location || '', lat: null, lng: null },
+              { name: sc.to_location || '', lat: null, lng: null },
+            ];
+          }
+          switchRouteTab('manual');
+          renderRoutePlannerStops();
+          runRouteAnalysis();
+        });
+        routeSchedList.appendChild(btn);
+      });
+    } catch (err) {
+      routeSchedList.innerHTML = `<div class="route-empty-note" style="color:#C5221F;">${escapeHtml(err.message || 'Could not load schedules')}</div>`;
+    }
+  }
+
+  function switchRouteTab(tab) {
+    routeActiveTab = tab;
+    document.querySelectorAll('button[data-route-tab]').forEach(b => {
+      b.classList.toggle('active', b.getAttribute('data-route-tab') === tab);
+    });
+    if (routeTabManual) routeTabManual.style.display = tab === 'manual' ? 'flex' : 'none';
+    if (routeTabSchedule) routeTabSchedule.style.display = tab === 'schedule' ? 'flex' : 'none';
+    if (tab === 'schedule') {
+      loadRouteSchedules(routeSchedDateInput ? routeSchedDateInput.value : '');
+    }
+  }
+
+  function setRoutePanelMinimized(min) {
+    routePanelMinimized = Boolean(min);
+    if (routeFloatingBar) routeFloatingBar.classList.toggle('is-minimized', routePanelMinimized);
+    if (routeBarMinBtn) {
+      routeBarMinBtn.textContent = routePanelMinimized ? '+' : '−';
+      routeBarMinBtn.title = routePanelMinimized ? 'Expand' : 'Minimize';
+    }
+  }
+
+  function setRoutePanelOpen(open) {
+    routePanelOpen = Boolean(open);
+    if (routePlanBtn) routePlanBtn.classList.toggle('active', routePanelOpen);
+    if (routeFloatingBar) routeFloatingBar.style.display = routePanelOpen ? 'flex' : 'none';
+    if (routePanelOpen) {
+      setRoutePanelMinimized(false);
+      // Collapse left control drawer when opening route panel so screen stays clean
+      if (window.innerWidth <= MOBILE_BREAKPOINT) setPanelOpen(false);
+      renderRoutePlannerStops();
+    } else if (routePickingStopIdx >= 0) {
+      routePickingStopIdx = -1;
+      map.getCanvas().style.cursor = '';
+    }
+  }
+
+  if (routePlanBtn) routePlanBtn.addEventListener('click', () => setRoutePanelOpen(!routePanelOpen));
+  if (routeBarMinBtn) routeBarMinBtn.addEventListener('click', () => setRoutePanelMinimized(!routePanelMinimized));
+  if (routeBarTitleWrap) routeBarTitleWrap.addEventListener('click', () => setRoutePanelMinimized(!routePanelMinimized));
+  if (routeBarCloseBtn) routeBarCloseBtn.addEventListener('click', () => setRoutePanelOpen(false));
+
+  document.querySelectorAll('button[data-route-tab]').forEach(btn => {
+    btn.addEventListener('click', () => switchRouteTab(btn.getAttribute('data-route-tab') || 'manual'));
+  });
+
+  if (routeSchedDateInput) {
+    routeSchedDateInput.addEventListener('change', () => loadRouteSchedules(routeSchedDateInput.value));
+  }
+  if (routeSchedRefreshBtn) {
+    routeSchedRefreshBtn.addEventListener('click', () => loadRouteSchedules(routeSchedDateInput ? routeSchedDateInput.value : ''));
+  }
+
+  if (routeAddStopBtn) {
+    routeAddStopBtn.addEventListener('click', () => {
+      routePlannerStops.push({ name: '', lat: null, lng: null });
+      renderRoutePlannerStops();
+    });
+  }
+  if (routeSwapStopsBtn) {
+    routeSwapStopsBtn.addEventListener('click', () => {
+      routePlannerStops.reverse();
+      renderRoutePlannerStops();
+    });
+  }
+  if (routeClearBtn) {
+    routeClearBtn.addEventListener('click', () => {
+      routePlannerStops = [
+        { name: '', lat: null, lng: null },
+        { name: '', lat: null, lng: null },
+      ];
+      routePickingStopIdx = -1;
+      map.getCanvas().style.cursor = '';
+      renderRoutePlannerStops();
+      clearRouteAnalysis();
+    });
+  }
+
+  function setCorridorKm(val) {
+    const n = Math.max(1, Math.min(15, Number(val) || 5.5));
+    routeCorridorKm = n;
+    if (routeCorridorRange) routeCorridorRange.value = String(n);
+    if (routeCorridorVal) routeCorridorVal.textContent = `${n} km`;
+    document.querySelectorAll('button[data-corridor]').forEach(b => {
+      b.classList.toggle('active', Number(b.getAttribute('data-corridor')) === n);
+    });
+  }
+
+  if (routeCorridorRange) {
+    routeCorridorRange.addEventListener('input', () => setCorridorKm(routeCorridorRange.value));
+  }
+  document.querySelectorAll('button[data-corridor]').forEach(btn => {
+    btn.addEventListener('click', () => setCorridorKm(btn.getAttribute('data-corridor')));
+  });
+
+  if (routeAnalyzeBtn) {
+    routeAnalyzeBtn.addEventListener('click', runRouteAnalysis);
+  }
+
+  document.addEventListener('click', (e) => {
+    if (!routePlannerStopsEl || routePlannerStopsEl.contains(e.target)) return;
+    routePlannerStopsEl.querySelectorAll('.route-stop-suggest.open').forEach(el => el.classList.remove('open'));
+  });
+
+  async function maybeOpenScheduleDeepLink(scheduleId) {
+    if (!scheduleId || !Number.isFinite(Number(scheduleId))) return;
+    setRoutePanelOpen(true);
+    if (!canViewFleet()) {
+      setRouteStatus('Sign in with approved Live Fleet access to load this scheduled flight.', true);
+      return;
+    }
+    try {
+      const res = await fetch('/route-analysis?scheduleId=' + encodeURIComponent(scheduleId));
+      const data = await res.json().catch(() => ({}));
+      const sc = data && Array.isArray(data.schedules) ? data.schedules[0] : null;
+      if (!sc) {
+        setRouteStatus('Scheduled flight not found.', true);
+        return;
+      }
+      routePlannerStops = (sc.stops || []).map(s => ({
+        name: String(s.name || '').trim(),
+        lat: typeof s.lat === 'number' && Number.isFinite(s.lat) ? s.lat : null,
+        lng: typeof s.lng === 'number' && Number.isFinite(s.lng) ? s.lng : null,
+      }));
+      renderRoutePlannerStops();
+      await runRouteAnalysis();
+    } catch (err) {
+      setRouteStatus(err.message || 'Could not load schedule.', true);
+    }
+  }
+
   // Panel starts open on desktop/tablet, collapsed on small screens so the map is visible first.
   setPanelOpen(window.innerWidth > MOBILE_BREAKPOINT);
 
@@ -3470,6 +4587,7 @@
     // Cables are NOT auto-loaded on startup — they are lazy-loaded on first toggle click
     ensureHtMapLayers();
     ensureAircraftTrailLayers();
+    ensureRouteMapLayers();
     await fetchAuthMe();
     loadPins();
     loadBirdStrikes();
@@ -3477,6 +4595,11 @@
     loadCameras();
 
     const urlParams = new URLSearchParams(window.location.search);
+
+    const scheduleIdParam = urlParams.get('scheduleId');
+    if (scheduleIdParam) {
+      maybeOpenScheduleDeepLink(scheduleIdParam);
+    }
 
     // Show OAuth callback notice if redirected back with ?auth_msg=
     const authMsg = urlParams.get('auth_msg');

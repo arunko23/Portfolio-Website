@@ -10,7 +10,7 @@
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="MapLocate.css?v=29" />
+<link rel="stylesheet" href="MapLocate.css?v=30" />
 </head>
 <body>
 
@@ -87,10 +87,76 @@
 
     <!-- Google Maps Horizontal Filter Chips -->
     <div class="gm-chips-row">
-      <button type="button" class="gm-chip fleet-btn" id="fleetToggleBtn"><span class="fleet-dot"></span>Live fleet</button>
+      <button type="button" class="gm-chip fleet-btn" id="fleetToggleBtn" style="display:none;"><span class="fleet-dot"></span>Live fleet</button>
       <button type="button" class="gm-chip" id="kmzToggleBtn"><span class="ht-bolt">🔌</span>Cables</button>
       <button type="button" class="gm-chip" id="htLineModeBtn"><span class="ht-bolt">⚡</span>High tension line</button>
       <button type="button" class="gm-chip" id="birdsHeatmapBtn" title="eBird live bird hazard heatmap"><span class="ht-bolt">🦅</span>Birds</button>
+      <button type="button" class="gm-chip route-chip" id="routePlanBtn" title="Pre-flight route &amp; corridor hazard briefing"><span class="ht-bolt">🧭</span>Route check</button>
+    </div>
+
+    <!-- Pre-Flight Route & Corridor Hazard Briefing Panel -->
+    <div class="route-floating-bar" id="routeFloatingBar" style="display:none;" role="region" aria-label="Pre-flight route hazard briefing">
+      <div class="route-bar-top">
+        <div class="route-bar-title-wrap" id="routeBarTitleWrap" title="Tap to minimize or expand">
+          <span class="route-bar-title">🧭 Route Hazard Check</span>
+          <span class="route-bar-sub" id="routeBarSub">Pick schedule or stops to analyze corridor</span>
+        </div>
+        <div class="birds-bar-actions">
+          <button type="button" class="ht-bar-btn" id="routeBarMinBtn" title="Minimize" aria-label="Minimize route panel">−</button>
+          <button type="button" class="ht-bar-btn danger" id="routeBarCloseBtn" title="Close route panel" aria-label="Close route panel">✕</button>
+        </div>
+      </div>
+
+      <div class="route-bar-body" id="routeBarBody">
+        <div class="route-mode-tabs">
+          <button type="button" class="route-mode-tab active" data-route-tab="manual">Manual / Coords</button>
+          <button type="button" class="route-mode-tab" data-route-tab="schedule">From Schedule</button>
+        </div>
+
+        <!-- Schedule picker tab -->
+        <div class="route-tab-pane" id="routeTabSchedule" style="display:none;">
+          <div class="route-sched-controls">
+            <input type="date" id="routeSchedDateInput" class="route-input" />
+            <button type="button" class="ht-mini-btn" id="routeSchedRefreshBtn" title="Refresh scheduled flights">↻</button>
+          </div>
+          <div class="route-sched-list" id="routeSchedList">
+            <span class="route-empty-note">Open this tab to load scheduled flights.</span>
+          </div>
+        </div>
+
+        <!-- Manual stops / coordinates tab -->
+        <div class="route-tab-pane" id="routeTabManual">
+          <div class="route-stops-container" id="routePlannerStops"></div>
+          <div class="route-stops-actions">
+            <button type="button" class="ht-mini-btn" id="routeAddStopBtn">+ Add stop</button>
+            <button type="button" class="ht-mini-btn" id="routeSwapStopsBtn" title="Reverse stops">⇄ Reverse</button>
+            <button type="button" class="ht-mini-btn" id="routeClearBtn" title="Clear route">Clear</button>
+          </div>
+        </div>
+
+        <!-- Corridor width -->
+        <div class="route-corridor-row">
+          <label for="routeCorridorRange" class="route-corridor-label">
+            Corridor half-width: <strong id="routeCorridorVal">5.5 km</strong>
+          </label>
+          <div class="route-corridor-presets">
+            <button type="button" class="route-preset-btn" data-corridor="3">3km</button>
+            <button type="button" class="route-preset-btn active" data-corridor="5.5">5.5km</button>
+            <button type="button" class="route-preset-btn" data-corridor="6">6km</button>
+            <button type="button" class="route-preset-btn" data-corridor="10">10km</button>
+          </div>
+          <input type="range" id="routeCorridorRange" min="1" max="15" step="0.5" value="5.5" />
+        </div>
+
+        <div class="route-analyze-row">
+          <button type="button" class="route-analyze-btn" id="routeAnalyzeBtn">Analyze Route &amp; Hazards</button>
+        </div>
+
+        <div class="route-status-msg" id="routeStatusMsg" style="display:none;"></div>
+
+        <!-- Analysis Results / Pre-Flight Briefing -->
+        <div class="route-results" id="routeResults" style="display:none;"></div>
+      </div>
     </div>
 
     <!-- Compact floating Birds Heatmap filter & legend bar -->
@@ -516,6 +582,6 @@
 </div>
 
 <script src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
-<script src="MapLocate.js?v=32"></script>
+<script src="MapLocate.js?v=33"></script>
 </body>
 </html>

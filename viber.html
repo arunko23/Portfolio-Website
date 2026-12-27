@@ -225,6 +225,28 @@
     padding: 12px 18px; border-top: 1px solid var(--line);
     display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
   }
+  .coord-search-wrap { position: relative; }
+  .coord-search-results {
+    position: absolute; top: calc(100% + 4px); left: 0; right: 0;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+    box-shadow: 0 8px 24px rgba(32, 33, 36, 0.16);
+    max-height: 220px; overflow-y: auto; z-index: 30; display: none;
+  }
+  .coord-search-results.open { display: block; }
+  .coord-search-item {
+    padding: 8px 11px; font-size: 12.5px; cursor: pointer;
+    border-bottom: 1px solid #F1F3F4; display: flex; flex-direction: column; gap: 2px;
+  }
+  .coord-search-item:last-child { border-bottom: none; }
+  .coord-search-item:hover { background: var(--blue-bg); }
+  .coord-search-item-title {
+    color: var(--ink); font-weight: 500; display: flex; align-items: center; gap: 6px;
+  }
+  .coord-search-item-sub { color: var(--ink-soft); font-size: 11px; }
+  .coord-search-tag {
+    font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px;
+    background: var(--green-bg); color: var(--green); flex-shrink: 0;
+  }
   @media (max-width: 640px) {
     header { padding: 10px 14px; }
     .hdr-left h1 { font-size: 16px; }
@@ -423,11 +445,10 @@
     </div>
     <div class="coord-modal-body">
       <div class="form-grid" style="margin-bottom:0;">
-        <div class="field-group">
-          <label class="field-label" for="coordSavedLocSelect">Saved Location (Optional)</label>
-          <select id="coordSavedLocSelect" class="select">
-            <option value="">Choose from saved locations…</option>
-          </select>
+        <div class="field-group coord-search-wrap">
+          <label class="field-label" for="coordSearchInput">Search Location on Map</label>
+          <input type="text" id="coordSearchInput" class="input" placeholder="Search place (e.g. Lukla, Kathmandu, Namche)…" autocomplete="off" />
+          <div id="coordSearchResults" class="coord-search-results"></div>
         </div>
         <div class="field-group">
           <label class="field-label" for="coordPasteInput">Lat, Lng (Paste or Type)</label>
@@ -439,7 +460,7 @@
         <div id="coordPickerMap"></div>
       </div>
       <div id="coordHintText" style="font-size:12px;color:var(--ink-soft);">
-        Tap/click anywhere on the map to place a pin, or choose a saved location above. Leave blank if coordinates aren't needed.
+        Search a location above, or tap/click anywhere on the map to place a pin. Leave blank if coordinates aren't needed.
       </div>
     </div>
     <div class="coord-modal-ftr">
@@ -500,10 +521,12 @@
   const coordCancelBtn = document.getElementById('coordCancelBtn');
   const coordClearBtn = document.getElementById('coordClearBtn');
   const coordApplyBtn = document.getElementById('coordApplyBtn');
-  const coordSavedLocSelect = document.getElementById('coordSavedLocSelect');
+  const coordSearchInput = document.getElementById('coordSearchInput');
+  const coordSearchResults = document.getElementById('coordSearchResults');
   const coordPasteInput = document.getElementById('coordPasteInput');
   const coordLayerBtn = document.getElementById('coordLayerBtn');
   const coordHintText = document.getElementById('coordHintText');
+  let coordSearchTimer = null;
 
   const selectedTableHeading = document.getElementById('selectedTableHeading');
   const selectedFlightsBody = document.getElementById('selectedFlightsBody');
@@ -692,12 +715,14 @@
           type: 'raster',
           tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
           tileSize: 256,
+          maxzoom: 17,
           attribution: 'Tiles © Esri',
         },
         'esri-labels': {
           type: 'raster',
           tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'],
           tileSize: 256,
+          maxzoom: 17,
         },
       },
       layers: [
@@ -715,14 +740,15 @@
           type: 'raster',
           tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
           tileSize: 256,
+          maxzoom: 19,
           attribution: '© OpenStreetMap',
         },
       },
-      layers: [{ id: 'osm-layer', type: 'raster', source: 'osm', minzoom: 0, maxzoom: 19 }],
+      layers: [{ id: 'osm-layer', type: 'raster', source: 'osm', minzoom: 0, maxzoom: 22 }],
     };
   }
 
-  function setTempCoord(lat, lng, moveMap) {
+  function setTempCoord(lat, lng, moveMap, targetZoom) {
     if (typeof lat !== 'number' || typeof lng !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lng)) {
       coordTempLat = null;
       coordTempLng = null;
@@ -731,7 +757,7 @@
         coordMarker.remove();
         coordMarker = null;
       }
-      coordHintText.textContent = "Tap/click anywhere on the map to place a pin, or choose a saved location above. Leave blank if coordinates aren't needed.";
+      coordHintText.textContent = "Search a location above, or tap/click anywhere on the map to place a pin. Leave blank if coordinates aren't needed.";
       return;
     }
     coordTempLat = Math.round(lat * 1000000) / 1000000;
@@ -751,8 +777,16 @@
         coordMarker.setLngLat([coordTempLng, coordTempLat]);
       }
       if (moveMap) {
-        coordMap.flyTo({ center: [coordTempLng, coordTempLat], zoom: Math.max(coordMap.getZoom(), 12), essential: true });
+        const z = typeof targetZoom === 'number' ? Math.max(coordMap.getZoom(), targetZoom) : Math.max(coordMap.getZoom(), 12);
+        coordMap.flyTo({ center: [coordTempLng, coordTempLat], zoom: Math.min(z, 19), essential: true });
       }
+    }
+  }
+
+  function hideCoordSearchResults() {
+    if (coordSearchResults) {
+      coordSearchResults.classList.remove('open');
+      coordSearchResults.innerHTML = '';
     }
   }
 
@@ -762,7 +796,8 @@
     coordEditingIndex = stopIdx;
     const stopLabel = stop.name.trim() || (stopIdx === 0 ? 'From' : stopIdx === routeStops.length - 1 ? 'To' : `Stop ${stopIdx + 1}`);
     coordModalTitle.textContent = `Pick Coordinates — ${stopLabel} (Optional)`;
-    coordSavedLocSelect.value = '';
+    if (coordSearchInput) coordSearchInput.value = stop.name.trim() || '';
+    hideCoordSearchResults();
     coordModalBackdrop.classList.add('open');
 
     if (window.maplibregl) {
@@ -772,22 +807,24 @@
           style: coordLayerMode === 'satellite' ? getSatelliteStyle() : getStreetStyle(),
           center: [85.3240, 27.7172],
           zoom: 7,
+          maxZoom: 19,
         });
         coordMap.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
         coordMap.on('click', (e) => {
+          hideCoordSearchResults();
           setTempCoord(e.lngLat.lat, e.lngLat.lng, false);
         });
       }
       setTimeout(() => {
         if (coordMap) coordMap.resize();
         if (stop.lat !== null && stop.lng !== null) {
-          setTempCoord(stop.lat, stop.lng, true);
+          setTempCoord(stop.lat, stop.lng, true, 13);
         } else {
           setTempCoord(null, null, false);
           // If stop name matches a saved location, center map near it without forcing selection
           const match = savedLocations.find(l => l.name && l.name.toLowerCase() === stop.name.trim().toLowerCase());
           if (match && Number.isFinite(Number(match.lat)) && Number.isFinite(Number(match.lng)) && coordMap) {
-            coordMap.flyTo({ center: [Number(match.lng), Number(match.lat)], zoom: 11, essential: true });
+            coordMap.flyTo({ center: [Number(match.lng), Number(match.lat)], zoom: 12, essential: true });
           }
         }
       }, 60);
@@ -797,12 +834,13 @@
       } else {
         setTempCoord(null, null, false);
       }
-      coordHintText.textContent = 'Map library unavailable — paste/type lat, lng above or select a saved location.';
+      coordHintText.textContent = 'Map library unavailable — paste/type lat, lng above or search a location.';
     }
   }
 
   function closeCoordModal() {
     coordModalBackdrop.classList.remove('open');
+    hideCoordSearchResults();
     coordEditingIndex = -1;
   }
 
@@ -817,18 +855,10 @@
         .sort((a, b) => String(a.name).localeCompare(String(b.name)));
 
       locationDatalist.innerHTML = '';
-      coordSavedLocSelect.innerHTML = '<option value="">Choose from saved locations…</option>';
       for (const loc of savedLocations) {
         const dopt = document.createElement('option');
         dopt.value = loc.name;
         locationDatalist.appendChild(dopt);
-        if (Number.isFinite(Number(loc.lat)) && Number.isFinite(Number(loc.lng))) {
-          const sopt = document.createElement('option');
-          sopt.value = `${loc.lat},${loc.lng}`;
-          sopt.setAttribute('data-loc-name', loc.name);
-          sopt.textContent = `${loc.name} (${Number(loc.lat).toFixed(4)}, ${Number(loc.lng).toFixed(4)})`;
-          coordSavedLocSelect.appendChild(sopt);
-        }
       }
     } catch {
       // Optional enhancement; ignore network errors silently
@@ -950,6 +980,7 @@
           <td>${esc(formatRowRouteText(row).replace(/ -> /g, ' → '))}${renderRowCoordsHtml(row)}</td>
           <td style="color:var(--ink-soft);">${esc(row.notes || '—')}</td>
           <td style="white-space:nowrap;">
+            <a href="MapLocate.html?scheduleId=${row.id}" class="btn" style="padding:4px 10px;font-size:12px;" title="Check route hazards in MapLocate">🧭 Route</a>
             <button type="button" class="btn" style="padding:4px 10px;font-size:12px;" data-act="return" data-id="${row.id}">⇄ Return</button>
             <button type="button" class="btn" style="padding:4px 10px;font-size:12px;" data-act="edit" data-id="${row.id}">Edit</button>
             <button type="button" class="btn btn-danger" style="padding:4px 10px;font-size:12px;" data-act="del" data-id="${row.id}">Delete</button>
@@ -1062,19 +1093,100 @@
     if (e.target === coordModalBackdrop) closeCoordModal();
   });
 
-  coordSavedLocSelect.addEventListener('change', () => {
-    const val = coordSavedLocSelect.value;
-    if (!val) return;
-    const parts = val.split(',').map(Number);
-    if (parts.length === 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
-      setTempCoord(parts[0], parts[1], true);
-      const selectedOpt = coordSavedLocSelect.options[coordSavedLocSelect.selectedIndex];
-      const locName = selectedOpt?.getAttribute('data-loc-name') || '';
-      if (locName && coordEditingIndex >= 0 && routeStops[coordEditingIndex] && !routeStops[coordEditingIndex].name.trim()) {
-        routeStops[coordEditingIndex].name = locName;
-      }
+  function renderCoordSearchDropdown(items) {
+    if (!coordSearchResults) return;
+    coordSearchResults.innerHTML = '';
+    if (!items.length) {
+      coordSearchResults.innerHTML = '<div class="coord-search-item" style="cursor:default;"><span class="coord-search-item-sub">No matching locations found.</span></div>';
+      coordSearchResults.classList.add('open');
+      return;
     }
-  });
+    for (const item of items) {
+      const div = document.createElement('div');
+      div.className = 'coord-search-item';
+      div.innerHTML = `
+        <span class="coord-search-item-title">
+          ${item.isSaved ? '<span class="coord-search-tag">Saved</span>' : ''}
+          <span>${esc(item.title)}</span>
+        </span>
+        <span class="coord-search-item-sub">${esc(item.sub)}</span>
+      `;
+      div.addEventListener('click', () => {
+        coordSearchInput.value = item.title;
+        hideCoordSearchResults();
+        setTempCoord(item.lat, item.lng, true, 14);
+        if (item.title && coordEditingIndex >= 0 && routeStops[coordEditingIndex] && !routeStops[coordEditingIndex].name.trim()) {
+          routeStops[coordEditingIndex].name = item.title;
+        }
+      });
+      coordSearchResults.appendChild(div);
+    }
+    coordSearchResults.classList.add('open');
+  }
+
+  let coordSearchReqSeq = 0;
+  if (coordSearchInput) {
+    coordSearchInput.addEventListener('input', () => {
+      const q = coordSearchInput.value.trim();
+      clearTimeout(coordSearchTimer);
+      if (q.length < 2) {
+        hideCoordSearchResults();
+        return;
+      }
+      const ql = q.toLowerCase();
+      const savedMatches = savedLocations
+        .filter(l => l.name && l.name.toLowerCase().includes(ql) && Number.isFinite(Number(l.lat)) && Number.isFinite(Number(l.lng)))
+        .slice(0, 4)
+        .map(l => ({
+          title: l.name,
+          sub: `${Number(l.lat).toFixed(5)}, ${Number(l.lng).toFixed(5)}`,
+          lat: Number(l.lat),
+          lng: Number(l.lng),
+          isSaved: true,
+        }));
+
+      if (savedMatches.length > 0) {
+        renderCoordSearchDropdown(savedMatches);
+      }
+
+      const seq = ++coordSearchReqSeq;
+      coordSearchTimer = setTimeout(async () => {
+        try {
+          const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q)}&limit=6&accept-language=en&viewbox=80.0,30.5,88.3,26.2&bounded=0`;
+          const res = await fetch(url);
+          if (!res.ok || seq !== coordSearchReqSeq) return;
+          const data = await res.json();
+          if (seq !== coordSearchReqSeq) return;
+          const osmItems = (Array.isArray(data) ? data : []).map(it => {
+            const parts = String(it.display_name || '').split(',');
+            const title = (parts[0] || it.name || q).trim();
+            return {
+              title,
+              sub: parts.slice(1, 4).join(',').trim() || `${Number(it.lat).toFixed(5)}, ${Number(it.lon).toFixed(5)}`,
+              lat: Number(it.lat),
+              lng: Number(it.lon),
+              isSaved: false,
+            };
+          }).filter(it => Number.isFinite(it.lat) && Number.isFinite(it.lng));
+          renderCoordSearchDropdown([...savedMatches, ...osmItems]);
+        } catch {
+          if (savedMatches.length === 0 && seq === coordSearchReqSeq) {
+            hideCoordSearchResults();
+          }
+        }
+      }, 280);
+    });
+
+    coordSearchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') hideCoordSearchResults();
+    });
+
+    document.addEventListener('click', (e) => {
+      if (!coordSearchInput.contains(e.target) && coordSearchResults && !coordSearchResults.contains(e.target)) {
+        hideCoordSearchResults();
+      }
+    });
+  }
 
   coordPasteInput.addEventListener('input', () => {
     const raw = coordPasteInput.value.trim();

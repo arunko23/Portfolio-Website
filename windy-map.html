@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, shrink-to-fit=no" />
+<title>Live Windy Weather Map · MapLocate</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.4.0/dist/leaflet.css" />
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    background: #0F172A;
+  }
+  #windy, #windyFallback {
+    width: 100%;
+    height: 100%;
+    border: 0;
+  }
+  .controls-bar {
+    position: fixed;
+    top: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 9999;
+    display: flex;
+    gap: 5px;
+    flex-wrap: wrap;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(8px);
+    padding: 5px 8px;
+    border-radius: 999px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+    max-width: calc(100vw - 24px);
+  }
+  .ctl-btn {
+    border: 1px solid #CBD5E1;
+    background: #fff;
+    color: #1E293B;
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+    font-family: inherit;
+    white-space: nowrap;
+  }
+  .ctl-btn:hover { background: #E0F2FE; color: #0369A1; }
+  .ctl-btn.active { background: #0284C7; border-color: #0284C7; color: #fff; }
+  .ctl-sep { width: 1px; background: #CBD5E1; margin: 2px 2px; }
+  .status-pill {
+    position: fixed;
+    bottom: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 9999;
+    background: rgba(15, 23, 42, 0.84);
+    color: #F8FAFC;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 4px 12px;
+    border-radius: 999px;
+    pointer-events: none;
+    white-space: nowrap;
+  }
+  .mode-loading {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #E2E8F0;
+    font-size: 14px;
+    font-weight: 600;
+  }
+</style>
+</head>
+<body>
+
+<div class="controls-bar" id="windyControls" style="display:none;">
+  <button type="button" class="ctl-btn active" data-overlay="wind">Wind</button>
+  <button type="button" class="ctl-btn" data-overlay="gust">Gusts</button>
+  <button type="button" class="ctl-btn" data-overlay="rain">Rain</button>
+  <button type="button" class="ctl-btn" data-overlay="clouds">Clouds</button>
+  <button type="button" class="ctl-btn" data-overlay="temp">Temp</button>
+  <button type="button" class="ctl-btn" data-overlay="pressure">Pressure</button>
+  <span class="ctl-sep"></span>
+  <button type="button" class="ctl-btn active" data-level="surface">Sfc</button>
+  <button type="button" class="ctl-btn" data-level="850h">850h (~5k ft)</button>
+  <button type="button" class="ctl-btn" data-level="700h">700h (~10k ft)</button>
+  <button type="button" class="ctl-btn" data-level="500h">500h (~18k ft)</button>
+</div>
+
+<div id="windy"><div class="mode-loading">Loading live Windy weather map…</div></div>
+<iframe id="windyFallback" style="display:none;" allowfullscreen></iframe>
+<div class="status-pill" id="statusPill" style="display:none;"></div>
+
+<script src="https://unpkg.com/leaflet@1.4.0/dist/leaflet.js"></script>
+<script>
+  (async function () {
+    const params = new URLSearchParams(window.location.search);
+    const lat = Number(params.get('lat')) || 27.9;
+    const lon = Number(params.get('lng') || params.get('lon')) || 84.8;
+    const zoom = Number(params.get('zoom')) || 7;
+    const label = (params.get('name') || '').trim();
+    const initialOverlay = (params.get('overlay') || 'wind').trim();
+    const statusPill = document.getElementById('statusPill');
+    const controls = document.getElementById('windyControls');
+    const windyEl = document.getElementById('windy');
+    const fallbackFrame = document.getElementById('windyFallback');
+
+    function showStatus(msg) {
+      statusPill.textContent = msg;
+      statusPill.style.display = 'block';
+    }
+
+    function openEmbedFallback(reason) {
+      windyEl.style.display = 'none';
+      controls.style.display = 'none';
+      const ov = ['wind', 'rain', 'temp', 'clouds', 'gust', 'pressure'].includes(initialOverlay) ? initialOverlay : 'wind';
+      fallbackFrame.src = `https://embed.windy.com/embed.html?type=map&location=coordinates&metricRain=mm&metricTemp=%C2%B0C&metricWind=kt&zoom=${zoom}&overlay=${encodeURIComponent(ov)}&product=ecmwf&level=surface&lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&detailLat=${lat.toFixed(4)}&detailLon=${lon.toFixed(4)}&detail=true&pressure=true&message=true`;
+      fallbackFrame.style.display = 'block';
+      if (reason) showStatus(reason);
+    }
+
+    let apiKey = null;
+    try {
+      const res = await fetch('/weather?mapKey=1');
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.configured && data.key) apiKey = data.key;
+      }
+    } catch {}
+
+    if (!apiKey) {
+      openEmbedFallback('Windy Embed Mode · Add WINDY_MAP_API_KEY secret for full SDK controls');
+      return;
+    }
+
+    // Load Windy Map Forecast API boot script dynamically
+    const bootScript = document.createElement('script');
+    bootScript.src = 'https://api.windy.com/assets/map-forecast/libBoot.js';
+    bootScript.onload = () => {
+      if (typeof window.windyInit !== 'function') {
+        openEmbedFallback('Windy SDK unavailable — showing Windy Embed');
+        return;
+      }
+      windyEl.innerHTML = '';
+      try {
+        window.windyInit(
+          {
+            key: apiKey,
+            lat,
+            lon,
+            zoom,
+            overlay: initialOverlay,
+            level: 'surface',
+            verbose: false,
+          },
+          (windyAPI) => {
+            const { map, store } = windyAPI;
+            controls.style.display = 'flex';
+            showStatus(label ? `Live Windy Map · ${label}` : 'Live Windy Map Forecast API');
+
+            // Drop a subtle pin if a specific point was requested
+            if (label && window.L) {
+              try {
+                window.L.marker([lat, lon]).addTo(map).bindPopup(label).openPopup();
+              } catch {}
+            }
+
+            controls.querySelectorAll('button[data-overlay]').forEach((btn) => {
+              btn.classList.toggle('active', btn.getAttribute('data-overlay') === initialOverlay);
+              btn.addEventListener('click', () => {
+                const ov = btn.getAttribute('data-overlay');
+                store.set('overlay', ov);
+                controls.querySelectorAll('button[data-overlay]').forEach((b) => b.classList.toggle('active', b === btn));
+              });
+            });
+            controls.querySelectorAll('button[data-level]').forEach((btn) => {
+              btn.addEventListener('click', () => {
+                const lv = btn.getAttribute('data-level');
+                store.set('level', lv);
+                controls.querySelectorAll('button[data-level]').forEach((b) => b.classList.toggle('active', b === btn));
+              });
+            });
+          }
+        );
+      } catch {
+        openEmbedFallback('Windy Map key rejected — showing Windy Embed');
+      }
+    };
+    bootScript.onerror = () => openEmbedFallback('Windy SDK failed to load — showing Windy Embed');
+    document.head.appendChild(bootScript);
+  })();
+</script>
+</body>
+</html>

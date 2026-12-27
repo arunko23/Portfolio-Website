@@ -5232,6 +5232,12 @@
   const weatherPickMapBtn = document.getElementById('weatherPickMapBtn');
   const weatherCenterBtn = document.getElementById('weatherCenterBtn');
   const weatherWindyExtLink = document.getElementById('weatherWindyExtLink');
+  const openWindyLiveBtn = document.getElementById('openWindyLiveBtn');
+  const windyModalOverlay = document.getElementById('windyModalOverlay');
+  const windyModalFrame = document.getElementById('windyModalFrame');
+  const windyModalTitle = document.getElementById('windyModalTitle');
+  const windyModalExtLink = document.getElementById('windyModalExtLink');
+  const windyModalCloseBtn = document.getElementById('windyModalCloseBtn');
   const weatherSourceBadge = document.getElementById('weatherSourceBadge');
   const weatherUpdatedLbl = document.getElementById('weatherUpdatedLbl');
   const weatherPointContent = document.getElementById('weatherPointContent');
@@ -5926,6 +5932,37 @@
     weatherCenterBtn.addEventListener('click', () => {
       const c = map.getCenter();
       loadWeatherPoint(c.lat, c.lng, `Map center (${c.lat.toFixed(3)}, ${c.lng.toFixed(3)})`, false);
+    });
+  }
+
+  function closeWindyModal() {
+    if (windyModalOverlay) windyModalOverlay.classList.remove('open');
+    if (windyModalFrame) windyModalFrame.src = 'about:blank';
+  }
+  if (openWindyLiveBtn && windyModalOverlay && windyModalFrame) {
+    openWindyLiveBtn.addEventListener('click', () => {
+      const target = weatherActiveTarget || { lat: 27.9, lng: 84.8, name: 'Nepal' };
+      const ovMap = { wind: 'wind', wind700: 'wind', temp: 'temp', clouds: 'clouds', rain: 'rain', off: 'wind' };
+      const ov = ovMap[weatherHeatLayerMode] || 'wind';
+      const qs = new URLSearchParams({
+        lat: String(Number(target.lat).toFixed(4)),
+        lng: String(Number(target.lng).toFixed(4)),
+        zoom: '7',
+        overlay: ov,
+        name: target.name || '',
+      });
+      if (windyModalTitle) windyModalTitle.textContent = `🌪 Live Windy Map — ${target.name || 'Nepal'}`;
+      if (windyModalExtLink) {
+        windyModalExtLink.href = `https://www.windy.com/${Number(target.lat).toFixed(4)}/${Number(target.lng).toFixed(4)}?${Number(target.lat).toFixed(4)},${Number(target.lng).toFixed(4)},8`;
+      }
+      windyModalFrame.src = '/windy-map.html?' + qs.toString();
+      windyModalOverlay.classList.add('open');
+    });
+  }
+  if (windyModalCloseBtn) windyModalCloseBtn.addEventListener('click', closeWindyModal);
+  if (windyModalOverlay) {
+    windyModalOverlay.addEventListener('click', (e) => {
+      if (e.target === windyModalOverlay) closeWindyModal();
     });
   }
 

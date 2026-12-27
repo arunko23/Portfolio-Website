@@ -10,7 +10,7 @@
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="MapLocate.css?v=35" />
+<link rel="stylesheet" href="MapLocate.css?v=36" />
 </head>
 <body>
 
@@ -129,7 +129,8 @@
         <div class="weather-actions-row">
           <button type="button" class="ht-mini-btn" id="weatherPickMapBtn">📍 Check point on map</button>
           <button type="button" class="ht-mini-btn" id="weatherCenterBtn">◎ Map center</button>
-          <a href="#" target="_blank" rel="noopener" class="ht-mini-btn weather-windy-link" id="weatherWindyExtLink" title="Open full live radar on Windy.com">Windy ↗</a>
+          <button type="button" class="ht-mini-btn weather-live-btn" id="openWindyLiveBtn" title="Open full animated Windy.com radar &amp; wind map">🌪 Live Windy</button>
+          <a href="#" target="_blank" rel="noopener" class="ht-mini-btn weather-windy-link" id="weatherWindyExtLink" title="Open full live radar on Windy.com">↗</a>
         </div>
         <div class="weather-source-row">
           <span class="weather-source-pill" id="weatherSourceBadge">Loading…</span>
@@ -665,7 +666,21 @@
   </div>
 </div>
 
+<!-- Live Animated Windy.com Map Forecast Modal -->
+<div class="overlay" id="windyModalOverlay">
+  <div class="windy-modal-box">
+    <div class="windy-modal-hdr">
+      <span id="windyModalTitle">🌪 Live Animated Windy Weather Map</span>
+      <div style="display:flex;gap:6px;align-items:center;">
+        <a href="https://www.windy.com" target="_blank" rel="noopener" class="btn" id="windyModalExtLink" style="padding:4px 10px;font-size:12px;">Open Windy ↗</a>
+        <button type="button" class="modal-x-btn" id="windyModalCloseBtn" style="position:static;" title="Close">&times;</button>
+      </div>
+    </div>
+    <iframe id="windyModalFrame" class="windy-modal-frame" title="Live Windy Weather Map" allowfullscreen></iframe>
+  </div>
+</div>
+
 <script src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
-<script src="MapLocate.js?v=38"></script>
+<script src="MapLocate.js?v=39"></script>
 </body>
 </html>

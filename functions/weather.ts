@@ -1,5 +1,6 @@
 interface WeatherEnv {
   WINDY_API_KEY?: string;
+  WINDY_MAP_API_KEY?: string;
 }
 
 interface UpperWind {
@@ -445,6 +446,23 @@ export const onRequestGet: PagesFunction<WeatherEnv> = async (context) => {
   const { request, env } = context;
   const url = new URL(request.url);
   const windyKey = env.WINDY_API_KEY?.trim() || "";
+  const windyMapKey = env.WINDY_MAP_API_KEY?.trim() || "";
+
+  // Serve browser-scoped Map Forecast API key (never cache in public CDN if absent; lock domain in Windy dashboard)
+  if (url.searchParams.get("mapKey") === "1") {
+    return new Response(
+      JSON.stringify({
+        configured: Boolean(windyMapKey),
+        key: windyMapKey || null,
+      }),
+      {
+        headers: {
+          "Content-Type": "application/json",
+          "Cache-Control": "no-store",
+        },
+      }
+    );
+  }
 
   // Check Cloudflare Edge Cache
   const cache = caches.default;

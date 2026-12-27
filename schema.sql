@@ -183,15 +183,17 @@ CREATE TABLE IF NOT EXISTS v2track_trails (
 );
 
 CREATE TABLE IF NOT EXISTS helipads (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    name       TEXT NOT NULL,
-    lat        REAL NOT NULL,
-    lng        REAL NOT NULL,
-    lat_dms    TEXT,
-    lon_dms    TEXT,
-    icao_code  TEXT,
-    iata_code  TEXT,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+    name               TEXT NOT NULL,
+    lat                REAL NOT NULL,
+    lng                REAL NOT NULL,
+    lat_dms            TEXT,
+    lon_dms            TEXT,
+    icao_code          TEXT,
+    iata_code          TEXT,
+    created_by_user_id INTEGER,
+    created_by_name    TEXT,
+    created_at         DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_helipads_unique

@@ -1046,6 +1046,24 @@
   .pop-log-meta { color: var(--ink); font-weight: 600; margin-bottom: 2px; }
   .pop-log-risks { color: var(--ink-soft); font-size: 10.5px; }
   .pop-log-remarks { margin-top: 3px; color: var(--ink-soft); white-space: pre-wrap; }
+  .pop-log-actions { display: flex; gap: 6px; margin-top: 6px; }
+  .pop-log-btn {
+    border: 1px solid var(--line);
+    background: #fff;
+    color: var(--ink);
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-size: 10.5px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+    transition: background .12s, border-color .12s;
+  }
+  .pop-log-btn:hover { background: #F1F3F4; }
+  .pop-log-btn.edit { color: #1A73E8; border-color: #BFDBFE; }
+  .pop-log-btn.edit:hover { background: #EFF6FF; }
+  .pop-log-btn.del { color: #C5221F; border-color: #F5C2C0; }
+  .pop-log-btn.del:hover { background: #FCE8E6; }
 
   /* ── Fleet Lock Card ── */
   .fleet-lock-card { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--ink-soft); }
@@ -1789,6 +1807,76 @@
     min-height: 0;
     flex: 1 1 auto;
   }
+  .helipad-top-controls {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .helipad-add-toggle-btn {
+    border: none;
+    background: #DC2626;
+    color: #fff;
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+    font-family: inherit;
+    transition: background .12s;
+  }
+  .helipad-add-toggle-btn:hover { background: #B91C1C; }
+  .helipad-add-form {
+    background: #FEF2F2;
+    border: 1px solid #FECACA;
+    border-radius: 10px;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .helipad-coords-row {
+    display: flex;
+    gap: 5px;
+    align-items: center;
+  }
+  .helipad-form-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+  .helipad-save-btn {
+    border: none;
+    background: #DC2626;
+    color: #fff;
+    border-radius: 8px;
+    padding: 5px 12px;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .helipad-save-btn:hover { background: #B91C1C; }
+  .helipad-save-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+  .helipad-item-wrap {
+    display: flex;
+    align-items: stretch;
+    gap: 4px;
+  }
+  .helipad-item-wrap .helipad-item { flex: 1 1 auto; min-width: 0; }
+  .helipad-del-row-btn {
+    border: 1px solid #F5C2C0;
+    background: #fff;
+    color: #C5221F;
+    border-radius: 9px;
+    padding: 0 8px;
+    font-size: 12px;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background .12s;
+  }
+  .helipad-del-row-btn:hover { background: #FCE8E6; }
   .helipad-list {
     display: flex;
     flex-direction: column;
@@ -1904,6 +1992,59 @@
     gap: 8px;
     overflow-y: auto;
     padding-right: 2px;
+  }
+  .weather-heat-controls {
+    background: #F8FAFC;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 6px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .weather-layer-pills {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .weather-layer-btn {
+    border: 1px solid var(--line);
+    background: #fff;
+    color: var(--ink-soft);
+    border-radius: 999px;
+    padding: 3px 9px;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    font-family: inherit;
+    transition: background .12s, color .12s, border-color .12s;
+  }
+  .weather-layer-btn:hover { background: #E0F2FE; color: #0369A1; }
+  .weather-layer-btn.active {
+    background: #0284C7;
+    border-color: #0284C7;
+    color: #fff;
+  }
+  .weather-legend-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 10px;
+    color: var(--ink-soft);
+    font-weight: 600;
+  }
+  .weather-legend-bar {
+    flex: 1 1 auto;
+    height: 8px;
+    border-radius: 999px;
+    display: inline-block;
+    border: 1px solid rgba(0, 0, 0, 0.1);
+    background: linear-gradient(90deg, #1D4ED8 0%, #06B6D4 25%, #22C55E 48%, #FACC15 70%, #F97316 86%, #DC2626 100%);
+  }
+  #weatherOpacityRange {
+    width: 62px;
+    accent-color: #0284C7;
+    cursor: pointer;
   }
   .weather-actions-row {
     display: flex;

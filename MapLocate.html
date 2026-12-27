@@ -10,7 +10,7 @@
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="MapLocate.css?v=32" />
+<link rel="stylesheet" href="MapLocate.css?v=35" />
 </head>
 <body>
 
@@ -110,6 +110,22 @@
         </div>
       </div>
       <div class="weather-bar-body" id="weatherBarBody">
+        <div class="weather-heat-controls">
+          <div class="weather-layer-pills" id="weatherLayerPills">
+            <button type="button" class="weather-layer-btn active" data-wlayer="wind">Wind</button>
+            <button type="button" class="weather-layer-btn" data-wlayer="temp">Temp</button>
+            <button type="button" class="weather-layer-btn" data-wlayer="clouds">Clouds</button>
+            <button type="button" class="weather-layer-btn" data-wlayer="rain">Rain</button>
+            <button type="button" class="weather-layer-btn" data-wlayer="wind700">700hPa</button>
+            <button type="button" class="weather-layer-btn" data-wlayer="off">Off</button>
+          </div>
+          <div class="weather-legend-row" id="weatherLegendRow">
+            <span id="weatherLegendMin">0 kt</span>
+            <i class="weather-legend-bar" id="weatherLegendBar"></i>
+            <span id="weatherLegendMax">35+ kt</span>
+            <input type="range" id="weatherOpacityRange" min="0.2" max="0.85" step="0.05" value="0.58" title="Heat map opacity" />
+          </div>
+        </div>
         <div class="weather-actions-row">
           <button type="button" class="ht-mini-btn" id="weatherPickMapBtn">📍 Check point on map</button>
           <button type="button" class="ht-mini-btn" id="weatherCenterBtn">◎ Map center</button>
@@ -138,7 +154,24 @@
         </div>
       </div>
       <div class="helipad-bar-body" id="helipadBarBody">
-        <input type="text" id="helipadSearchInput" class="route-input" placeholder="Search helipad name, ICAO, or area…" autocomplete="off" />
+        <div class="helipad-top-controls">
+          <input type="text" id="helipadSearchInput" class="route-input" placeholder="Search helipad name, ICAO, or area…" autocomplete="off" />
+          <button type="button" class="helipad-add-toggle-btn" id="helipadAddToggleBtn" title="Add a new helipad">+ Add</button>
+        </div>
+        <form class="helipad-add-form" id="helipadAddForm" style="display:none;">
+          <input type="text" id="helipadNewName" class="route-input" placeholder="Helipad name (required)" required />
+          <div class="helipad-coords-row">
+            <input type="number" step="any" id="helipadNewLat" class="route-input" placeholder="Latitude (e.g. 27.687)" required />
+            <input type="number" step="any" id="helipadNewLng" class="route-input" placeholder="Longitude (e.g. 86.730)" required />
+            <button type="button" class="route-stop-pick-btn" id="helipadPickMapBtn" title="Tap map to fill coordinates">📍</button>
+          </div>
+          <input type="text" id="helipadNewIcao" class="route-input" placeholder="ICAO / Code / Note (optional)" />
+          <div class="helipad-form-actions">
+            <button type="button" class="ht-mini-btn" id="helipadAddCancelBtn">Cancel</button>
+            <button type="submit" class="helipad-save-btn" id="helipadAddSaveBtn">Save helipad</button>
+          </div>
+          <div class="route-status-msg" id="helipadAddMsg" style="display:none;"></div>
+        </form>
         <div class="helipad-list" id="helipadList">
           <span class="route-empty-note">Loading helipads…</span>
         </div>
@@ -633,6 +666,6 @@
 </div>
 
 <script src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
-<script src="MapLocate.js?v=35"></script>
+<script src="MapLocate.js?v=38"></script>
 </body>
 </html>

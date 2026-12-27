@@ -215,6 +215,7 @@
   let currentUser = null;
   let pendingActionAfterLogin = null;
   let editingSubmissionId = null;
+  let editingLogId = null;
 
   const authBtn = document.getElementById('authBtn');
   const authorizerBtn = document.getElementById('authorizerBtn');
@@ -340,6 +341,9 @@
     }
     renderAuthHeader();
     refreshAllPinPopups();
+    if (typeof helipadsVisible !== 'undefined' && helipadsVisible && typeof renderHelipadList === 'function') {
+      renderHelipadList();
+    }
     refreshFleetAccessState();
     if (currentUser && currentUser.role === 'authorizer') {
       refreshAuthorizerBadge();
@@ -420,7 +424,7 @@
 
   let activePinnedPopup = null;
 
-  function renderLogEntriesHtml(pin) {
+  function renderLogEntriesHtml(pinId, pin) {
     const logs = Array.isArray(pin.logs) ? pin.logs : [];
     if (logs.length <= 1) return '';
 
@@ -428,6 +432,13 @@
       const isUpdate = entry.action === 'updated';
       const label = isUpdate ? `Update #${idx}` : 'Initial entry';
       const badgeCls = isUpdate ? 'updated' : 'created';
+      const canManageLog = Boolean(
+        isUpdate &&
+        entry.id &&
+        currentUser &&
+        entry.logged_by_user_id &&
+        Number(currentUser.id) === Number(entry.logged_by_user_id)
+      );
       const riskSummary = [
         `Obs: ${entry.obstacle_risk}`,
         `Brn: ${entry.burnout_risk}`,
@@ -445,6 +456,12 @@
           <div class="pop-log-risks">${escapeHtml(riskSummary)}</div>
           ${entry.remarks ? `<div class="pop-log-remarks">${escapeHtml(entry.remarks)}</div>` : ''}
           ${entry.image_url ? `<a href="${escapeHtml(entry.image_url)}" target="_blank" rel="noopener" style="font-size:10.5px;color:var(--navy);font-weight:600;">View attached photo ↗</a>` : ''}
+          ${canManageLog ? `
+            <div class="pop-log-actions">
+              <button type="button" class="pop-log-btn edit" onclick="openEditLogEntryForm('${pinId}', '${entry.id}')">✏️ Edit</button>
+              <button type="button" class="pop-log-btn del" onclick="deleteLogEntry('${pinId}', '${entry.id}')">🗑️ Delete</button>
+            </div>
+          ` : ''}
         </div>
       `;
     }).join('');
@@ -489,7 +506,7 @@
           <button type="button" class="pop-btn pop-btn-edit" onclick="openEditPinForm('${id}')">✏️ Update</button>
           ${canDelete ? `<button type="button" class="pop-btn pop-btn-del" onclick="deletePin('${id}')">🗑️ Delete</button>` : ''}
         </div>
-        ${renderLogEntriesHtml(pin)}
+        ${renderLogEntriesHtml(id, pin)}
       </div>
     `;
   }
@@ -849,6 +866,9 @@
   };
 
   map.on('click', function(e){
+    if (typeof handleHelipadMapPick === 'function' && handleHelipadMapPick(e.lngLat)) {
+      return;
+    }
     if (typeof handleWeatherMapPick === 'function' && handleWeatherMapPick(e.lngLat)) {
       return;
     }
@@ -877,6 +897,7 @@
       return;
     }
     editingSubmissionId = null;
+    editingLogId = null;
     if (pinModalTitle) pinModalTitle.textContent = 'Log sector point';
     if (pinSubmitBtn) pinSubmitBtn.textContent = 'Save point';
     coordsLine.textContent = pendingLatLng.lat.toFixed(5) + ', ' + pendingLatLng.lng.toFixed(5);
@@ -903,6 +924,7 @@
       return;
     }
     editingSubmissionId = id;
+    editingLogId = null;
     pendingLatLng = { lat: pin.lat, lng: pin.lng };
     if (pinModalTitle) pinModalTitle.textContent = 'Update hazard point';
     if (pinSubmitBtn) pinSubmitBtn.textContent = 'Save update';
@@ -926,11 +948,68 @@
     overlay.classList.add('open');
   };
 
+  window.openEditLogEntryForm = function(pinId, logId) {
+    const marker = savedMarkers[pinId];
+    const pin = marker && marker._pinData;
+    if (!pin) return;
+    const entry = (pin.logs || []).find(l => String(l.id) === String(logId));
+    if (!entry) return;
+    if (!currentUser) {
+      openAuthModal('login', 'Sign in to edit your update entry.', () => openEditLogEntryForm(pinId, logId));
+      return;
+    }
+    editingSubmissionId = pinId;
+    editingLogId = String(entry.id);
+    pendingLatLng = { lat: pin.lat, lng: pin.lng };
+    if (pinModalTitle) pinModalTitle.textContent = 'Edit your update entry';
+    if (pinSubmitBtn) pinSubmitBtn.textContent = 'Save edit';
+    coordsLine.textContent = pin.lat.toFixed(5) + ', ' + pin.lng.toFixed(5);
+    document.getElementById('sector').value = entry.sector_name || pin.sector || '';
+    document.getElementById('pic').value = entry.pic || '';
+    document.getElementById('obstacleRisk').value = entry.obstacle_risk || 'Low';
+    document.getElementById('burnoutRisk').value = entry.burnout_risk || 'Low';
+    document.getElementById('animalRisk').value = entry.animal_risk || 'Low';
+    document.getElementById('securityRisk').value = entry.security_risk || 'Low';
+    document.getElementById('sizeRisk').value = entry.size_risk || 'Low';
+    document.getElementById('remarks').value = entry.remarks || '';
+    photoInput.value = '';
+    pendingPhoto = null;
+    if (entry.image_url) {
+      photoPreview.src = entry.image_url;
+      photoPreview.style.display = 'block';
+    } else {
+      photoPreview.style.display = 'none';
+    }
+    overlay.classList.add('open');
+  };
+
+  window.deleteLogEntry = async function(pinId, logId) {
+    if (!currentUser) {
+      openAuthModal('login', 'Sign in to delete your update entry.');
+      return;
+    }
+    if (!confirm('Delete this update entry from the hazard history?')) return;
+    try {
+      const res = await fetch('/delete-submission-log?id=' + encodeURIComponent(logId), { method: 'DELETE' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || ('HTTP ' + res.status));
+      }
+      await loadPins();
+      if (savedMarkers[pinId] && savedMarkers[pinId]._openPinned) {
+        savedMarkers[pinId]._openPinned();
+      }
+    } catch (err) {
+      alert('Could not delete this update: ' + (err.message || 'Unknown error'));
+    }
+  };
+
   function closeForm(){
     overlay.classList.remove('open');
     if (tempMarker) { tempMarker.remove(); tempMarker = null; }
     pendingLatLng = null;
     editingSubmissionId = null;
+    editingLogId = null;
   }
   document.getElementById('cancelBtn').addEventListener('click', closeForm);
   if (document.getElementById('modalCloseX')) {
@@ -973,14 +1052,17 @@
     const sizeRisk     = document.getElementById('sizeRisk').value;
     const remarks      = document.getElementById('remarks').value.trim();
 
-    const isUpdate = Boolean(editingSubmissionId);
+    const isLogEdit = Boolean(editingLogId);
+    const isUpdate = Boolean(editingSubmissionId) && !isLogEdit;
     const saveBtn = pinForm.querySelector('.btn-primary');
     saveBtn.disabled = true;
-    saveBtn.textContent = isUpdate ? 'Updating…' : 'Saving…';
+    saveBtn.textContent = isLogEdit ? 'Saving edit…' : isUpdate ? 'Updating…' : 'Saving…';
 
     try {
       const fd = new FormData();
-      if (isUpdate) {
+      if (isLogEdit) {
+        fd.append('log_id', String(editingLogId));
+      } else if (isUpdate) {
         fd.append('submission_id', String(editingSubmissionId));
       } else {
         fd.append('lat', String(pendingLatLng.lat));
@@ -1002,7 +1084,7 @@
         fd.append('photo', blob, 'photo.jpg');
       }
 
-      const endpoint = isUpdate ? '/update-submission' : '/submit';
+      const endpoint = isLogEdit ? '/update-submission-log' : isUpdate ? '/update-submission' : '/submit';
       const response = await fetch(endpoint, { method: 'POST', body: fd });
       const rawText = await response.text();
       console.log('Submit response status:', response.status, 'body:', rawText);
@@ -1012,7 +1094,7 @@
 
       if (response.status === 401) {
         saveBtn.disabled = false;
-        saveBtn.textContent = isUpdate ? 'Save update' : 'Save point';
+        saveBtn.textContent = isLogEdit ? 'Save edit' : isUpdate ? 'Save update' : 'Save point';
         openAuthModal('login', data.error || 'Please sign in first.');
         return;
       }
@@ -1021,7 +1103,7 @@
         throw new Error(data.error || `HTTP ${response.status}: ${rawText.slice(0, 200)}`);
       }
 
-      const updatedId = isUpdate ? String(editingSubmissionId) : null;
+      const updatedId = (isUpdate || isLogEdit) ? String(editingSubmissionId) : null;
       await loadPins();
       if (updatedId && savedMarkers[updatedId] && savedMarkers[updatedId]._openPinned) {
         savedMarkers[updatedId]._openPinned();
@@ -1030,7 +1112,7 @@
       console.error('Save failed', err);
       alert('Could not save this point: ' + err.message);
       saveBtn.disabled = false;
-      saveBtn.textContent = isUpdate ? 'Save update' : 'Save point';
+      saveBtn.textContent = isLogEdit ? 'Save edit' : isUpdate ? 'Save update' : 'Save point';
       return;
     }
 
@@ -3881,12 +3963,81 @@
   const helipadBarCloseBtn = document.getElementById('helipadBarCloseBtn');
   const helipadSearchInput = document.getElementById('helipadSearchInput');
   const helipadListEl = document.getElementById('helipadList');
+  const helipadAddToggleBtn = document.getElementById('helipadAddToggleBtn');
+  const helipadAddForm = document.getElementById('helipadAddForm');
+  const helipadNewName = document.getElementById('helipadNewName');
+  const helipadNewLat = document.getElementById('helipadNewLat');
+  const helipadNewLng = document.getElementById('helipadNewLng');
+  const helipadNewIcao = document.getElementById('helipadNewIcao');
+  const helipadPickMapBtn = document.getElementById('helipadPickMapBtn');
+  const helipadAddCancelBtn = document.getElementById('helipadAddCancelBtn');
+  const helipadAddSaveBtn = document.getElementById('helipadAddSaveBtn');
+  const helipadAddMsg = document.getElementById('helipadAddMsg');
 
   let helipadsList = null;
   let helipadsLoadingPromise = null;
   let helipadsVisible = false;
   let helipadsMinimized = false;
   let helipadsEventsBound = false;
+  let helipadPickMode = false;
+
+  function canDeleteHelipad(h) {
+    return Boolean(
+      currentUser &&
+      h &&
+      h.created_by_user_id &&
+      Number(currentUser.id) === Number(h.created_by_user_id)
+    );
+  }
+
+  function setHelipadAddMsg(text, isErr = false) {
+    if (!helipadAddMsg) return;
+    if (!text) {
+      helipadAddMsg.style.display = 'none';
+      helipadAddMsg.textContent = '';
+      helipadAddMsg.classList.remove('err');
+      return;
+    }
+    helipadAddMsg.textContent = text;
+    helipadAddMsg.classList.toggle('err', isErr);
+    helipadAddMsg.style.display = 'block';
+  }
+
+  function handleHelipadMapPick(lngLat) {
+    if (!helipadPickMode) return false;
+    helipadPickMode = false;
+    if (helipadPickMapBtn) helipadPickMapBtn.classList.remove('picking');
+    map.getCanvas().style.cursor = '';
+    if (helipadNewLat) helipadNewLat.value = lngLat.lat.toFixed(6);
+    if (helipadNewLng) helipadNewLng.value = lngLat.lng.toFixed(6);
+    setHelipadsMinimized(false);
+    setHelipadAddMsg(`Selected: ${lngLat.lat.toFixed(5)}, ${lngLat.lng.toFixed(5)}`);
+    if (helipadNewName) helipadNewName.focus();
+    return true;
+  }
+
+  async function deleteHelipadById(id, name, popupToClose) {
+    if (!currentUser) {
+      openAuthModal('login', 'Sign in to delete a helipad you added.');
+      return;
+    }
+    if (!confirm(`Delete helipad "${name || id}"?`)) return;
+    try {
+      const res = await fetch('/helipads?id=' + encodeURIComponent(id), { method: 'DELETE' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || ('HTTP ' + res.status));
+      }
+      if (Array.isArray(helipadsList)) {
+        helipadsList = helipadsList.filter(h => Number(h.id) !== Number(id));
+      }
+      if (popupToClose && popupToClose.isOpen()) popupToClose.remove();
+      updateHelipadsLayerData();
+      renderHelipadList();
+    } catch (err) {
+      alert('Could not delete helipad: ' + (err.message || 'Unknown error'));
+    }
+  }
 
   async function ensureHelipadsLoaded() {
     if (Array.isArray(helipadsList) && helipadsList.length > 0) return helipadsList;
@@ -3925,6 +4076,8 @@
           lon_dms: h.lon_dms || '',
           icao_code: h.icao_code || '',
           iata_code: h.iata_code || '',
+          created_by_user_id: h.created_by_user_id || '',
+          created_by_name: h.created_by_name || '',
         },
         geometry: {
           type: 'Point',
@@ -3944,6 +4097,8 @@
     const showCode = codeText && codeText.toLowerCase() !== name.toLowerCase();
     const coordsStr = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
     const gmUrl = `https://www.google.com/maps?q=${encodeURIComponent(`${lat},${lng}`)}`;
+    const canDel = canDeleteHelipad(h);
+    const addedBy = h.created_by_name ? String(h.created_by_name) : '';
 
     const html = `
       <div class="pop-wrap">
@@ -3954,12 +4109,14 @@
         <p class="pop-coords-inline">${escapeHtml(coordsStr)}</p>
         ${dms ? `<div class="pop-row"><span class="pop-label">DMS</span><span class="pop-val">${escapeHtml(dms)}</span></div>` : ''}
         ${showCode ? `<div class="pop-row"><span class="pop-label">Code / Note</span><span class="pop-val">${escapeHtml(codeText)}</span></div>` : ''}
+        ${addedBy ? `<div class="pop-row"><span class="pop-label">Added by</span><span class="pop-val">${escapeHtml(addedBy)}</span></div>` : ''}
         <div class="pop-actions" style="margin-top:8px; margin-bottom:0; display:flex; flex-wrap:wrap; gap:5px;">
           <button type="button" class="pop-btn" data-heli-act="from">Set From</button>
           <button type="button" class="pop-btn" data-heli-act="to">Set To</button>
           <button type="button" class="pop-btn" data-heli-act="weather">⛅ Weather</button>
           <button type="button" class="pop-btn" data-heli-act="copy">Copy</button>
           <a href="${escapeHtml(gmUrl)}" target="_blank" rel="noopener" class="pop-btn" style="text-decoration:none;">Maps ↗</a>
+          ${canDel ? `<button type="button" class="pop-btn pop-btn-del" data-heli-act="delete">🗑️ Delete</button>` : ''}
         </div>
       </div>
     `;
@@ -3987,6 +4144,10 @@
             } catch {
               btn.textContent = coordsStr;
             }
+            return;
+          }
+          if (act === 'delete') {
+            deleteHelipadById(h.id, name, pop);
             return;
           }
           if (act === 'weather') {
@@ -4103,6 +4264,8 @@
     helipadListEl.innerHTML = '';
     const MAX_SHOW = 200;
     filtered.slice(0, MAX_SHOW).forEach(h => {
+      const wrap = document.createElement('div');
+      wrap.className = 'helipad-item-wrap';
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'helipad-item';
@@ -4114,7 +4277,7 @@
           <span class="helipad-item-name"><span class="helipad-chip-dot"></span>${escapeHtml(h.name)}</span>
           ${showCode ? `<span class="helipad-item-code">${escapeHtml(code.slice(0, 18))}</span>` : ''}
         </div>
-        <div class="helipad-item-sub">${Number(h.lat).toFixed(5)}, ${Number(h.lng).toFixed(5)}${dms ? ' · ' + escapeHtml(dms) : ''}</div>
+        <div class="helipad-item-sub">${Number(h.lat).toFixed(5)}, ${Number(h.lng).toFixed(5)}${dms ? ' · ' + escapeHtml(dms) : ''}${h.created_by_name ? ' · by ' + escapeHtml(h.created_by_name) : ''}</div>
       `;
       btn.addEventListener('click', () => {
         if (!helipadsVisible) setHelipadsVisible(true);
@@ -4122,7 +4285,22 @@
         openHelipadPopup(h);
         if (window.innerWidth <= MOBILE_BREAKPOINT) setHelipadsMinimized(true);
       });
-      helipadListEl.appendChild(btn);
+      wrap.appendChild(btn);
+
+      if (canDeleteHelipad(h)) {
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'helipad-del-row-btn';
+        delBtn.title = 'Delete helipad you added';
+        delBtn.textContent = '🗑️';
+        delBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          deleteHelipadById(h.id, h.name, null);
+        });
+        wrap.appendChild(delBtn);
+      }
+
+      helipadListEl.appendChild(wrap);
     });
     if (filtered.length > MAX_SHOW) {
       const note = document.createElement('div');
@@ -4161,8 +4339,111 @@
   if (helipadToggleBtn) helipadToggleBtn.addEventListener('click', () => setHelipadsVisible(!helipadsVisible));
   if (helipadBarMinBtn) helipadBarMinBtn.addEventListener('click', () => setHelipadsMinimized(!helipadsMinimized));
   if (helipadBarTitleWrap) helipadBarTitleWrap.addEventListener('click', () => setHelipadsMinimized(!helipadsMinimized));
-  if (helipadBarCloseBtn) helipadBarCloseBtn.addEventListener('click', () => setHelipadsVisible(false));
+  if (helipadBarCloseBtn) helipadBarCloseBtn.addEventListener('click', () => {
+    helipadPickMode = false;
+    if (helipadPickMapBtn) helipadPickMapBtn.classList.remove('picking');
+    map.getCanvas().style.cursor = '';
+    setHelipadsVisible(false);
+  });
   if (helipadSearchInput) helipadSearchInput.addEventListener('input', renderHelipadList);
+
+  if (helipadAddToggleBtn && helipadAddForm) {
+    helipadAddToggleBtn.addEventListener('click', () => {
+      if (!currentUser) {
+        openAuthModal('login', 'Sign in to add a new helipad.', () => {
+          setHelipadsVisible(true);
+          helipadAddForm.style.display = 'flex';
+          setHelipadAddMsg('');
+        });
+        return;
+      }
+      const open = helipadAddForm.style.display === 'none';
+      helipadAddForm.style.display = open ? 'flex' : 'none';
+      setHelipadAddMsg('');
+      if (open && helipadNewName) helipadNewName.focus();
+      if (!open) {
+        helipadPickMode = false;
+        if (helipadPickMapBtn) helipadPickMapBtn.classList.remove('picking');
+        map.getCanvas().style.cursor = '';
+      }
+    });
+  }
+  if (helipadAddCancelBtn && helipadAddForm) {
+    helipadAddCancelBtn.addEventListener('click', () => {
+      helipadAddForm.style.display = 'none';
+      helipadAddForm.reset();
+      helipadPickMode = false;
+      if (helipadPickMapBtn) helipadPickMapBtn.classList.remove('picking');
+      map.getCanvas().style.cursor = '';
+      setHelipadAddMsg('');
+    });
+  }
+  if (helipadPickMapBtn) {
+    helipadPickMapBtn.addEventListener('click', () => {
+      helipadPickMode = !helipadPickMode;
+      helipadPickMapBtn.classList.toggle('picking', helipadPickMode);
+      map.getCanvas().style.cursor = helipadPickMode ? 'crosshair' : '';
+      if (helipadPickMode) {
+        setHelipadAddMsg('Tap anywhere on the map to set Latitude & Longitude.');
+        if (window.innerWidth <= MOBILE_BREAKPOINT) setHelipadsMinimized(true);
+      } else {
+        setHelipadAddMsg('');
+      }
+    });
+  }
+  if (helipadAddForm) {
+    helipadAddForm.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      if (!currentUser) {
+        openAuthModal('login', 'Sign in to add a helipad.');
+        return;
+      }
+      const name = String(helipadNewName ? helipadNewName.value : '').trim();
+      const lat = Number(helipadNewLat ? helipadNewLat.value : '');
+      const lng = Number(helipadNewLng ? helipadNewLng.value : '');
+      const icao_code = String(helipadNewIcao ? helipadNewIcao.value : '').trim();
+
+      if (!name || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+        setHelipadAddMsg('Enter name and valid latitude & longitude.', true);
+        return;
+      }
+      if (helipadAddSaveBtn) {
+        helipadAddSaveBtn.disabled = true;
+        helipadAddSaveBtn.textContent = 'Saving…';
+      }
+      setHelipadAddMsg('');
+      try {
+        const res = await fetch('/helipads', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, lat, lng, icao_code }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.success || !data.helipad) {
+          throw new Error(data.error || ('HTTP ' + res.status));
+        }
+        await ensureHelipadsLoaded();
+        helipadsList.push(data.helipad);
+        helipadsList.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+        updateHelipadsLayerData();
+        renderHelipadList();
+        helipadAddForm.reset();
+        helipadAddForm.style.display = 'none';
+        helipadPickMode = false;
+        if (helipadPickMapBtn) helipadPickMapBtn.classList.remove('picking');
+        map.getCanvas().style.cursor = '';
+        map.flyTo({ center: [Number(data.helipad.lng), Number(data.helipad.lat)], zoom: Math.max(map.getZoom(), 14), essential: true });
+        openHelipadPopup(data.helipad);
+      } catch (err) {
+        setHelipadAddMsg(err.message || 'Could not save helipad', true);
+      } finally {
+        if (helipadAddSaveBtn) {
+          helipadAddSaveBtn.disabled = false;
+          helipadAddSaveBtn.textContent = 'Save helipad';
+        }
+      }
+    });
+  }
 
   map.on('styledata', () => {
     if (!map.isStyleLoaded()) return;
@@ -4954,12 +5235,387 @@
   const weatherSourceBadge = document.getElementById('weatherSourceBadge');
   const weatherUpdatedLbl = document.getElementById('weatherUpdatedLbl');
   const weatherPointContent = document.getElementById('weatherPointContent');
+  const weatherLegendRow = document.getElementById('weatherLegendRow');
+  const weatherLegendMin = document.getElementById('weatherLegendMin');
+  const weatherLegendMax = document.getElementById('weatherLegendMax');
+  const weatherLegendBar = document.getElementById('weatherLegendBar');
+  const weatherOpacityRange = document.getElementById('weatherOpacityRange');
 
   let weatherVisible = false;
   let weatherMinimized = false;
   let weatherPickMode = false;
   let weatherHubMarkers = [];
   let weatherActiveTarget = { lat: 27.6966, lng: 85.3591, name: 'Kathmandu (VNKT)' };
+  let weatherGridData = null;
+  let weatherHeatLayerMode = 'wind'; // 'wind' | 'temp' | 'clouds' | 'rain' | 'wind700' | 'off'
+  let weatherHeatOpacity = 0.58;
+  let weatherLastCanvasUrl = null;
+  let weatherAutoFitDone = false;
+
+  const WEATHER_SCALES = {
+    wind: {
+      minLabel: '0 kt',
+      maxLabel: '35+ kt',
+      min: 0,
+      max: 35,
+      field: 'windKt',
+      css: 'linear-gradient(90deg, #1D4ED8 0%, #06B6D4 25%, #22C55E 48%, #FACC15 70%, #F97316 86%, #DC2626 100%)',
+      stops: [
+        [0.0, [29, 78, 216, 175]],
+        [0.25, [6, 182, 212, 195]],
+        [0.48, [34, 197, 94, 210]],
+        [0.70, [250, 204, 21, 220]],
+        [0.86, [249, 115, 22, 232]],
+        [1.0, [220, 38, 38, 245]],
+      ],
+    },
+    wind700: {
+      minLabel: '0 kt',
+      maxLabel: '45+ kt',
+      min: 0,
+      max: 45,
+      field: 'wind700Kt',
+      css: 'linear-gradient(90deg, #312E81 0%, #2563EB 25%, #14B8A6 50%, #FACC15 74%, #F97316 88%, #B91C1C 100%)',
+      stops: [
+        [0.0, [49, 46, 129, 175]],
+        [0.25, [37, 99, 235, 195]],
+        [0.50, [20, 184, 166, 210]],
+        [0.74, [250, 204, 21, 225]],
+        [0.88, [249, 115, 22, 235]],
+        [1.0, [185, 28, 28, 245]],
+      ],
+    },
+    temp: {
+      minLabel: '-15°C',
+      maxLabel: '35°C',
+      min: -15,
+      max: 35,
+      field: 'tempC',
+      css: 'linear-gradient(90deg, #6D28D9 0%, #2563EB 25%, #06B6D4 42%, #22C55E 60%, #FACC15 78%, #F97316 90%, #DC2626 100%)',
+      stops: [
+        [0.0, [109, 40, 217, 210]],
+        [0.25, [37, 99, 235, 205]],
+        [0.42, [6, 182, 212, 195]],
+        [0.60, [34, 197, 94, 195]],
+        [0.78, [250, 204, 21, 210]],
+        [0.90, [249, 115, 22, 225]],
+        [1.0, [220, 38, 38, 240]],
+      ],
+    },
+    clouds: {
+      minLabel: '0%',
+      maxLabel: '100%',
+      min: 0,
+      max: 100,
+      field: 'cloudPct',
+      css: 'linear-gradient(90deg, rgba(255,255,255,0.15) 0%, #CBD5E1 40%, #94A3B8 70%, #475569 100%)',
+      stops: [
+        [0.0, [255, 255, 255, 0]],
+        [0.20, [226, 232, 240, 85]],
+        [0.50, [203, 213, 225, 165]],
+        [0.80, [148, 163, 184, 215]],
+        [1.0, [71, 85, 105, 240]],
+      ],
+    },
+    rain: {
+      minLabel: '0 mm',
+      maxLabel: '10+ mm',
+      min: 0,
+      max: 10,
+      field: 'precipMm',
+      css: 'linear-gradient(90deg, rgba(56,189,248,0.12) 0%, #38BDF8 25%, #2563EB 55%, #7C3AED 80%, #DB2777 100%)',
+      stops: [
+        [0.0, [56, 189, 248, 0]],
+        [0.05, [56, 189, 248, 120]],
+        [0.25, [14, 165, 233, 185]],
+        [0.55, [37, 99, 235, 215]],
+        [0.80, [124, 58, 237, 235]],
+        [1.0, [219, 39, 119, 245]],
+      ],
+    },
+  };
+
+  function sampleWeatherColor(scale, val) {
+    const t = Math.max(0, Math.min(1, (val - scale.min) / (scale.max - scale.min)));
+    const stops = scale.stops;
+    for (let i = 0; i < stops.length - 1; i++) {
+      const [t0, c0] = stops[i];
+      const [t1, c1] = stops[i + 1];
+      if (t >= t0 && t <= t1) {
+        const f = t1 === t0 ? 0 : (t - t0) / (t1 - t0);
+        return [
+          Math.round(c0[0] + (c1[0] - c0[0]) * f),
+          Math.round(c0[1] + (c1[1] - c0[1]) * f),
+          Math.round(c0[2] + (c1[2] - c0[2]) * f),
+          Math.round(c0[3] + (c1[3] - c0[3]) * f),
+        ];
+      }
+    }
+    return stops[stops.length - 1][1];
+  }
+
+  function ensureWeatherWindArrowImage() {
+    if (map.hasImage('weather-wind-arrow')) return;
+    const size = 28;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, size, size);
+    ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+    ctx.lineWidth = 4.2;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(14, 23);
+    ctx.lineTo(14, 6);
+    ctx.moveTo(9, 11);
+    ctx.lineTo(14, 5);
+    ctx.lineTo(19, 11);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(14, 23);
+    ctx.lineTo(14, 6);
+    ctx.moveTo(9, 11);
+    ctx.lineTo(14, 5);
+    ctx.lineTo(19, 11);
+    ctx.stroke();
+    map.addImage('weather-wind-arrow', ctx.getImageData(0, 0, size, size), { pixelRatio: 2 });
+  }
+
+  function buildWeatherHeatmapDataUrl(gridData, mode) {
+    const scale = WEATHER_SCALES[mode];
+    if (!scale || !gridData || !gridData.bounds || !Array.isArray(gridData.points)) return null;
+    const { cols, rows } = gridData.bounds;
+    const pts = gridData.points;
+    if (pts.length < cols * rows) return null;
+
+    // Extract 2D array indexed [r][c] (r=0 is south, r=rows-1 is north)
+    const vals = [];
+    for (let r = 0; r < rows; r++) {
+      const rowArr = [];
+      for (let c = 0; c < cols; c++) {
+        const raw = pts[r * cols + c]?.[scale.field];
+        rowArr.push(raw !== null && raw !== undefined && Number.isFinite(Number(raw)) ? Number(raw) : 0);
+      }
+      vals.push(rowArr);
+    }
+
+    const W = 200;
+    const H = 112;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    const img = ctx.createImageData(W, H);
+    const data = img.data;
+
+    for (let y = 0; y < H; y++) {
+      // Canvas y=0 is NORTH (r = rows-1)
+      const fy = (1 - y / (H - 1)) * (rows - 1);
+      const r0 = Math.floor(fy);
+      const r1 = Math.min(rows - 1, r0 + 1);
+      const ty = fy - r0;
+      const edgeY = Math.min(y / 14, (H - 1 - y) / 14, 1);
+
+      for (let x = 0; x < W; x++) {
+        const fx = (x / (W - 1)) * (cols - 1);
+        const c0 = Math.floor(fx);
+        const c1 = Math.min(cols - 1, c0 + 1);
+        const tx = fx - c0;
+        const edgeX = Math.min(x / 16, (W - 1 - x) / 16, 1);
+
+        // Smooth bilinear interpolation
+        const v00 = vals[r0][c0];
+        const v10 = vals[r0][c1];
+        const v01 = vals[r1][c0];
+        const v11 = vals[r1][c1];
+        const v0 = v00 + (v10 - v00) * tx;
+        const v1 = v01 + (v11 - v01) * tx;
+        const v = v0 + (v1 - v0) * ty;
+
+        const [cr, cg, cb, ca] = sampleWeatherColor(scale, v);
+        // Smooth radial feather at outer edges so no hard rectangle box
+        const feather = Math.max(0, Math.min(1, edgeX * edgeY));
+        const idx = (y * W + x) * 4;
+        data[idx] = cr;
+        data[idx + 1] = cg;
+        data[idx + 2] = cb;
+        data[idx + 3] = Math.round(ca * feather);
+      }
+    }
+
+    ctx.putImageData(img, 0, 0);
+    return canvas.toDataURL('image/png');
+  }
+
+  function findWeatherInsertBeforeId() {
+    const candidates = [
+      'kmz-lines-layer',
+      'ht-lines-layer',
+      'route-corridor-fill',
+      'aircraft-trails-layer',
+      'helipads-dots-layer',
+      'ebird-heatmap-layer',
+    ];
+    for (const id of candidates) {
+      if (map.getLayer(id)) return id;
+    }
+    return undefined;
+  }
+
+  function removeWeatherHeatLayers() {
+    if (map.getLayer('weather-wind-arrows-layer')) map.removeLayer('weather-wind-arrows-layer');
+    if (map.getSource('weather-wind-arrows-source')) map.removeSource('weather-wind-arrows-source');
+    if (map.getLayer('weather-heat-layer')) map.removeLayer('weather-heat-layer');
+    if (map.getSource('weather-heat-source')) map.removeSource('weather-heat-source');
+  }
+
+  function updateWeatherLegendUi() {
+    const isOff = weatherHeatLayerMode === 'off';
+    if (weatherLegendRow) weatherLegendRow.style.display = isOff ? 'none' : 'flex';
+    const sc = WEATHER_SCALES[weatherHeatLayerMode];
+    if (sc && weatherLegendMin && weatherLegendMax && weatherLegendBar) {
+      weatherLegendMin.textContent = sc.minLabel;
+      weatherLegendMax.textContent = sc.maxLabel;
+      weatherLegendBar.style.background = sc.css;
+    }
+  }
+
+  function renderWeatherHeatmap() {
+    updateWeatherLegendUi();
+    if (!weatherVisible || weatherHeatLayerMode === 'off' || !weatherGridData) {
+      removeWeatherHeatLayers();
+      return;
+    }
+
+    const dataUrl = buildWeatherHeatmapDataUrl(weatherGridData, weatherHeatLayerMode);
+    if (!dataUrl) {
+      removeWeatherHeatLayers();
+      return;
+    }
+    weatherLastCanvasUrl = dataUrl;
+    const b = weatherGridData.bounds;
+    const coords = [
+      [b.west, b.north],
+      [b.east, b.north],
+      [b.east, b.south],
+      [b.west, b.south],
+    ];
+
+    const src = map.getSource('weather-heat-source');
+    if (src && typeof src.updateImage === 'function') {
+      src.updateImage({ url: dataUrl, coordinates: coords });
+    } else {
+      if (map.getLayer('weather-heat-layer')) map.removeLayer('weather-heat-layer');
+      if (map.getSource('weather-heat-source')) map.removeSource('weather-heat-source');
+      map.addSource('weather-heat-source', {
+        type: 'image',
+        url: dataUrl,
+        coordinates: coords,
+      });
+      map.addLayer(
+        {
+          id: 'weather-heat-layer',
+          type: 'raster',
+          source: 'weather-heat-source',
+          paint: {
+            'raster-opacity': weatherHeatOpacity,
+            'raster-fade-duration': 200,
+          },
+        },
+        findWeatherInsertBeforeId()
+      );
+    }
+    if (map.getLayer('weather-heat-layer')) {
+      map.setPaintProperty('weather-heat-layer', 'raster-opacity', weatherHeatOpacity);
+    }
+
+    // Wind direction arrows layer (shown for surface wind & 700hPa ridge wind)
+    const showArrows = weatherHeatLayerMode === 'wind' || weatherHeatLayerMode === 'wind700';
+    const arrowFeatures = showArrows
+      ? (weatherGridData.points || [])
+          .filter(p => {
+            const dir = weatherHeatLayerMode === 'wind700' ? p.wind700DirDeg : p.windDirDeg;
+            return Number.isFinite(Number(dir));
+          })
+          .map(p => {
+            const dir = Number(weatherHeatLayerMode === 'wind700' ? p.wind700DirDeg : p.windDirDeg);
+            const spd = Number(weatherHeatLayerMode === 'wind700' ? p.wind700Kt : p.windKt) || 0;
+            return {
+              type: 'Feature',
+              properties: {
+                bearing: (dir + 180) % 360,
+                scale: Math.max(0.65, Math.min(1.15, 0.65 + spd / 40)),
+              },
+              geometry: { type: 'Point', coordinates: [p.lng, p.lat] },
+            };
+          })
+      : [];
+
+    ensureWeatherWindArrowImage();
+    if (!map.getSource('weather-wind-arrows-source')) {
+      map.addSource('weather-wind-arrows-source', {
+        type: 'geojson',
+        data: { type: 'FeatureCollection', features: arrowFeatures },
+      });
+    } else {
+      map.getSource('weather-wind-arrows-source').setData({
+        type: 'FeatureCollection',
+        features: arrowFeatures,
+      });
+    }
+    if (!map.getLayer('weather-wind-arrows-layer')) {
+      map.addLayer(
+        {
+          id: 'weather-wind-arrows-layer',
+          type: 'symbol',
+          source: 'weather-wind-arrows-source',
+          layout: {
+            'icon-image': 'weather-wind-arrow',
+            'icon-size': ['get', 'scale'],
+            'icon-rotate': ['get', 'bearing'],
+            'icon-rotation-alignment': 'map',
+            'icon-allow-overlap': true,
+            'icon-ignore-placement': true,
+            'visibility': showArrows ? 'visible' : 'none',
+          },
+          paint: {
+            'icon-opacity': Math.min(1, weatherHeatOpacity + 0.3),
+          },
+        },
+        findWeatherInsertBeforeId()
+      );
+    } else {
+      map.setLayoutProperty('weather-wind-arrows-layer', 'visibility', showArrows ? 'visible' : 'none');
+    }
+  }
+
+  async function loadWeatherGrid(force = false) {
+    try {
+      const res = await fetch('/weather?grid=1' + (force ? '&refresh=1' : ''));
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && Array.isArray(data.points) && data.points.length > 0) {
+        weatherGridData = data;
+        renderWeatherHeatmap();
+      }
+    } catch (err) {
+      console.error('Weather grid load error:', err);
+    }
+  }
+
+  map.on('styledata', () => {
+    if (!map.isStyleLoaded()) return;
+    if (weatherVisible && weatherGridData && weatherHeatLayerMode !== 'off' && !map.getSource('weather-heat-source')) {
+      renderWeatherHeatmap();
+    }
+  });
 
   function windSeverityClass(kt) {
     const n = Number(kt);
@@ -5056,7 +5712,8 @@
     if (!isWindy && data.windyStatus === 'not_configured') {
       noteHtml = `<div class="weather-note">Showing Open-Meteo fallback. Add <code>WINDY_API_KEY</code> in Cloudflare Pages secrets to activate live Windy Point Forecast v2.</div>`;
     } else if (!isWindy && data.windyStatus && data.windyStatus !== 'ok') {
-      noteHtml = `<div class="weather-note">Windy returned <code>${escapeHtml(data.windyStatus)}</code> (check key type/quota). Showing Open-Meteo aviation forecast.</div>`;
+      const extra = data.windyError ? ` — ${escapeHtml(String(data.windyError).slice(0, 120))}` : '';
+      noteHtml = `<div class="weather-note">Windy returned <code>${escapeHtml(data.windyStatus)}</code>${extra}. Showing Open-Meteo forecast.</div>`;
     }
 
     const wCls = windSeverityClass(cur.windKt);
@@ -5200,6 +5857,14 @@
     if (weatherVisible) {
       setWeatherMinimized(false);
       if (window.innerWidth <= MOBILE_BREAKPOINT) setPanelOpen(false);
+      if (!weatherAutoFitDone) {
+        weatherAutoFitDone = true;
+        map.fitBounds([[79.9, 26.2], [88.3, 30.5]], {
+          padding: { top: 75, bottom: 55, left: window.innerWidth > MOBILE_BREAKPOINT ? 420 : 24, right: 40 },
+          duration: 750,
+        });
+      }
+      loadWeatherGrid(false);
       loadWeatherHubs(false);
       if (autoFetchDefault) {
         loadWeatherPoint(weatherActiveTarget.lat, weatherActiveTarget.lng, weatherActiveTarget.name, false);
@@ -5209,6 +5874,7 @@
       if (weatherPickMapBtn) weatherPickMapBtn.classList.remove('picking');
       map.getCanvas().style.cursor = '';
       clearWeatherHubMarkers();
+      removeWeatherHeatLayers();
     }
   }
 
@@ -5218,8 +5884,31 @@
   if (weatherBarCloseBtn) weatherBarCloseBtn.addEventListener('click', () => setWeatherVisible(false));
   if (weatherRefreshBtn) {
     weatherRefreshBtn.addEventListener('click', () => {
+      loadWeatherGrid(true);
       loadWeatherHubs(true);
       loadWeatherPoint(weatherActiveTarget.lat, weatherActiveTarget.lng, weatherActiveTarget.name, true);
+    });
+  }
+  document.querySelectorAll('button[data-wlayer]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      weatherHeatLayerMode = btn.getAttribute('data-wlayer') || 'wind';
+      document.querySelectorAll('button[data-wlayer]').forEach(b => b.classList.toggle('active', b === btn));
+      if (!weatherGridData && weatherHeatLayerMode !== 'off') {
+        loadWeatherGrid(false);
+      } else {
+        renderWeatherHeatmap();
+      }
+    });
+  });
+  if (weatherOpacityRange) {
+    weatherOpacityRange.addEventListener('input', () => {
+      weatherHeatOpacity = Number(weatherOpacityRange.value) || 0.58;
+      if (map.getLayer('weather-heat-layer')) {
+        map.setPaintProperty('weather-heat-layer', 'raster-opacity', weatherHeatOpacity);
+      }
+      if (map.getLayer('weather-wind-arrows-layer')) {
+        map.setPaintProperty('weather-wind-arrows-layer', 'icon-opacity', Math.min(1, weatherHeatOpacity + 0.3));
+      }
     });
   }
   if (weatherPickMapBtn) {

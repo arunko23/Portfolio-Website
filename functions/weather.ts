@@ -55,6 +55,29 @@ const NEPAL_WEATHER_HUBS = [
   { name: "Tumlingtar", code: "VNTR", lat: 27.3150, lng: 87.1933 },
 ] as const;
 
+interface WeatherGridPoint {
+  lat: number;
+  lng: number;
+  windKt: number | null;
+  gustKt: number | null;
+  windDirDeg: number | null;
+  tempC: number | null;
+  cloudPct: number | null;
+  precipMm: number | null;
+  wind700Kt: number | null;
+  wind700DirDeg: number | null;
+  temp700C: number | null;
+}
+
+const WEATHER_GRID_BOUNDS = {
+  south: 26.0,
+  north: 30.6,
+  west: 79.8,
+  east: 88.4,
+  cols: 9,
+  rows: 5,
+} as const;
+
 const CACHE_TTL_SEC = 600; // 10 minutes
 const MS_TO_KT = 1.943844;
 
@@ -107,33 +130,54 @@ async function fetchWindyPoint(
   lon: number,
   apiKey: string
 ): Promise<{ ok: boolean; status: string; timeline: ForecastPoint[]; model: string; error?: string }> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 9000);
+  const tryRequest = async (parameters: string[], levels: string[]) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 9000);
+    try {
+      return await fetch("https://api.windy.com/api/point-forecast/v2", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          lat,
+          lon,
+          model: "gfs",
+          parameters,
+          levels,
+          key: apiKey,
+        }),
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
   try {
-    const res = await fetch("https://api.windy.com/api/point-forecast/v2", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        lat,
-        lon,
-        model: "gfs",
-        parameters: [
-          "wind",
-          "windGust",
-          "temp",
-          "dewpoint",
-          "rh",
-          "pressure",
-          "lclouds",
-          "mclouds",
-          "hclouds",
-          "precip",
-        ],
-        levels: ["surface", "850h", "700h", "500h"],
-        key: apiKey,
-      }),
-      signal: controller.signal,
-    });
+    let res = await tryRequest(
+      ["wind", "windGust", "temp", "dewpoint", "rh", "pressure", "lclouds", "mclouds", "hclouds", "precip"],
+      ["surface", "850h", "700h", "500h"]
+    );
+
+    if (res.status === 400) {
+      // Retry with minimal universally supported GFS params (in case a specific param/level triggers 400)
+      const firstErr = await res.text().catch(() => "");
+      const retryRes = await tryRequest(
+        ["wind", "windGust", "temp", "dewpoint", "pressure", "lclouds", "mclouds", "hclouds", "precip"],
+        ["surface", "700h", "500h"]
+      );
+      if (retryRes.ok) {
+        res = retryRes;
+      } else {
+        const retryErr = await retryRes.text().catch(() => "");
+        return {
+          ok: false,
+          status: `http_${retryRes.status}`,
+          model: "gfs",
+          timeline: [],
+          error: (retryErr || firstErr).slice(0, 180),
+        };
+      }
+    }
 
     if (!res.ok) {
       const txt = await res.text().catch(() => "");
@@ -142,7 +186,7 @@ async function fetchWindyPoint(
         status: `http_${res.status}`,
         model: "gfs",
         timeline: [],
-        error: txt.slice(0, 160),
+        error: txt.slice(0, 180),
       };
     }
 
@@ -177,7 +221,7 @@ async function fetchWindyPoint(
     const wv500 = arr("wind_v-500h");
     const t500 = arr("temp-500h");
 
-    // Keep entries from 3 hours ago up to 48 hours ahead (max 18 steps)
+    // Keep entries from 3 hours ago up to 48 hours ahead (max 16 steps)
     const nowMs = Date.now();
     const timeline: ForecastPoint[] = [];
     for (let i = 0; i < tsArr.length; i++) {
@@ -189,6 +233,13 @@ async function fetchWindyPoint(
       const w850 = uvToSpeedDir(wu850[i], wv850[i]);
       const w700 = uvToSpeedDir(wu700[i], wv700[i]);
       const w500 = uvToSpeedDir(wu500[i], wv500[i]);
+
+      const upperWinds: UpperWind[] = [];
+      if (w850.kt !== null || t850[i] !== undefined) {
+        upperWinds.push({ level: "850 hPa", altFt: "~5,000 ft", windKt: w850.kt, windDirDeg: w850.dir, tempC: toCelsius(t850[i], units["temp-850h"]) });
+      }
+      upperWinds.push({ level: "700 hPa", altFt: "~10,000 ft", windKt: w700.kt, windDirDeg: w700.dir, tempC: toCelsius(t700[i], units["temp-700h"]) });
+      upperWinds.push({ level: "500 hPa", altFt: "~18,000 ft", windKt: w500.kt, windDirDeg: w500.dir, tempC: toCelsius(t500[i], units["temp-500h"]) });
 
       timeline.push({
         timeIso: new Date(tMs).toISOString(),
@@ -203,11 +254,7 @@ async function fetchWindyPoint(
         cloudMidPct: toPct(mcld[i]),
         cloudHighPct: toPct(hcld[i]),
         precipMm: toNum(precip[i], 1),
-        upperWinds: [
-          { level: "850 hPa", altFt: "~5,000 ft", windKt: w850.kt, windDirDeg: w850.dir, tempC: toCelsius(t850[i], units["temp-850h"]) },
-          { level: "700 hPa", altFt: "~10,000 ft", windKt: w700.kt, windDirDeg: w700.dir, tempC: toCelsius(t700[i], units["temp-700h"]) },
-          { level: "500 hPa", altFt: "~18,000 ft", windKt: w500.kt, windDirDeg: w500.dir, tempC: toCelsius(t500[i], units["temp-500h"]) },
-        ],
+        upperWinds,
       });
     }
 
@@ -220,8 +267,6 @@ async function fetchWindyPoint(
       timeline: [],
       error: err instanceof Error ? err.message : "Network error",
     };
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -350,6 +395,52 @@ async function fetchNepalHubsWeather(): Promise<WeatherHubSummary[]> {
   });
 }
 
+async function fetchNepalWeatherGrid(): Promise<WeatherGridPoint[]> {
+  const { south, north, west, east, cols, rows } = WEATHER_GRID_BOUNDS;
+  const coords: { lat: number; lng: number }[] = [];
+  for (let r = 0; r < rows; r++) {
+    const lat = south + ((north - south) * r) / (rows - 1);
+    for (let c = 0; c < cols; c++) {
+      const lng = west + ((east - west) * c) / (cols - 1);
+      coords.push({ lat: Math.round(lat * 1000) / 1000, lng: Math.round(lng * 1000) / 1000 });
+    }
+  }
+
+  const qs = new URLSearchParams({
+    latitude: coords.map((p) => p.lat.toFixed(3)).join(","),
+    longitude: coords.map((p) => p.lng.toFixed(3)).join(","),
+    current: "temperature_2m,precipitation,cloud_cover,wind_speed_10m,wind_direction_10m,wind_gusts_10m",
+    hourly: "wind_speed_700hPa,wind_direction_700hPa,temperature_700hPa",
+    forecast_hours: "2",
+    wind_speed_unit: "kn",
+    timezone: "UTC",
+  });
+
+  const res = await fetch(`https://api.open-meteo.com/v1/forecast?${qs.toString()}`);
+  if (!res.ok) return [];
+  const raw = await res.json();
+  const list = Array.isArray(raw) ? raw : [raw];
+
+  return coords.map((pt, i) => {
+    const rec = list[i] as { current?: Record<string, unknown>; hourly?: Record<string, unknown[]> } | undefined;
+    const c = rec?.current || {};
+    const h = rec?.hourly || {};
+    return {
+      lat: pt.lat,
+      lng: pt.lng,
+      windKt: toNum(c.wind_speed_10m, 1),
+      gustKt: toNum(c.wind_gusts_10m, 1),
+      windDirDeg: toNum(c.wind_direction_10m, 0),
+      tempC: toNum(c.temperature_2m, 1),
+      cloudPct: toPct(c.cloud_cover),
+      precipMm: toNum(c.precipitation, 1),
+      wind700Kt: toNum(h.wind_speed_700hPa?.[0], 1),
+      wind700DirDeg: toNum(h.wind_direction_700hPa?.[0], 0),
+      temp700C: toNum(h.temperature_700hPa?.[0], 1),
+    };
+  });
+}
+
 export const onRequestGet: PagesFunction<WeatherEnv> = async (context) => {
   const { request, env } = context;
   const url = new URL(request.url);
@@ -368,6 +459,28 @@ export const onRequestGet: PagesFunction<WeatherEnv> = async (context) => {
   }
 
   try {
+    // 9x5 smooth weather heatmap grid across Nepal
+    if (url.searchParams.get("grid") === "1") {
+      const points = await fetchNepalWeatherGrid();
+      const resp = new Response(
+        JSON.stringify({
+          mode: "grid",
+          bounds: WEATHER_GRID_BOUNDS,
+          provider: "open-meteo",
+          updatedAt: new Date().toISOString(),
+          points,
+        }),
+        {
+          headers: {
+            "Content-Type": "application/json",
+            "Cache-Control": `public, max-age=${CACHE_TTL_SEC}`,
+          },
+        }
+      );
+      context.waitUntil(cache.put(cacheKey, resp.clone()));
+      return resp;
+    }
+
     // Multi-hub overview badges across Nepal
     if (url.searchParams.get("hubs") === "1") {
       const hubs = await fetchNepalHubsWeather();
@@ -405,11 +518,13 @@ export const onRequestGet: PagesFunction<WeatherEnv> = async (context) => {
     let provider = "open-meteo";
     let model = "Open-Meteo GFS/ECMWF";
     let windyStatus = windyKey ? "not_tried" : "not_configured";
+    let windyError = "";
     let timeline: ForecastPoint[] = [];
 
     if (windyKey) {
       const wRes = await fetchWindyPoint(lat, lng, windyKey);
       windyStatus = wRes.status;
+      windyError = wRes.error || "";
       if (wRes.ok && wRes.timeline.length > 0) {
         provider = "windy";
         model = wRes.model;
@@ -438,6 +553,7 @@ export const onRequestGet: PagesFunction<WeatherEnv> = async (context) => {
         model,
         windyConfigured: Boolean(windyKey),
         windyStatus,
+        windyError: windyError || undefined,
         updatedAt: new Date().toISOString(),
         current: timeline[0],
         timeline,

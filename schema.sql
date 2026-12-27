@@ -182,5 +182,20 @@ CREATE TABLE IF NOT EXISTS v2track_trails (
     updated_at  TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS helipads (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT NOT NULL,
+    lat        REAL NOT NULL,
+    lng        REAL NOT NULL,
+    lat_dms    TEXT,
+    lon_dms    TEXT,
+    icao_code  TEXT,
+    iata_code  TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_helipads_unique
+    ON helipads (name, lat, lng);
+
 CREATE INDEX IF NOT EXISTS idx_submissions_location_id
     ON submissions (location_id);

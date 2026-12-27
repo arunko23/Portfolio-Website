@@ -247,6 +247,20 @@
     font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px;
     background: var(--green-bg); color: var(--green); flex-shrink: 0;
   }
+  .coord-search-tag.heli {
+    background: #FEE2E2; color: #991B1B;
+  }
+  .route-stop-input-wrap {
+    position: relative; flex: 1 1 180px; min-width: 160px;
+  }
+  .route-stop-input-wrap .route-stop-name { width: 100%; }
+  .stop-suggest-box {
+    position: absolute; top: calc(100% + 4px); left: 0; right: 0;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+    box-shadow: 0 8px 24px rgba(32, 33, 36, 0.16);
+    max-height: 220px; overflow-y: auto; z-index: 40; display: none;
+  }
+  .stop-suggest-box.open { display: block; }
   @media (max-width: 640px) {
     header { padding: 10px 14px; }
     .hdr-left h1 { font-size: 16px; }
@@ -539,6 +553,7 @@
     { name: '', lat: null, lng: null },
   ];
   let savedLocations = [];
+  let helipadsList = [];
   let coordEditingIndex = -1;
   let coordTempLat = null;
   let coordTempLng = null;
@@ -659,7 +674,10 @@
       row.className = 'route-stop-row';
       row.innerHTML = `
         <span class="route-stop-badge ${badgeCls}">${badgeLabel}</span>
-        <input type="text" class="input route-stop-name" list="locationDatalist" placeholder="${esc(placeholder)}" value="${esc(stop.name)}" data-stop-idx="${idx}" required />
+        <div class="route-stop-input-wrap">
+          <input type="text" class="input route-stop-name" placeholder="${esc(placeholder)}" value="${esc(stop.name)}" data-stop-idx="${idx}" autocomplete="off" required />
+          <div class="stop-suggest-box" id="stopSuggest_${idx}"></div>
+        </div>
         <button type="button" class="btn route-coord-btn ${hasCoords ? 'has-coord' : ''}" data-pick-coord="${idx}" title="Pick optional coordinates on map">${hasCoords ? '📍 Edit Coords' : '📍 Coords (Optional)'}</button>
         ${canRemove ? `<button type="button" class="btn btn-danger route-stop-remove" data-remove-stop="${idx}" title="Remove stop">×</button>` : ''}
         ${hasCoords ? `<div class="route-coord-meta"><span>Selected: <strong>${stop.lat.toFixed(5)}, ${stop.lng.toFixed(5)}</strong></span><button type="button" class="route-coord-clear" data-clear-coord="${idx}">Clear</button></div>` : ''}
@@ -667,13 +685,104 @@
       routeStopsList.appendChild(row);
     });
 
+    function showStopSuggestions(idx, rawQuery) {
+      const box = document.getElementById(`stopSuggest_${idx}`);
+      if (!box) return;
+      const ql = String(rawQuery || '').trim().toLowerCase();
+      const items = [];
+      const seen = new Set();
+
+      // Match helipads from DB (show top items on empty focus, or filtered matches when typing)
+      for (const h of helipadsList) {
+        const hay = `${h.name} ${h.icao_code || ''} ${h.iata_code || ''}`.toLowerCase();
+        if (!ql || hay.includes(ql)) {
+          const key = `h|${h.name.toLowerCase()}|${Number(h.lat).toFixed(4)}|${Number(h.lng).toFixed(4)}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            const code = h.icao_code && h.icao_code.toLowerCase() !== h.name.toLowerCase() ? ` · ${h.icao_code}` : '';
+            items.push({
+              title: h.name,
+              sub: `${Number(h.lat).toFixed(5)}, ${Number(h.lng).toFixed(5)}${code}`,
+              lat: Number(h.lat),
+              lng: Number(h.lng),
+              tag: 'heli',
+            });
+          }
+        }
+        if (items.length >= 18) break;
+      }
+
+      // Match saved /locations
+      if (ql) {
+        for (const l of savedLocations) {
+          if (l.name && l.name.toLowerCase().includes(ql) && Number.isFinite(Number(l.lat)) && Number.isFinite(Number(l.lng))) {
+            items.push({
+              title: l.name,
+              sub: `${Number(l.lat).toFixed(5)}, ${Number(l.lng).toFixed(5)}`,
+              lat: Number(l.lat),
+              lng: Number(l.lng),
+              tag: 'saved',
+            });
+          }
+        }
+      }
+
+      if (items.length === 0) {
+        box.classList.remove('open');
+        box.innerHTML = '';
+        return;
+      }
+      box.innerHTML = '';
+      items.slice(0, 18).forEach(it => {
+        const div = document.createElement('div');
+        div.className = 'coord-search-item';
+        div.innerHTML = `
+          <span class="coord-search-item-title">
+            <span class="coord-search-tag ${it.tag === 'heli' ? 'heli' : ''}">${it.tag === 'heli' ? 'Helipad' : 'Saved'}</span>
+            <span>${esc(it.title)}</span>
+          </span>
+          <span class="coord-search-item-sub">${esc(it.sub)}</span>
+        `;
+        div.addEventListener('mousedown', (ev) => {
+          ev.preventDefault();
+          if (routeStops[idx]) {
+            routeStops[idx].name = it.title;
+            routeStops[idx].lat = Math.round(it.lat * 1000000) / 1000000;
+            routeStops[idx].lng = Math.round(it.lng * 1000000) / 1000000;
+          }
+          box.classList.remove('open');
+          renderRouteStops();
+        });
+        box.appendChild(div);
+      });
+      box.classList.add('open');
+    }
+
     routeStopsList.querySelectorAll('input[data-stop-idx]').forEach(inp => {
+      const i = Number(inp.getAttribute('data-stop-idx'));
+      inp.addEventListener('focus', () => showStopSuggestions(i, inp.value));
       inp.addEventListener('input', () => {
-        const i = Number(inp.getAttribute('data-stop-idx'));
         if (routeStops[i]) {
           routeStops[i].name = inp.value;
+          // Auto-parse direct "lat, lng" if user pastes coordinates into stop field
+          const m = /^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/.exec(inp.value.trim());
+          if (m) {
+            const lat = Number(m[1]);
+            const lng = Number(m[2]);
+            if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+              routeStops[i].lat = Math.round(lat * 1000000) / 1000000;
+              routeStops[i].lng = Math.round(lng * 1000000) / 1000000;
+            }
+          }
           updateRoutePreview();
         }
+        showStopSuggestions(i, inp.value);
+      });
+      inp.addEventListener('blur', () => {
+        setTimeout(() => {
+          const box = document.getElementById(`stopSuggest_${i}`);
+          if (box) box.classList.remove('open');
+        }, 160);
       });
     });
 
@@ -846,15 +955,32 @@
 
   async function loadSavedLocations() {
     try {
-      const res = await fetch('/locations');
-      if (!res.ok) return;
-      const rows = await res.json();
-      if (!Array.isArray(rows)) return;
-      savedLocations = rows
-        .filter(r => r && r.name)
-        .sort((a, b) => String(a.name).localeCompare(String(b.name)));
-
+      const [locRes, heliRes] = await Promise.all([
+        fetch('/locations').catch(() => null),
+        fetch('/helipads').catch(() => null),
+      ]);
+      if (heliRes && heliRes.ok) {
+        const hRows = await heliRes.json();
+        if (Array.isArray(hRows)) {
+          helipadsList = hRows
+            .filter(h => h && h.name && Number.isFinite(Number(h.lat)) && Number.isFinite(Number(h.lng)))
+            .sort((a, b) => String(a.name).localeCompare(String(b.name)));
+        }
+      }
+      if (locRes && locRes.ok) {
+        const rows = await locRes.json();
+        if (Array.isArray(rows)) {
+          savedLocations = rows
+            .filter(r => r && r.name)
+            .sort((a, b) => String(a.name).localeCompare(String(b.name)));
+        }
+      }
       locationDatalist.innerHTML = '';
+      for (const h of helipadsList) {
+        const dopt = document.createElement('option');
+        dopt.value = h.name;
+        locationDatalist.appendChild(dopt);
+      }
       for (const loc of savedLocations) {
         const dopt = document.createElement('option');
         dopt.value = loc.name;
@@ -1106,7 +1232,7 @@
       div.className = 'coord-search-item';
       div.innerHTML = `
         <span class="coord-search-item-title">
-          ${item.isSaved ? '<span class="coord-search-tag">Saved</span>' : ''}
+          ${item.isHeli ? '<span class="coord-search-tag heli">Helipad</span>' : item.isSaved ? '<span class="coord-search-tag">Saved</span>' : ''}
           <span>${esc(item.title)}</span>
         </span>
         <span class="coord-search-item-sub">${esc(item.sub)}</span>
@@ -1134,6 +1260,17 @@
         return;
       }
       const ql = q.toLowerCase();
+      const heliMatches = helipadsList
+        .filter(h => `${h.name} ${h.icao_code || ''} ${h.iata_code || ''}`.toLowerCase().includes(ql))
+        .slice(0, 8)
+        .map(h => ({
+          title: h.name,
+          sub: `${Number(h.lat).toFixed(5)}, ${Number(h.lng).toFixed(5)}${h.icao_code && h.icao_code.toLowerCase() !== h.name.toLowerCase() ? ' · ' + h.icao_code : ''}`,
+          lat: Number(h.lat),
+          lng: Number(h.lng),
+          isHeli: true,
+          isSaved: false,
+        }));
       const savedMatches = savedLocations
         .filter(l => l.name && l.name.toLowerCase().includes(ql) && Number.isFinite(Number(l.lat)) && Number.isFinite(Number(l.lng)))
         .slice(0, 4)
@@ -1142,11 +1279,13 @@
           sub: `${Number(l.lat).toFixed(5)}, ${Number(l.lng).toFixed(5)}`,
           lat: Number(l.lat),
           lng: Number(l.lng),
+          isHeli: false,
           isSaved: true,
         }));
 
-      if (savedMatches.length > 0) {
-        renderCoordSearchDropdown(savedMatches);
+      const localMatches = [...heliMatches, ...savedMatches];
+      if (localMatches.length > 0) {
+        renderCoordSearchDropdown(localMatches);
       }
 
       const seq = ++coordSearchReqSeq;
@@ -1165,12 +1304,13 @@
               sub: parts.slice(1, 4).join(',').trim() || `${Number(it.lat).toFixed(5)}, ${Number(it.lon).toFixed(5)}`,
               lat: Number(it.lat),
               lng: Number(it.lon),
+              isHeli: false,
               isSaved: false,
             };
           }).filter(it => Number.isFinite(it.lat) && Number.isFinite(it.lng));
-          renderCoordSearchDropdown([...savedMatches, ...osmItems]);
+          renderCoordSearchDropdown([...localMatches, ...osmItems]);
         } catch {
-          if (savedMatches.length === 0 && seq === coordSearchReqSeq) {
+          if (localMatches.length === 0 && seq === coordSearchReqSeq) {
             hideCoordSearchResults();
           }
         }

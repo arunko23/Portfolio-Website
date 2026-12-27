@@ -3869,6 +3869,299 @@
     return routeSavedLocations;
   }
 
+  // ── Nepal Helipads Directory & Map Layer (D1 /helipads) ──
+  const helipadToggleBtn = document.getElementById('helipadToggleBtn');
+  const helipadFloatingBar = document.getElementById('helipadFloatingBar');
+  const helipadBarTitleWrap = document.getElementById('helipadBarTitleWrap');
+  const helipadBarSub = document.getElementById('helipadBarSub');
+  const helipadBarMinBtn = document.getElementById('helipadBarMinBtn');
+  const helipadBarCloseBtn = document.getElementById('helipadBarCloseBtn');
+  const helipadSearchInput = document.getElementById('helipadSearchInput');
+  const helipadListEl = document.getElementById('helipadList');
+
+  let helipadsList = null;
+  let helipadsLoadingPromise = null;
+  let helipadsVisible = false;
+  let helipadsMinimized = false;
+  let helipadsEventsBound = false;
+
+  async function ensureHelipadsLoaded() {
+    if (Array.isArray(helipadsList) && helipadsList.length > 0) return helipadsList;
+    if (helipadsLoadingPromise) return helipadsLoadingPromise;
+    helipadsLoadingPromise = (async () => {
+      try {
+        const res = await fetch('/helipads');
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const rows = await res.json();
+        helipadsList = Array.isArray(rows)
+          ? rows.filter(h => h && h.name && Number.isFinite(Number(h.lat)) && Number.isFinite(Number(h.lng)))
+          : [];
+      } catch (err) {
+        console.error('Failed to load helipads:', err);
+        helipadsList = [];
+      } finally {
+        helipadsLoadingPromise = null;
+      }
+      return helipadsList;
+    })();
+    return helipadsLoadingPromise;
+  }
+
+  function buildHelipadsGeoJson() {
+    const list = Array.isArray(helipadsList) ? helipadsList : [];
+    return {
+      type: 'FeatureCollection',
+      features: list.map(h => ({
+        type: 'Feature',
+        properties: {
+          id: h.id || 0,
+          name: h.name || '',
+          lat: Number(h.lat),
+          lng: Number(h.lng),
+          lat_dms: h.lat_dms || '',
+          lon_dms: h.lon_dms || '',
+          icao_code: h.icao_code || '',
+          iata_code: h.iata_code || '',
+        },
+        geometry: {
+          type: 'Point',
+          coordinates: [Number(h.lng), Number(h.lat)],
+        },
+      })),
+    };
+  }
+
+  function openHelipadPopup(h) {
+    if (!h || !Number.isFinite(Number(h.lat)) || !Number.isFinite(Number(h.lng))) return;
+    const lat = Number(h.lat);
+    const lng = Number(h.lng);
+    const name = String(h.name || 'Helipad');
+    const dms = [h.lat_dms, h.lon_dms].filter(Boolean).join(', ');
+    const codeText = [h.icao_code, h.iata_code].filter(Boolean).join(' / ');
+    const showCode = codeText && codeText.toLowerCase() !== name.toLowerCase();
+    const coordsStr = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+    const gmUrl = `https://www.google.com/maps?q=${encodeURIComponent(`${lat},${lng}`)}`;
+
+    const html = `
+      <div class="pop-wrap">
+        <button type="button" class="pop-close" onclick="this.closest('.maplibregl-popup').remove()" title="Close">✕</button>
+        <p class="pop-title" style="font-size:14px; margin-bottom:2px;">
+          <span class="helipad-chip-dot inline"></span> ${escapeHtml(name)}
+        </p>
+        <p class="pop-coords-inline">${escapeHtml(coordsStr)}</p>
+        ${dms ? `<div class="pop-row"><span class="pop-label">DMS</span><span class="pop-val">${escapeHtml(dms)}</span></div>` : ''}
+        ${showCode ? `<div class="pop-row"><span class="pop-label">Code / Note</span><span class="pop-val">${escapeHtml(codeText)}</span></div>` : ''}
+        <div class="pop-actions" style="margin-top:8px; margin-bottom:0; display:flex; flex-wrap:wrap; gap:5px;">
+          <button type="button" class="pop-btn" data-heli-act="from">Set From</button>
+          <button type="button" class="pop-btn" data-heli-act="to">Set To</button>
+          <button type="button" class="pop-btn" data-heli-act="copy">Copy</button>
+          <a href="${escapeHtml(gmUrl)}" target="_blank" rel="noopener" class="pop-btn" style="text-decoration:none;">Maps ↗</a>
+        </div>
+      </div>
+    `;
+
+    const pop = new maplibregl.Popup({ offset: 10, closeButton: false, maxWidth: '290px' })
+      .setLngLat([lng, lat])
+      .setHTML(html)
+      .addTo(map);
+
+    if (activePinnedPopup && activePinnedPopup !== pop) activePinnedPopup.remove();
+    activePinnedPopup = pop;
+    pop.on('close', () => {
+      if (activePinnedPopup === pop) activePinnedPopup = null;
+    });
+
+    const el = pop.getElement();
+    if (el) {
+      el.querySelectorAll('button[data-heli-act]').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const act = btn.getAttribute('data-heli-act');
+          if (act === 'copy') {
+            try {
+              await navigator.clipboard.writeText(coordsStr);
+              btn.textContent = 'Copied ✓';
+            } catch {
+              btn.textContent = coordsStr;
+            }
+            return;
+          }
+          if (act === 'from' || act === 'to') {
+            setRoutePanelOpen(true);
+            switchRouteTab('manual');
+            if (act === 'from') {
+              routePlannerStops[0] = { name, lat, lng };
+            } else {
+              routePlannerStops[routePlannerStops.length - 1] = { name, lat, lng };
+            }
+            renderRoutePlannerStops();
+            setRouteStatus(`Set ${act === 'from' ? 'departure' : 'destination'} to ${name}.`);
+            pop.remove();
+          }
+        });
+      });
+    }
+  }
+
+  function ensureHelipadLayers() {
+    if (!map.getSource('helipads-source')) {
+      map.addSource('helipads-source', {
+        type: 'geojson',
+        data: buildHelipadsGeoJson(),
+      });
+    }
+    if (!map.getLayer('helipads-dots-layer')) {
+      map.addLayer({
+        id: 'helipads-dots-layer',
+        type: 'circle',
+        source: 'helipads-source',
+        layout: { visibility: helipadsVisible ? 'visible' : 'none' },
+        paint: {
+          'circle-color': '#DC2626',
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, 3.2, 10, 4.5, 13, 6, 16, 7.5],
+          'circle-stroke-color': '#FFFFFF',
+          'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 6, 0.8, 12, 1.5],
+          'circle-opacity': 0.92,
+        },
+      });
+    }
+    if (!map.getLayer('helipads-labels-layer')) {
+      map.addLayer({
+        id: 'helipads-labels-layer',
+        type: 'symbol',
+        source: 'helipads-source',
+        minzoom: 11,
+        layout: {
+          visibility: helipadsVisible ? 'visible' : 'none',
+          'text-field': ['get', 'name'],
+          'text-size': 11,
+          'text-font': ['Open Sans Semibold', 'Arial Unicode MS Regular'],
+          'text-offset': [0, 1.05],
+          'text-anchor': 'top',
+          'text-optional': true,
+        },
+        paint: {
+          'text-color': '#7F1D1D',
+          'text-halo-color': 'rgba(255,255,255,0.92)',
+          'text-halo-width': 1.4,
+        },
+      });
+    }
+    if (!helipadsEventsBound) {
+      helipadsEventsBound = true;
+      map.on('click', 'helipads-dots-layer', (e) => {
+        const f = e.features && e.features[0];
+        if (!f || !f.properties) return;
+        e.originalEvent.cancelBubble = true;
+        openHelipadPopup(f.properties);
+      });
+      map.on('mouseenter', 'helipads-dots-layer', () => { map.getCanvas().style.cursor = 'pointer'; });
+      map.on('mouseleave', 'helipads-dots-layer', () => { map.getCanvas().style.cursor = ''; });
+    }
+  }
+
+  function updateHelipadsLayerData() {
+    ensureHelipadLayers();
+    const src = map.getSource('helipads-source');
+    if (src) src.setData(buildHelipadsGeoJson());
+    const vis = helipadsVisible ? 'visible' : 'none';
+    if (map.getLayer('helipads-dots-layer')) map.setLayoutProperty('helipads-dots-layer', 'visibility', vis);
+    if (map.getLayer('helipads-labels-layer')) map.setLayoutProperty('helipads-labels-layer', 'visibility', vis);
+  }
+
+  function renderHelipadList() {
+    if (!helipadListEl) return;
+    const all = Array.isArray(helipadsList) ? helipadsList : [];
+    const q = (helipadSearchInput ? helipadSearchInput.value : '').trim().toLowerCase();
+    const filtered = q
+      ? all.filter(h =>
+          String(h.name || '').toLowerCase().includes(q) ||
+          String(h.icao_code || '').toLowerCase().includes(q) ||
+          String(h.iata_code || '').toLowerCase().includes(q)
+        )
+      : all;
+
+    if (helipadBarSub) {
+      helipadBarSub.textContent = q
+        ? `${filtered.length} of ${all.length} helipads matching "${q}"`
+        : `${all.length} helipads across Nepal (click any dot or row)`;
+    }
+
+    if (filtered.length === 0) {
+      helipadListEl.innerHTML = `<span class="route-empty-note">${all.length === 0 ? 'No helipads found.' : 'No matching helipads.'}</span>`;
+      return;
+    }
+
+    helipadListEl.innerHTML = '';
+    const MAX_SHOW = 200;
+    filtered.slice(0, MAX_SHOW).forEach(h => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'helipad-item';
+      const code = h.icao_code || h.iata_code || '';
+      const showCode = code && code.toLowerCase() !== String(h.name || '').toLowerCase();
+      const dms = [h.lat_dms, h.lon_dms].filter(Boolean).join(', ');
+      btn.innerHTML = `
+        <div class="helipad-item-top">
+          <span class="helipad-item-name"><span class="helipad-chip-dot"></span>${escapeHtml(h.name)}</span>
+          ${showCode ? `<span class="helipad-item-code">${escapeHtml(code.slice(0, 18))}</span>` : ''}
+        </div>
+        <div class="helipad-item-sub">${Number(h.lat).toFixed(5)}, ${Number(h.lng).toFixed(5)}${dms ? ' · ' + escapeHtml(dms) : ''}</div>
+      `;
+      btn.addEventListener('click', () => {
+        if (!helipadsVisible) setHelipadsVisible(true);
+        map.flyTo({ center: [Number(h.lng), Number(h.lat)], zoom: Math.max(map.getZoom(), 14), essential: true });
+        openHelipadPopup(h);
+        if (window.innerWidth <= MOBILE_BREAKPOINT) setHelipadsMinimized(true);
+      });
+      helipadListEl.appendChild(btn);
+    });
+    if (filtered.length > MAX_SHOW) {
+      const note = document.createElement('div');
+      note.className = 'route-empty-note';
+      note.style.padding = '5px 4px';
+      note.textContent = `Showing first ${MAX_SHOW} of ${filtered.length}. Type above to filter.`;
+      helipadListEl.appendChild(note);
+    }
+  }
+
+  function setHelipadsMinimized(min) {
+    helipadsMinimized = Boolean(min);
+    if (helipadFloatingBar) helipadFloatingBar.classList.toggle('is-minimized', helipadsMinimized);
+    if (helipadBarMinBtn) {
+      helipadBarMinBtn.textContent = helipadsMinimized ? '+' : '−';
+      helipadBarMinBtn.title = helipadsMinimized ? 'Expand' : 'Minimize';
+    }
+  }
+
+  async function setHelipadsVisible(show) {
+    helipadsVisible = Boolean(show);
+    if (helipadToggleBtn) helipadToggleBtn.classList.toggle('active', helipadsVisible);
+    if (helipadFloatingBar) helipadFloatingBar.style.display = helipadsVisible ? 'flex' : 'none';
+    if (helipadsVisible) {
+      setHelipadsMinimized(false);
+      if (window.innerWidth <= MOBILE_BREAKPOINT) setPanelOpen(false);
+      if (helipadBarSub) helipadBarSub.textContent = 'Loading helipads across Nepal…';
+      await ensureHelipadsLoaded();
+      updateHelipadsLayerData();
+      renderHelipadList();
+    } else {
+      updateHelipadsLayerData();
+    }
+  }
+
+  if (helipadToggleBtn) helipadToggleBtn.addEventListener('click', () => setHelipadsVisible(!helipadsVisible));
+  if (helipadBarMinBtn) helipadBarMinBtn.addEventListener('click', () => setHelipadsMinimized(!helipadsMinimized));
+  if (helipadBarTitleWrap) helipadBarTitleWrap.addEventListener('click', () => setHelipadsMinimized(!helipadsMinimized));
+  if (helipadBarCloseBtn) helipadBarCloseBtn.addEventListener('click', () => setHelipadsVisible(false));
+  if (helipadSearchInput) helipadSearchInput.addEventListener('input', renderHelipadList);
+
+  map.on('styledata', () => {
+    if (!map.isStyleLoaded()) return;
+    if (helipadsList && (!map.getSource('helipads-source') || !map.getLayer('helipads-dots-layer'))) {
+      updateHelipadsLayerData();
+    }
+  });
+
   async function resolveStopNameToCoord(name) {
     const clean = String(name || '').trim();
     if (!clean) return null;
@@ -3882,16 +4175,25 @@
       if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) return { lat, lng };
     }
 
-    // 2. Saved DB locations
+    // 2. Nepal Helipads database (/helipads)
+    const helis = await ensureHelipadsLoaded();
+    const heliExact =
+      helis.find(h => h.name.toLowerCase() === ql) ||
+      helis.find(h => String(h.icao_code || '').toLowerCase() === ql || String(h.iata_code || '').toLowerCase() === ql);
+    if (heliExact) return { lat: Number(heliExact.lat), lng: Number(heliExact.lng) };
+    const heliPartial = helis.find(h => h.name.toLowerCase().includes(ql) || ql.includes(h.name.toLowerCase()));
+    if (heliPartial) return { lat: Number(heliPartial.lat), lng: Number(heliPartial.lng) };
+
+    // 3. Saved DB locations
     const locs = await ensureRouteSavedLocations();
     const dbMatch = locs.find(l => l.name.toLowerCase() === ql) || locs.find(l => l.name.toLowerCase().includes(ql) || ql.includes(l.name.toLowerCase()));
     if (dbMatch) return { lat: Number(dbMatch.lat), lng: Number(dbMatch.lng) };
 
-    // 3. Built-in Nepal aviation hubs
+    // 4. Built-in Nepal aviation hubs fallback
     const hub = NEPAL_HUB_COORDS.find(h => h.keys.some(k => ql === k || ql.includes(k)));
     if (hub) return { lat: hub.lat, lng: hub.lng };
 
-    // 4. Nominatim fallback biased to Nepal
+    // 5. Nominatim fallback biased to Nepal
     try {
       const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(clean + ', Nepal')}&limit=1&accept-language=en`;
       const res = await fetch(url);
@@ -3991,54 +4293,103 @@
 
         routeSearchTimers[idx] = setTimeout(async () => {
           const ql = q.toLowerCase();
-          const locs = await ensureRouteSavedLocations();
+          const [helis, locs] = await Promise.all([
+            ensureHelipadsLoaded(),
+            ensureRouteSavedLocations(),
+          ]);
           const items = [];
-          for (const h of NEPAL_HUB_COORDS) {
-            if (h.name.toLowerCase().includes(ql) || h.keys.some(k => k.includes(ql))) {
-              items.push({ title: h.name, sub: `${h.lat.toFixed(4)}, ${h.lng.toFixed(4)} · Heli/Airport`, lat: h.lat, lng: h.lng });
+          const seenNames = new Set();
+
+          // 1. Nepal Helipads DB matches (instant, exact coordinates)
+          for (const h of helis) {
+            const hay = `${h.name} ${h.icao_code || ''} ${h.iata_code || ''}`.toLowerCase();
+            if (hay.includes(ql)) {
+              const key = `${h.name.toLowerCase()}|${Number(h.lat).toFixed(4)}|${Number(h.lng).toFixed(4)}`;
+              if (!seenNames.has(key)) {
+                seenNames.add(key);
+                const code = h.icao_code && h.icao_code.toLowerCase() !== h.name.toLowerCase() ? ` · ${h.icao_code}` : '';
+                items.push({
+                  title: h.name,
+                  sub: `${Number(h.lat).toFixed(5)}, ${Number(h.lng).toFixed(5)}${code}`,
+                  lat: Number(h.lat),
+                  lng: Number(h.lng),
+                  tag: 'heli',
+                });
+              }
             }
           }
+
+          // 2. Saved DB locations
           for (const l of locs) {
             if (l.name.toLowerCase().includes(ql)) {
-              items.push({ title: l.name, sub: `${Number(l.lat).toFixed(4)}, ${Number(l.lng).toFixed(4)} · Saved`, lat: Number(l.lat), lng: Number(l.lng) });
+              items.push({
+                title: l.name,
+                sub: `${Number(l.lat).toFixed(5)}, ${Number(l.lng).toFixed(5)}`,
+                lat: Number(l.lat),
+                lng: Number(l.lng),
+                tag: 'saved',
+              });
             }
           }
+
+          // 3. Fallback aviation hubs only if no helipad matches
+          if (items.length === 0) {
+            for (const h of NEPAL_HUB_COORDS) {
+              if (h.name.toLowerCase().includes(ql) || h.keys.some(k => k.includes(ql))) {
+                items.push({ title: h.name, sub: `${h.lat.toFixed(4)}, ${h.lng.toFixed(4)} · Heli/Airport`, lat: h.lat, lng: h.lng, tag: 'heli' });
+              }
+            }
+          }
+
+          // Show local DB matches immediately before Nominatim finishes
+          const renderSuggestRows = (list) => {
+            if (!suggestEl) return;
+            if (list.length === 0) {
+              suggestEl.classList.remove('open');
+              return;
+            }
+            suggestEl.innerHTML = '';
+            list.slice(0, 10).forEach(it => {
+              const row = document.createElement('div');
+              row.className = 'route-suggest-item';
+              const tagHtml = it.tag === 'heli'
+                ? '<span class="route-tag-heli">Helipad</span>'
+                : it.tag === 'saved'
+                  ? '<span class="route-tag-saved">Saved</span>'
+                  : '';
+              row.innerHTML = `${tagHtml}${escapeHtml(it.title)}<span class="route-suggest-sub">${escapeHtml(it.sub)}</span>`;
+              row.addEventListener('click', () => {
+                routePlannerStops[idx] = { name: it.title, lat: it.lat, lng: it.lng };
+                suggestEl.classList.remove('open');
+                renderRoutePlannerStops();
+              });
+              suggestEl.appendChild(row);
+            });
+            suggestEl.classList.add('open');
+          };
+
+          if (items.length > 0) renderSuggestRows(items);
+
+          // 4. OpenStreetMap / Nominatim map search
           try {
             const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q)}&limit=4&accept-language=en&viewbox=80.0,30.5,88.3,26.2&bounded=0`;
             const res = await fetch(url);
             if (res.ok) {
               const data = await res.json();
-              for (const it of (Array.isArray(data) ? data : [])) {
+              const osmItems = (Array.isArray(data) ? data : []).map(it => {
                 const parts = String(it.display_name || '').split(',');
-                items.push({
+                return {
                   title: (parts[0] || q).trim(),
                   sub: parts.slice(1, 3).join(',').trim() || `${Number(it.lat).toFixed(4)}, ${Number(it.lon).toFixed(4)}`,
                   lat: Number(it.lat),
                   lng: Number(it.lon),
-                });
-              }
+                  tag: 'map',
+                };
+              });
+              renderSuggestRows([...items, ...osmItems]);
             }
           } catch {}
-
-          if (!suggestEl) return;
-          if (items.length === 0) {
-            suggestEl.classList.remove('open');
-            return;
-          }
-          suggestEl.innerHTML = '';
-          items.slice(0, 7).forEach(it => {
-            const row = document.createElement('div');
-            row.className = 'route-suggest-item';
-            row.innerHTML = `${escapeHtml(it.title)}<span class="route-suggest-sub">${escapeHtml(it.sub)}</span>`;
-            row.addEventListener('click', () => {
-              routePlannerStops[idx] = { name: it.title, lat: it.lat, lng: it.lng };
-              suggestEl.classList.remove('open');
-              renderRoutePlannerStops();
-            });
-            suggestEl.appendChild(row);
-          });
-          suggestEl.classList.add('open');
-        }, 250);
+        }, 220);
       });
     });
 

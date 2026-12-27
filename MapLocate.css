@@ -126,6 +126,24 @@
   .gm-chip.active#kmzToggleBtn { background: #B06000; color: #fff; }
   .gm-chip.active#birdsHeatmapBtn { background: #C2410C; color: #fff; }
   .gm-chip.active#routePlanBtn { background: #1D4ED8; color: #fff; }
+  .gm-chip.active#helipadToggleBtn { background: #DC2626; color: #fff; }
+  .helipad-chip-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #DC2626;
+    display: inline-block;
+    flex-shrink: 0;
+    box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.9);
+  }
+  .helipad-chip-dot.inline {
+    vertical-align: middle;
+    margin-right: 3px;
+  }
+  .gm-chip.active#helipadToggleBtn .helipad-chip-dot {
+    background: #fff;
+    box-shadow: none;
+  }
 
   /* ── Top-Right Google Maps Pills ── */
   .gm-top-right {
@@ -1738,4 +1756,120 @@
       padding: 8px 10px;
     }
     .route-stats-grid { grid-template-columns: repeat(2, 1fr); }
+  }
+
+  /* ── Helipads Directory Floating Panel ── */
+  .helipad-floating-bar {
+    pointer-events: auto;
+    width: 100%;
+    max-width: 390px;
+    max-height: calc(100vh - 155px);
+    background: rgba(255, 255, 255, 0.97);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--line);
+    border-left: 4px solid #DC2626;
+    border-radius: 14px;
+    padding: 10px 12px;
+    box-shadow: 0 6px 24px rgba(32, 33, 36, 0.18);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    overflow: hidden;
+  }
+  .helipad-floating-bar.is-minimized {
+    padding: 8px 11px;
+    gap: 0;
+  }
+  .helipad-floating-bar.is-minimized .helipad-bar-body { display: none; }
+  .helipad-bar-body {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    min-height: 0;
+    flex: 1 1 auto;
+  }
+  .helipad-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 310px;
+    overflow-y: auto;
+    padding-right: 2px;
+  }
+  .helipad-item {
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: #fff;
+    padding: 6px 9px;
+    text-align: left;
+    cursor: pointer;
+    font-family: inherit;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    transition: border-color .15s, background .15s;
+  }
+  .helipad-item:hover {
+    border-color: #DC2626;
+    background: #FEF2F2;
+  }
+  .helipad-item-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .helipad-item-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .helipad-item-code {
+    font-size: 10px;
+    font-weight: 700;
+    color: #991B1B;
+    background: #FEE2E2;
+    border-radius: 999px;
+    padding: 1px 6px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .helipad-item-sub {
+    font-size: 10.5px;
+    color: var(--ink-soft);
+    padding-left: 15px;
+  }
+  .route-tag-heli {
+    display: inline-block;
+    font-size: 9.5px;
+    font-weight: 700;
+    color: #991B1B;
+    background: #FEE2E2;
+    border-radius: 999px;
+    padding: 1px 5px;
+    margin-right: 4px;
+    vertical-align: middle;
+  }
+  .route-tag-saved {
+    display: inline-block;
+    font-size: 9.5px;
+    font-weight: 700;
+    color: #137333;
+    background: #E6F4EA;
+    border-radius: 999px;
+    padding: 1px 5px;
+    margin-right: 4px;
+    vertical-align: middle;
+  }
+  @media (max-width: 640px) {
+    .helipad-floating-bar {
+      max-width: calc(100vw - 16px);
+      max-height: calc(100dvh - 155px);
+      padding: 8px 10px;
+    }
+    .helipad-list { max-height: 220px; }
   }

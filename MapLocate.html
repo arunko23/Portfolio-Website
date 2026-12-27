@@ -10,7 +10,7 @@
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="MapLocate.css?v=30" />
+<link rel="stylesheet" href="MapLocate.css?v=31" />
 </head>
 <body>
 
@@ -92,6 +92,27 @@
       <button type="button" class="gm-chip" id="htLineModeBtn"><span class="ht-bolt">⚡</span>High tension line</button>
       <button type="button" class="gm-chip" id="birdsHeatmapBtn" title="eBird live bird hazard heatmap"><span class="ht-bolt">🦅</span>Birds</button>
       <button type="button" class="gm-chip route-chip" id="routePlanBtn" title="Pre-flight route &amp; corridor hazard briefing"><span class="ht-bolt">🧭</span>Route check</button>
+      <button type="button" class="gm-chip helipad-chip" id="helipadToggleBtn" title="Show Nepal helipads &amp; coordinates"><span class="helipad-chip-dot"></span>Helipads</button>
+    </div>
+
+    <!-- Floating Nepal Helipads Directory Panel -->
+    <div class="helipad-floating-bar" id="helipadFloatingBar" style="display:none;" role="region" aria-label="Nepal helipads directory">
+      <div class="route-bar-top">
+        <div class="route-bar-title-wrap" id="helipadBarTitleWrap" title="Tap to minimize or expand">
+          <span class="route-bar-title"><span class="helipad-chip-dot inline"></span> Helipads Directory</span>
+          <span class="route-bar-sub" id="helipadBarSub">Loading helipads across Nepal…</span>
+        </div>
+        <div class="birds-bar-actions">
+          <button type="button" class="ht-bar-btn" id="helipadBarMinBtn" title="Minimize" aria-label="Minimize helipads panel">−</button>
+          <button type="button" class="ht-bar-btn danger" id="helipadBarCloseBtn" title="Hide helipads layer" aria-label="Hide helipads layer">✕</button>
+        </div>
+      </div>
+      <div class="helipad-bar-body" id="helipadBarBody">
+        <input type="text" id="helipadSearchInput" class="route-input" placeholder="Search helipad name, ICAO, or area…" autocomplete="off" />
+        <div class="helipad-list" id="helipadList">
+          <span class="route-empty-note">Loading helipads…</span>
+        </div>
+      </div>
     </div>
 
     <!-- Pre-Flight Route & Corridor Hazard Briefing Panel -->
@@ -582,6 +603,6 @@
 </div>
 
 <script src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
-<script src="MapLocate.js?v=33"></script>
+<script src="MapLocate.js?v=34"></script>
 </body>
 </html>

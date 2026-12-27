@@ -1768,6 +1768,95 @@
   }
   .route-waypoint-marker.start { background: #137333; }
   .route-waypoint-marker.end { background: #C5221F; }
+  .route-ai-trigger-btn {
+    width: 100%;
+    border: 1px solid #C4B5FD;
+    background: linear-gradient(135deg, #4F46E5 0%, #7C3AED 100%);
+    color: #fff;
+    border-radius: 10px;
+    padding: 7px 10px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    font-family: inherit;
+    box-shadow: 0 2px 8px rgba(79, 70, 229, 0.25);
+    transition: filter .15s;
+  }
+  .route-ai-trigger-btn:hover { filter: brightness(1.06); }
+  .route-ai-trigger-btn:disabled { opacity: 0.65; cursor: not-allowed; }
+  .route-ai-card {
+    border: 1px solid #C4B5FD;
+    border-left: 4px solid #6D28D9;
+    border-radius: 10px;
+    background: #F5F3FF;
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 11.5px;
+    color: #1E1B4B;
+  }
+  .route-ai-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .route-ai-title {
+    font-weight: 800;
+    font-size: 12px;
+    color: #4C1D95;
+  }
+  .route-ai-pill {
+    font-size: 9.5px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: #EDE9FE;
+    color: #5B21B6;
+  }
+  .route-ai-summary {
+    line-height: 1.42;
+    font-weight: 500;
+    margin: 0;
+  }
+  .route-ai-subhead {
+    font-size: 10px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: #5B21B6;
+    margin-top: 2px;
+  }
+  .route-ai-list {
+    margin: 0;
+    padding-left: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 11px;
+    line-height: 1.38;
+  }
+  .route-ai-wx-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+  }
+  .route-ai-wx-box {
+    background: #fff;
+    border: 1px solid #DDD6FE;
+    border-radius: 7px;
+    padding: 4px 5px;
+    font-size: 10px;
+    line-height: 1.3;
+  }
+  .route-ai-wx-lbl { font-weight: 700; color: #4C1D95; }
+  .route-ai-note {
+    font-size: 9.5px;
+    color: #6B7280;
+    font-style: italic;
+  }
   @media (max-width: 640px) {
     .route-floating-bar {
       max-width: calc(100vw - 16px);

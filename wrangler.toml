@@ -8,6 +8,10 @@ binding = "DB"
 database_name = "maplocate_db"
 database_id = "7b24fb43-df0b-4d55-9b00-0f9f61820e94"
 
+# Cloudflare Workers AI — free built-in binding for Route Check AI briefing
+[ai]
+binding = "AI"
+
 # ImageKit and v2track credentials are stored as Cloudflare Pages encrypted secrets —
 # never in this file. Configure them via the Cloudflare Dashboard or CLI:
 #   wrangler pages secret put IMAGEKIT_PRIVATE_KEY

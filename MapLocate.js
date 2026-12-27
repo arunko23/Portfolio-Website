@@ -4820,6 +4820,8 @@
           <div class="route-stat-lbl">eBird (${ebirdSummary ? ebirdSummary.windowDays + 'd' : 'n/a'})</div>
         </div>
       </div>
+      <button type="button" class="route-ai-trigger-btn" id="routeAiBriefBtn">✨ Generate AI Pre-Flight Brief (Workers AI + Weather)</button>
+      <div id="routeAiCardSlot"></div>
     `;
 
     // Section: High Tension & Cable Lines
@@ -4929,6 +4931,73 @@
 
     routeResultsEl.innerHTML = html;
     routeResultsEl.style.display = 'flex';
+
+    // Wire AI Pre-Flight Brief button (Cloudflare Workers AI + live Open-Meteo weather)
+    const aiBtn = document.getElementById('routeAiBriefBtn');
+    const aiSlot = document.getElementById('routeAiCardSlot');
+    if (aiBtn && aiSlot) {
+      aiBtn.addEventListener('click', async () => {
+        aiBtn.disabled = true;
+        aiBtn.textContent = 'Analyzing hazards & weather with AI…';
+        try {
+          const res = await fetch('/route-ai-brief', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              stops: data.stops || [],
+              routePoints: (data.routePoints || []).filter((_, i, a) => i === 0 || i === a.length - 1 || i === Math.floor(a.length / 2)),
+              corridorKm: data.corridorKm,
+              summary: data.summary,
+              hazards: data.hazards || [],
+              htLines: data.htLines || [],
+              cables: data.cables || [],
+              birdStrikes: data.birdStrikes || [],
+              ebird: ebirdSummary || null,
+            }),
+          });
+          const out = await res.json().catch(() => ({}));
+          if (!res.ok || !out.success || !out.brief) {
+            throw new Error(out.error || ('HTTP ' + res.status));
+          }
+          const b = out.brief;
+          const vCls = String(b.verdict || '').includes('HIGH') ? 'high' : String(b.verdict || '').includes('CAUTION') ? 'med' : 'low';
+          const wxCards = (Array.isArray(out.weather) ? out.weather : []).map(w => `
+            <div class="route-ai-wx-box">
+              <div class="route-ai-wx-lbl">${escapeHtml(w.label)}</div>
+              <div>${w.windKt ?? '—'}/${w.gustKt ?? '—'} kt</div>
+              <div>${w.tempC ?? '—'}°C · Cld ${w.cloudLowPct ?? '—'}%</div>
+              <div>700h: ${w.wind700Kt ?? '—'} kt</div>
+            </div>
+          `).join('');
+          const threatsHtml = (Array.isArray(b.topThreats) ? b.topThreats : []).map(t => `<li>${escapeHtml(t)}</li>`).join('');
+          const checkHtml = (Array.isArray(b.checklist) ? b.checklist : []).map(ch => `<li>${escapeHtml(ch)}</li>`).join('');
+          aiSlot.innerHTML = `
+            <div class="route-ai-card">
+              <div class="route-ai-hdr">
+                <span class="route-ai-title">✨ AI Pre-Flight Brief</span>
+                <div style="display:flex;gap:4px;align-items:center;">
+                  <span class="route-badge ${vCls}">${escapeHtml(b.verdict || 'CAUTION')}</span>
+                  <span class="route-ai-pill">${escapeHtml(out.model || 'Workers AI')}</span>
+                </div>
+              </div>
+              <p class="route-ai-summary">${escapeHtml(b.summary || '')}</p>
+              ${wxCards ? `<div class="route-ai-subhead">Route Weather (Dep / Mid / Dest)</div><div class="route-ai-wx-grid">${wxCards}</div>` : ''}
+              ${b.weatherSummary ? `<p class="route-ai-summary" style="font-size:11px;">${escapeHtml(b.weatherSummary)}</p>` : ''}
+              ${threatsHtml ? `<div class="route-ai-subhead">Top Threats</div><ul class="route-ai-list">${threatsHtml}</ul>` : ''}
+              ${checkHtml ? `<div class="route-ai-subhead">Pre-Flight Checklist</div><ul class="route-ai-list">${checkHtml}</ul>` : ''}
+              ${out.aiNote ? `<div class="route-ai-note">${escapeHtml(out.aiNote)}</div>` : ''}
+              <div class="route-ai-note">${escapeHtml(out.advisoryNote || 'Advisory only — PIC retains final authority.')}</div>
+            </div>
+          `;
+          aiBtn.textContent = '↻ Refresh AI Pre-Flight Brief';
+        } catch (err) {
+          aiSlot.innerHTML = `<div class="route-status-msg err">AI Brief failed: ${escapeHtml(err.message || 'Unknown error')}</div>`;
+          aiBtn.textContent = '✨ Retry AI Pre-Flight Brief';
+        } finally {
+          aiBtn.disabled = false;
+        }
+      });
+    }
 
     // Collapsible headers
     routeResultsEl.querySelectorAll('[data-rsec-toggle]').forEach(hdr => {

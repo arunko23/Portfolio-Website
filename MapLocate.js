@@ -4777,11 +4777,13 @@
     const levelLabel = overallLevel === 'high' ? '⚠ HIGH RISK CORRIDOR' : overallLevel === 'caution' ? '▲ CAUTION ADVISED' : '✓ CORRIDOR CLEAR';
     const srcLabel = sum.routeSource === 'historical'
       ? `Historical (${sum.matchedFlights} track${sum.matchedFlights === 1 ? '' : 's'})`
-      : sum.routeSource === 'mixed'
-        ? `Mixed tracks + direct`
-        : data.hasFleetAccess
-          ? 'Direct (no DB track)'
-          : 'Direct line';
+      : sum.routeSource === 'ai'
+        ? 'AI-assisted path'
+        : sum.routeSource === 'mixed'
+          ? 'Mixed route'
+          : data.hasFleetAccess
+            ? 'Direct (no DB track)'
+            : 'Direct line';
 
     const altLine = sum.avgAltM ? ` · Avg alt ~${sum.avgAltM.toLocaleString()} m (${Math.round(sum.avgAltM * 3.28084).toLocaleString()} ft)` : '';
     const fleetNote = !data.hasFleetAccess ? '<div style="font-size:10px;opacity:0.85;margin-top:2px;">Sign in with Fleet access to match previous aircraft tracks from DB.</div>' : '';
@@ -4820,7 +4822,7 @@
           <div class="route-stat-lbl">eBird (${ebirdSummary ? ebirdSummary.windowDays + 'd' : 'n/a'})</div>
         </div>
       </div>
-      <button type="button" class="route-ai-trigger-btn" id="routeAiBriefBtn">✨ Generate AI Pre-Flight Brief (Workers AI + Weather)</button>
+      <button type="button" class="route-ai-trigger-btn" id="routeAiBriefBtn">Pre-Flight Brief</button>
       <div id="routeAiCardSlot"></div>
     `;
 
@@ -4938,7 +4940,7 @@
     if (aiBtn && aiSlot) {
       aiBtn.addEventListener('click', async () => {
         aiBtn.disabled = true;
-        aiBtn.textContent = 'Analyzing hazards & weather with AI…';
+        aiBtn.textContent = 'Preparing Pre-Flight Brief…';
         try {
           const res = await fetch('/route-ai-brief', {
             method: 'POST',
@@ -4974,7 +4976,7 @@
           aiSlot.innerHTML = `
             <div class="route-ai-card">
               <div class="route-ai-hdr">
-                <span class="route-ai-title">✨ AI Pre-Flight Brief</span>
+                <span class="route-ai-title">Pre-Flight Brief</span>
                 <div style="display:flex;gap:4px;align-items:center;">
                   <span class="route-badge ${vCls}">${escapeHtml(b.verdict || 'CAUTION')}</span>
                   <span class="route-ai-pill">${escapeHtml(out.model || 'Workers AI')}</span>
@@ -4989,10 +4991,10 @@
               <div class="route-ai-note">${escapeHtml(out.advisoryNote || 'Advisory only — PIC retains final authority.')}</div>
             </div>
           `;
-          aiBtn.textContent = '↻ Refresh AI Pre-Flight Brief';
+          aiBtn.textContent = 'Pre-Flight Brief';
         } catch (err) {
-          aiSlot.innerHTML = `<div class="route-status-msg err">AI Brief failed: ${escapeHtml(err.message || 'Unknown error')}</div>`;
-          aiBtn.textContent = '✨ Retry AI Pre-Flight Brief';
+          aiSlot.innerHTML = `<div class="route-status-msg err">Pre-Flight Brief failed: ${escapeHtml(err.message || 'Unknown error')}</div>`;
+          aiBtn.textContent = 'Pre-Flight Brief';
         } finally {
           aiBtn.disabled = false;
         }

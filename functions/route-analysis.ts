@@ -12,8 +12,13 @@ import {
   shiftNptDate,
 } from "./_shared/v2track";
 
+interface AiBinding {
+  run(model: string, input: Record<string, unknown>): Promise<unknown>;
+}
+
 interface RouteAnalysisEnv extends AuthEnv {
   DB: D1Database;
+  AI?: AiBinding;
 }
 
 interface LatLngPoint {
@@ -571,6 +576,132 @@ async function matchHistoricalLeg(
   };
 }
 
+interface HelipadCandidateRow {
+  id: number;
+  name: string;
+  lat: number;
+  lng: number;
+}
+
+async function suggestAiValleyPath(
+  db: D1Database,
+  ai: AiBinding,
+  start: { name: string; lat: number; lng: number },
+  end: { name: string; lat: number; lng: number }
+): Promise<LatLngPoint[] | null> {
+  const directKm = haversineKm(start, end);
+  if (directKm < 15) return null;
+
+  const avgLat = (start.lat + end.lat) / 2;
+  const latPad = Math.max(0.18, Math.min(0.6, (directKm * 0.25) / KM_PER_DEG_LAT));
+  const lngPad = Math.max(0.22, Math.min(0.75, (directKm * 0.25) / Math.max(20, KM_PER_DEG_LAT * Math.cos(avgLat * DEG_TO_RAD))));
+
+  let rows: HelipadCandidateRow[] = [];
+  try {
+    const res = await db
+      .prepare(
+        `SELECT id, name, lat, lng
+         FROM helipads
+         WHERE lat BETWEEN ? AND ?
+           AND lng BETWEEN ? AND ?
+         LIMIT 180`
+      )
+      .bind(
+        Math.min(start.lat, end.lat) - latPad,
+        Math.max(start.lat, end.lat) + latPad,
+        Math.min(start.lng, end.lng) - lngPad,
+        Math.max(start.lng, end.lng) + lngPad
+      )
+      .all<HelipadCandidateRow>();
+    rows = res.results || [];
+  } catch {
+    return null;
+  }
+  if (rows.length === 0) return null;
+
+  const proj = makeProjector(avgLat, (start.lng + end.lng) / 2);
+  const [ax, ay] = proj.toXY(start);
+  const [bx, by] = proj.toXY(end);
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq < 1) return null;
+
+  const maxOffKm = Math.max(12, Math.min(45, directKm * 0.28));
+  const candidates: (HelipadCandidateRow & { t: number; offKm: number })[] = [];
+  for (const r of rows) {
+    if (haversineKm(start, r) < 3 || haversineKm(end, r) < 3) continue;
+    const [px, py] = proj.toXY(r);
+    const t = ((px - ax) * dx + (py - ay) * dy) / lenSq;
+    if (t <= 0.08 || t >= 0.92) continue;
+    const cx = ax + t * dx;
+    const cy = ay + t * dy;
+    const offKm = Math.hypot(px - cx, py - cy);
+    if (offKm <= maxOffKm) {
+      candidates.push({ ...r, t, offKm });
+    }
+  }
+  if (candidates.length === 0) return null;
+
+  // Keep up to 32 closest/best-distributed valley candidates sorted from start -> end
+  candidates.sort((u, v) => u.offKm - v.offKm);
+  const trimmed = candidates.slice(0, 32).sort((u, v) => u.t - v.t);
+  const byId = new Map<number, HelipadCandidateRow>();
+  for (const c of trimmed) byId.set(c.id, c);
+
+  const systemPrompt =
+    "You are a Nepal helicopter VFR route planner. Pick 0 to 5 REAL intermediate waypoint IDs ONLY from the provided helipad list that form a realistic valley/corridor route from start to destination (avoid high ridges when valley helipads exist). Return ONLY valid JSON: {\"waypointIds\":[id1,id2,...]} with no extra text.";
+  const userPayload = {
+    from: start.name,
+    to: end.name,
+    directKm: Math.round(directKm * 10) / 10,
+    candidates: trimmed.map((c) => ({
+      id: c.id,
+      name: c.name,
+      progressPct: Math.round(c.t * 100),
+      offsetKm: Math.round(c.offKm * 10) / 10,
+    })),
+  };
+
+  try {
+    const aiRes = (await ai.run("@cf/meta/llama-3.1-8b-instruct", {
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: JSON.stringify(userPayload) },
+      ],
+      max_tokens: 180,
+      temperature: 0.15,
+    })) as { response?: string };
+
+    const rawText = String(aiRes?.response || "").replace(/```json/gi, "```").replace(/```/g, "").trim();
+    const sIdx = rawText.indexOf("{");
+    const eIdx = rawText.lastIndexOf("}");
+    if (sIdx === -1 || eIdx <= sIdx) return null;
+    const parsed = JSON.parse(rawText.slice(sIdx, eIdx + 1)) as { waypointIds?: unknown[] };
+    if (!Array.isArray(parsed.waypointIds) || parsed.waypointIds.length === 0) return null;
+
+    const chosen: LatLngPoint[] = [];
+    let lastT = 0;
+    const seen = new Set<number>();
+    for (const rawId of parsed.waypointIds.slice(0, 6)) {
+      const id = Number(rawId);
+      if (!byId.has(id) || seen.has(id)) continue;
+      const wp = trimmed.find((c) => c.id === id);
+      if (!wp || wp.t <= lastT) continue; // enforce strictly forward progression
+      seen.add(id);
+      lastT = wp.t;
+      chosen.push({ lat: wp.lat, lng: wp.lng });
+    }
+    if (chosen.length === 0) return null;
+
+    const fullPath = [start, ...chosen, end];
+    if (computePolylineLengthKm(fullPath) > directKm * 1.85) return null;
+    return fullPath;
+  } catch {
+    return null;
+  }
+}
+
 export const onRequestGet: PagesFunction<RouteAnalysisEnv> = async (context) => {
   const { request, env } = context;
   try {
@@ -725,13 +856,13 @@ export const onRequestPost: PagesFunction<RouteAnalysisEnv> = async (context) =>
       await ensureV2TrackTables(env.DB);
     }
 
-    // Build route leg by leg (historical track matching when Fleet-authorized)
+    // Build route leg by leg (historical track matching first, then grounded AI valley waypoints if no DB track)
     const routePoints: LatLngPoint[] = [];
     const altTracks: LatLngPoint[][] = [];
     const legSummaries: {
       from: string;
       to: string;
-      source: "historical" | "direct";
+      source: "historical" | "ai" | "direct";
       matchedFlights: number;
       distanceKm: number;
       directKm: number;
@@ -754,7 +885,7 @@ export const onRequestPost: PagesFunction<RouteAnalysisEnv> = async (context) =>
 
       let legRes = {
         points: [a, b] as LatLngPoint[],
-        source: "direct" as "historical" | "direct",
+        source: "direct" as "historical" | "ai" | "direct",
         matchedFlights: 0,
         bestUnitId: null as string | null,
         bestDate: null as string | null,
@@ -768,6 +899,18 @@ export const onRequestPost: PagesFunction<RouteAnalysisEnv> = async (context) =>
           legRes = await matchHistoricalLeg(env.DB, a, b);
         } catch (err) {
           console.error("Historical leg match error:", err);
+        }
+      }
+
+      // Grounded AI valley waypoint routing when no historical DB track matched
+      if (legRes.source === "direct" && env.AI && typeof env.AI.run === "function") {
+        const aiPts = await suggestAiValleyPath(env.DB, env.AI, a, b);
+        if (aiPts && aiPts.length >= 3) {
+          legRes = {
+            ...legRes,
+            points: aiPts,
+            source: "ai",
+          };
         }
       }
 
@@ -798,12 +941,15 @@ export const onRequestPost: PagesFunction<RouteAnalysisEnv> = async (context) =>
     }
 
     const histLegs = legSummaries.filter((l) => l.source === "historical").length;
-    const routeSource: "historical" | "mixed" | "direct" =
+    const aiLegs = legSummaries.filter((l) => l.source === "ai").length;
+    const routeSource: "historical" | "ai" | "mixed" | "direct" =
       histLegs === legSummaries.length
         ? "historical"
-        : histLegs > 0
-          ? "mixed"
-          : "direct";
+        : aiLegs === legSummaries.length
+          ? "ai"
+          : (histLegs > 0 || aiLegs > 0)
+            ? "mixed"
+            : "direct";
 
     // Build local projection centered on route midpoint for accurate corridor math
     let minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity;

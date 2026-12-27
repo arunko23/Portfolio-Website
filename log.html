@@ -6,7 +6,7 @@
 <title>Submissions Log</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="log.css?v=4" />
+<link rel="stylesheet" href="log.css?v=5" />
 </head>
 <body>
 
@@ -22,10 +22,11 @@
   <div class="log-tabs">
     <button type="button" class="log-tab-btn active" id="tabHazardsBtn">⚠️ Hazard Logs</button>
     <button type="button" class="log-tab-btn bird-tab" id="tabBirdsBtn">🦅 Bird Strikes</button>
+    <button type="button" class="log-tab-btn ht-tab" id="tabHtLinesBtn">⚡ High Tension Lines</button>
   </div>
 
   <div class="toolbar">
-    <input type="text" id="searchInput" class="search-input" placeholder="🔍 Filter by location, title, bird type…" />
+    <input type="text" id="searchInput" class="search-input" placeholder="🔍 Filter by location, line name, bird type, pilot…" />
     <span class="result-count" id="resultCount">Loading…</span>
   </div>
 
@@ -73,6 +74,26 @@
     </table>
   </div>
 
+  <!-- High Tension Lines Table -->
+  <div class="table-wrap" id="htLinesWrap" style="display:none;">
+    <table id="htLinesTable">
+      <thead>
+        <tr>
+          <th class="col-map">Map</th>
+          <th>Line Name</th>
+          <th>Points</th>
+          <th>Est. Length</th>
+          <th>Coordinates (Start → End)</th>
+          <th>Logged By</th>
+          <th>Date &amp; Time</th>
+        </tr>
+      </thead>
+      <tbody id="htLinesBody">
+        <tr class="loading-row"><td colspan="7">Loading high tension lines…</td></tr>
+      </tbody>
+    </table>
+  </div>
+
   <p class="empty-note" id="emptyNote" style="display:none;">No entries match your filter.</p>
 </main>
 
@@ -80,10 +101,13 @@
   const searchInput  = document.getElementById('searchInput');
   const tableBody    = document.getElementById('tableBody');
   const birdsBody    = document.getElementById('birdsBody');
+  const htLinesBody  = document.getElementById('htLinesBody');
   const hazardsWrap  = document.getElementById('hazardsWrap');
   const birdsWrap    = document.getElementById('birdsWrap');
+  const htLinesWrap  = document.getElementById('htLinesWrap');
   const tabHazardsBtn = document.getElementById('tabHazardsBtn');
   const tabBirdsBtn  = document.getElementById('tabBirdsBtn');
+  const tabHtLinesBtn = document.getElementById('tabHtLinesBtn');
   const resultCount  = document.getElementById('resultCount');
   const emptyNote    = document.getElementById('emptyNote');
 
@@ -135,6 +159,22 @@
 
   let allSubmissions = [];
   let allBirds = [];
+  let allHtLines = [];
+
+  function calcLineLengthKm(points) {
+    if (!Array.isArray(points) || points.length < 2) return 0;
+    const rad = Math.PI / 180;
+    let sum = 0;
+    for (let i = 0; i < points.length - 1; i++) {
+      const a = points[i];
+      const b = points[i + 1];
+      const dLat = (Number(b.lat) - Number(a.lat)) * rad;
+      const dLng = (Number(b.lng) - Number(a.lng)) * rad;
+      const h = Math.sin(dLat / 2) ** 2 + Math.cos(Number(a.lat) * rad) * Math.cos(Number(b.lat) * rad) * Math.sin(dLng / 2) ** 2;
+      sum += 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
+    }
+    return sum;
+  }
 
   function renderHazardsTable(data) {
     tableBody.innerHTML = '';
@@ -197,6 +237,50 @@
     });
   }
 
+  function renderHtLinesTable(data) {
+    htLinesBody.innerHTML = '';
+    if (activeTab === 'htlines') {
+      emptyNote.style.display = data.length === 0 ? 'block' : 'none';
+      resultCount.textContent = data.length + (data.length === 1 ? ' HT line' : ' HT lines');
+    }
+    if (data.length === 0) return;
+
+    data.forEach(line => {
+      const pts = Array.isArray(line.points) && line.points.length >= 2
+        ? line.points
+        : [
+            { lat: Number(line.lat1), lng: Number(line.lng1) },
+            { lat: Number(line.lat2), lng: Number(line.lng2) },
+          ];
+      const midPt = pts[Math.floor(pts.length / 2)] || pts[0];
+      const startPt = pts[0];
+      const endPt = pts[pts.length - 1];
+      const lenKm = calcLineLengthKm(pts);
+      const lenLabel = lenKm >= 1 ? `${lenKm.toFixed(2)} km` : `${Math.round(lenKm * 1000)} m`;
+      const allPtsHtml = pts.length > 2
+        ? `<details class="log-history-details"><summary>View all ${pts.length} points</summary><div class="log-history-entry">${pts.map((p, idx) => `<div>P${idx + 1}: <span class="coords">${Number(p.lat).toFixed(5)}, ${Number(p.lng).toFixed(5)}</span></div>`).join('')}</div></details>`
+        : '';
+
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td class="col-map">
+          <a class="map-btn" href="MapLocate.html?lat=${Number(midPt.lat)}&lng=${Number(midPt.lng)}&zoom=13" title="View on map">📍</a>
+        </td>
+        <td class="col-location"><strong>⚡ ${escapeHtml(line.name || 'Unnamed HT Line')}</strong></td>
+        <td><span class="risk-chip risk-red">${pts.length} pts</span></td>
+        <td style="white-space:nowrap;font-weight:600;">${escapeHtml(lenLabel)}</td>
+        <td class="col-remarks">
+          <span class="coords">${Number(startPt.lat).toFixed(4)}, ${Number(startPt.lng).toFixed(4)}</span> →
+          <span class="coords">${Number(endPt.lat).toFixed(4)}, ${Number(endPt.lng).toFixed(4)}</span>
+          ${allPtsHtml}
+        </td>
+        <td>${escapeHtml(line.created_by_name || '—')}</td>
+        <td class="col-date">${escapeHtml(formatDateTime(line.created_at))}</td>
+      `;
+      htLinesBody.appendChild(tr);
+    });
+  }
+
   function applyFilterAndRender() {
     const q = searchInput.value.trim().toLowerCase();
     if (activeTab === 'hazards') {
@@ -207,7 +291,7 @@
             (s.remarks || '').toLowerCase().includes(q))
         : allSubmissions;
       renderHazardsTable(filtered);
-    } else {
+    } else if (activeTab === 'birds') {
       const filtered = q
         ? allBirds.filter(b =>
             (b.title || '').toLowerCase().includes(q) ||
@@ -216,26 +300,30 @@
             (b.description || '').toLowerCase().includes(q))
         : allBirds;
       renderBirdsTable(filtered);
+    } else {
+      const filtered = q
+        ? allHtLines.filter(l =>
+            (l.name || '').toLowerCase().includes(q) ||
+            (l.created_by_name || '').toLowerCase().includes(q))
+        : allHtLines;
+      renderHtLinesTable(filtered);
     }
   }
 
-  tabHazardsBtn.addEventListener('click', () => {
-    activeTab = 'hazards';
-    tabHazardsBtn.classList.add('active');
-    tabBirdsBtn.classList.remove('active');
-    hazardsWrap.style.display = 'block';
-    birdsWrap.style.display = 'none';
+  function setActiveLogTab(tab) {
+    activeTab = tab;
+    tabHazardsBtn.classList.toggle('active', tab === 'hazards');
+    tabBirdsBtn.classList.toggle('active', tab === 'birds');
+    tabHtLinesBtn.classList.toggle('active', tab === 'htlines');
+    hazardsWrap.style.display = tab === 'hazards' ? 'block' : 'none';
+    birdsWrap.style.display = tab === 'birds' ? 'block' : 'none';
+    htLinesWrap.style.display = tab === 'htlines' ? 'block' : 'none';
     applyFilterAndRender();
-  });
+  }
 
-  tabBirdsBtn.addEventListener('click', () => {
-    activeTab = 'birds';
-    tabBirdsBtn.classList.add('active');
-    tabHazardsBtn.classList.remove('active');
-    birdsWrap.style.display = 'block';
-    hazardsWrap.style.display = 'none';
-    applyFilterAndRender();
-  });
+  tabHazardsBtn.addEventListener('click', () => setActiveLogTab('hazards'));
+  tabBirdsBtn.addEventListener('click', () => setActiveLogTab('birds'));
+  tabHtLinesBtn.addEventListener('click', () => setActiveLogTab('htlines'));
 
   searchInput.addEventListener('input', applyFilterAndRender);
 
@@ -264,6 +352,19 @@
     })
     .catch(err => {
       birdsBody.innerHTML = `<tr><td colspan="8" style="color:#B23A2E;text-align:center;">Failed to load bird strikes: ${err.message}</td></tr>`;
+    });
+
+  fetch('/lines')
+    .then(res => {
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.json();
+    })
+    .then(data => {
+      allHtLines = Array.isArray(data) ? data : [];
+      if (activeTab === 'htlines') applyFilterAndRender();
+    })
+    .catch(err => {
+      htLinesBody.innerHTML = `<tr><td colspan="7" style="color:#B23A2E;text-align:center;">Failed to load high tension lines: ${err.message}</td></tr>`;
     });
 </script>
 

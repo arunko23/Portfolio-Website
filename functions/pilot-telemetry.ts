@@ -25,7 +25,7 @@ interface Env extends AuthEnv {
 }
 
 const MAX_RANGE_DAYS = 31;
-const MAX_POINTS = 15000;
+const MAX_POINTS = 30000;
 const M_TO_FT = 3.28084;
 const MS_TO_KT = 1.943844;
 const KMH_TO_KT = 0.539957;
@@ -244,6 +244,8 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
               pitch, roll, yaw, extra_json
        FROM v2track_positions
        WHERE pos_time >= ? AND pos_time < ?
+         AND upper(unit_id) NOT LIKE '%HB%'
+         AND upper(unit_id) NOT LIKE '%HEARTBEAT%'
        ORDER BY esn ASC, pos_time ASC, v2_sequence ASC
        LIMIT ?`
     )
@@ -252,7 +254,11 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
 
     const allDbRows = rawRows || [];
 
-    // Resolve pilot name strictly within the same (esn, tripId, nptDate) — NEVER bleed pilots across days/trips!
+    // Resolve pilot name strictly within the same (esn, nptDate) — exact match to /fleet computeDailyFlightSummary:
+    //   1. v2_pilot_name on the exact row
+    //   2. same (esn, tripId, nptDate) from tripPilotMap
+    //   3. chronological forward-fill ONLY within the same (esn, nptDate) (e.g. pilot logged in at engine start that morning)
+    // NEVER bleeds across different days or different aircraft!
     const tripPilotMap = new Map<string, string>();
     const allPilots = new Set<string>();
     const allAircraft = new Set<string>();
@@ -262,12 +268,11 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
     for (const r of allDbRows) {
       const reg = classifyAircraftRegistration(r.unit_id);
       if (!reg) continue; // Focus on fleet helicopters (9N-AMT, 9N-AML, 9N-AJJ)
+      allAircraft.add(reg);
       if (aircraftFilter && aircraftFilter !== "ALL" && reg !== aircraftFilter) {
-        allAircraft.add(reg);
         continue;
       }
       fleetRows.push(r);
-      allAircraft.add(reg);
       const pn = normalizePilotName(r.v2_pilot_name);
       const ms = Date.parse(r.pos_time);
       const dateNpt = Number.isFinite(ms) ? formatNptFull(ms).dateNpt : "";
@@ -294,9 +299,11 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
 
     // Group & compute ROC when API didn't provide it
     const prevByEsn = new Map<string, { ms: number; altFt: number | null; tripId: number }>();
+    const lastPilotByEsnDay = new Map<string, string>();
     let imuPointCount = 0;
     let apiRocCount = 0;
     let computedRocCount = 0;
+    let unassignedCount = 0;
     const outputRows = [];
 
     for (const r of fleetRows) {
@@ -306,11 +313,19 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       const ms = Date.parse(r.pos_time);
       if (!Number.isFinite(ms)) continue;
       const npt = formatNptFull(ms);
+      const rowPilot = normalizePilotName(r.v2_pilot_name);
+      const dayKey = `${r.esn}|${npt.dateNpt}`;
+      if (rowPilot) {
+        lastPilotByEsnDay.set(dayKey, rowPilot);
+      }
       const tripKey = `${r.esn}|${r.v2_trip_id}|${npt.dateNpt}`;
       const pilot =
-        normalizePilotName(r.v2_pilot_name) ||
+        rowPilot ||
         (r.v2_trip_id ? tripPilotMap.get(tripKey) : null) ||
+        lastPilotByEsnDay.get(dayKey) ||
         "Unassigned";
+
+      if (pilot === "Unassigned") unassignedCount++;
 
       if (pilotFilter && pilotFilter.toLowerCase() !== "all" && pilot.toLowerCase() !== pilotFilter.toLowerCase()) {
         continue;
@@ -409,6 +424,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       imuPointCount,
       apiRocCount,
       computedRocCount,
+      unassignedCount,
       spdUnitDetected: spdUnit.unitLabel,
       spdGpsRatio: spdUnit.medianRatio,
       extraKeysObserved: Array.from(extraKeysSet).sort(),

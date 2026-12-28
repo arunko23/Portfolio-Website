@@ -1196,6 +1196,128 @@ body.charts-expanded .chart-box {
   }
 }
 
+/* Live V2Track API bar & notices */
+.api-bar {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.api-bar .field {
+  min-width: 140px;
+}
+
+.api-bar input[type="date"] {
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6.5px 10px;
+  outline: none;
+}
+
+.api-bar input[type="date"]:focus {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 3px rgba(26, 115, 232, 0.12);
+}
+
+.source-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.source-badge.live {
+  background: var(--green-bg);
+  color: var(--green);
+}
+
+.source-badge.auth {
+  background: var(--amber-bg);
+  color: var(--amber);
+}
+
+.source-badge.error {
+  background: var(--red-bg);
+  color: var(--red);
+}
+
+.notice-box {
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  border: 1px solid var(--line);
+}
+
+.notice-box.auth-box {
+  background: #f4f8fe;
+  border-color: #b6d1fb;
+}
+
+.notice-box.warn-box {
+  background: var(--amber-bg);
+  border-color: #f3d08b;
+}
+
+.notice-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.compact-input {
+  font-family: inherit;
+  font-size: 12px;
+  padding: 5px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #fff;
+  width: 175px;
+}
+
+.schema-pre {
+  background: #f1f5f9;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px;
+  font-family: var(--mono);
+  font-size: 11px;
+  overflow-x: auto;
+  max-height: 220px;
+  margin: 6px 0 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.key-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 6px 0 10px;
+}
+
+.key-chip {
+  font-family: var(--mono);
+  font-size: 11px;
+  background: var(--blue-bg);
+  color: var(--blue-dark);
+  padding: 2px 7px;
+  border-radius: 5px;
+}
+
 @media (max-width: 720px) {
   .page-wrap {
     padding: 12px 12px 48px;

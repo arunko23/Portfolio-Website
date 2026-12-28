@@ -57,9 +57,19 @@
     chartTab: 'all',
     chartsExpanded: false,
     rawSearch: '',
-    rawCellOnly: true,
+    rawCellOnly: false,
     pendingUploads: [],
     renameTargetId: null,
+    // Live V2Track API state
+    apiStartDate: '',
+    apiEndDate: '',
+    apiAircraft: 'ALL',
+    apiPilot: 'ALL',
+    apiStatus: 'loading', // 'loading' | 'live' | 'auth' | 'error'
+    apiHasImu: null,
+    apiExtraKeys: [],
+    apiRocNote: '',
+    devKey: '',
   };
 
   const charts = {};
@@ -458,6 +468,20 @@
           }
           activeStart = -1;
           sawTakeoffOrCruise = false;
+        } else if (
+          i > activeStart &&
+          ((r.tripId && rows[i - 1].tripId && r.tripId !== rows[i - 1].tripId) ||
+            (Number.isFinite(r.ts) && Number.isFinite(rows[i - 1].ts) && r.ts - rows[i - 1].ts > 20 * 60 * 1000))
+        ) {
+          if (sawTakeoffOrCruise && i - 1 - activeStart >= 2) {
+            rawLegs.push({ startIdx: activeStart, endIdx: i - 1 });
+          }
+          activeStart = -1;
+          sawTakeoffOrCruise = false;
+          if (isTakeoff(r) || (!isGround(r) && ((r.speed !== null && r.speed >= 8) || r.eventLower === 'cruising'))) {
+            activeStart = i;
+            sawTakeoffOrCruise = isTakeoff(r) || r.eventLower === 'cruising' || (r.speed !== null && r.speed >= 20);
+          }
         }
       }
     }
@@ -872,34 +896,172 @@
     });
   }
 
+  // ── Build Dataset from Live V2Track API Rows ──────────────────────────────
+  function buildDatasetsFromApiRows(apiRows) {
+    const groups = new Map();
+    for (const raw of apiRows || []) {
+      const pilot = String(raw.pilot || 'Unassigned').trim() || 'Unassigned';
+      const aircraft = String(raw.aircraft || raw.unitId || 'V2Track').trim();
+      const key = `${pilot}__${aircraft}`;
+      if (!groups.has(key)) groups.set(key, { pilot, aircraft, rows: [] });
+      groups.get(key).rows.push(raw);
+    }
+
+    const out = [];
+    for (const [key, g] of groups.entries()) {
+      g.rows.sort((a, b) => (a.tsMs || 0) - (b.tsMs || 0) || (a.seq || 0) - (b.seq || 0));
+      const rows = g.rows.map((r, i) => {
+        const accelX = r.accelX !== null && r.accelX !== undefined ? Number(r.accelX) : null;
+        const accelY = r.accelY !== null && r.accelY !== undefined ? Number(r.accelY) : null;
+        const accelZ = r.accelZ !== null && r.accelZ !== undefined ? Number(r.accelZ) : null;
+        const hasAccel = accelX !== null && accelY !== null && accelZ !== null;
+        const gyroX = r.gyroX !== null && r.gyroX !== undefined ? Number(r.gyroX) : null;
+        const gyroY = r.gyroY !== null && r.gyroY !== undefined ? Number(r.gyroY) : null;
+        const gyroZ = r.gyroZ !== null && r.gyroZ !== undefined ? Number(r.gyroZ) : null;
+        const pitch = r.pitch !== null && r.pitch !== undefined ? Number(r.pitch) : null;
+        const roll = r.roll !== null && r.roll !== undefined ? Number(r.roll) : null;
+        const yaw = r.yaw !== null && r.yaw !== undefined ? Number(r.yaw) : null;
+        const eventStr = String(r.event || '');
+        const posStr = String(r.position || '');
+        return {
+          idx: i,
+          timeStr: r.timeDisplay || r.posTime || '',
+          ts: Number(r.tsMs),
+          event: eventStr,
+          eventLower: eventStr.toLowerCase(),
+          tripId: r.tripId || 0,
+          alt: r.alt !== null && r.alt !== undefined ? Number(r.alt) : null,
+          trk: r.trk !== null && r.trk !== undefined ? Number(r.trk) : null,
+          roc: r.roc !== null && r.roc !== undefined ? Number(r.roc) : null,
+          speed: r.spd !== null && r.spd !== undefined ? Number(r.spd) : null,
+          position: posStr,
+          wpLabel: cleanWaypointName(posStr),
+          wpKey: normalizeWaypointKey(posStr),
+          lat: Number.isFinite(Number(r.lat)) ? Number(r.lat) : null,
+          lng: Number.isFinite(Number(r.lng)) ? Number(r.lng) : null,
+          totalDist: null,
+          method: String(r.method || 'V2Track'),
+          accelX,
+          accelY,
+          accelZ,
+          accelMag: hasAccel ? Math.sqrt(accelX ** 2 + accelY ** 2 + accelZ ** 2) : null,
+          gyroX,
+          gyroY,
+          gyroZ,
+          pitch,
+          roll,
+          yaw,
+          hasImu: hasAccel || gyroX !== null || gyroY !== null || gyroZ !== null || pitch !== null || roll !== null || yaw !== null,
+        };
+      });
+
+      const stationaryRows = rows.filter((r) => r.eventLower === 'stationary' && r.hasImu);
+      const stationaryAndStoppedRows = rows.filter(
+        (r) => (r.eventLower === 'stationary' || r.eventLower === 'stopped moving') && r.hasImu
+      );
+      const stops = [];
+      let curStop = null;
+      for (const r of rows) {
+        if ((r.eventLower === 'stationary' || r.eventLower === 'stopped moving') && r.hasImu) {
+          if (!curStop || r.idx - curStop.endIdx > 2) {
+            if (curStop) stops.push(curStop);
+            curStop = { startIdx: r.idx, endIdx: r.idx, rows: [r], location: r.wpLabel };
+          } else {
+            curStop.endIdx = r.idx;
+            curStop.rows.push(r);
+          }
+        }
+      }
+      if (curStop) stops.push(curStop);
+
+      const meta = {
+        id: `api-${key.replace(/[^a-zA-Z0-9_-]/g, '_')}`,
+        pilotName: g.pilot,
+        aircraft: g.aircraft,
+        source: 'api',
+        fileName: `Live V2Track API (${g.aircraft})`,
+      };
+      const flights = detectFlightLegs(rows, stops, meta);
+      out.push({
+        ...meta,
+        csv: '',
+        rows,
+        stationaryCount: stationaryRows.length,
+        stoppedCount: stationaryAndStoppedRows.length,
+        stops,
+        baselines: {
+          all_stationary: computeBaselineFromRows(stationaryRows.length ? stationaryRows : stationaryAndStoppedRows),
+          stationary_and_stopped: computeBaselineFromRows(stationaryAndStoppedRows.length ? stationaryAndStoppedRows : stationaryRows),
+        },
+        hasStationaryData: stationaryAndStoppedRows.length > 0,
+        flights,
+      });
+    }
+    return out;
+  }
+
   // ── Rendering: Roster ──────────────────────────────────────────────────────
   function renderRoster() {
     const container = document.getElementById('rosterList');
     const pill = document.getElementById('rosterSummaryPill');
-    pill.textContent = `${state.datasets.length} pilot file${state.datasets.length === 1 ? '' : 's'} · ${state.allFlights.length} flight leg${state.allFlights.length === 1 ? '' : 's'}`;
+    const liveBadge = document.getElementById('liveSourceBadge');
+    const apiCount = state.datasets.filter((d) => d.source === 'api').length;
+    const csvCount = state.datasets.filter((d) => d.source !== 'api').length;
+
+    if (liveBadge) {
+      if (state.apiStatus === 'live') {
+        liveBadge.textContent = 'Live V2Track API';
+        liveBadge.className = 'source-badge live';
+      } else if (state.apiStatus === 'auth') {
+        liveBadge.textContent = 'Sign in required';
+        liveBadge.className = 'source-badge auth';
+      } else if (state.apiStatus === 'error') {
+        liveBadge.textContent = 'API Error';
+        liveBadge.className = 'source-badge error';
+      } else {
+        liveBadge.textContent = 'Connecting…';
+        liveBadge.className = 'source-badge';
+      }
+    }
+
+    const totalPts = state.datasets.reduce((sum, d) => sum + d.rows.length, 0);
+    pill.textContent = state.apiStatus === 'auth' && csvCount === 0
+      ? 'Sign in required for V2Track API'
+      : `${state.datasets.length} pilot stream${state.datasets.length === 1 ? '' : 's'} · ${state.allFlights.length} flight leg${state.allFlights.length === 1 ? '' : 's'} (${totalPts} pts)`;
 
     if (state.datasets.length === 0) {
-      container.innerHTML = `<div class="empty-state" style="width:100%">No CSV loaded yet. Click <strong>+ Add Pilot CSV</strong> to upload a V2Track file.</div>`;
+      container.innerHTML = state.apiStatus === 'loading'
+        ? `<div class="empty-state" style="width:100%">Fetching live telemetry from V2Track API…</div>`
+        : `<div class="empty-state" style="width:100%">No flights returned for this date range/filter. Try a wider date range or click <strong>↻ Sync Live</strong>.</div>`;
       return;
     }
 
     container.innerHTML = state.datasets.map((ds, idx) => {
       const color = PALETTE[idx % PALETTE.length];
-      const badge = ds.source === 'sample' ? `<span class="roster-badge">Sample</span>` : '';
+      const badge = ds.source === 'api'
+        ? `<span class="roster-badge" style="background:var(--green-bg);color:var(--green);">Live API</span>`
+        : `<span class="roster-badge">CSV</span>`;
+      const actions = ds.source === 'api'
+        ? ''
+        : `<div class="roster-actions">
+            <button type="button" class="icon-btn" data-action="rename" data-id="${escapeHtml(ds.id)}" title="Rename pilot">✎</button>
+            <button type="button" class="icon-btn danger" data-action="delete" data-id="${escapeHtml(ds.id)}" title="Remove CSV">×</button>
+          </div>`;
+      const statSub = ds.stationaryCount > 0 ? ` · ${ds.stationaryCount} stationary pts` : ` · ${ds.rows.length} pts`;
       return `
         <div class="roster-chip">
           <span class="roster-dot" style="background:${color}"></span>
           <div class="roster-meta">
             <span class="roster-name" title="${escapeHtml(ds.fileName)}">${escapeHtml(ds.pilotName)} ${badge}</span>
-            <span class="roster-sub">${ds.flights.length} leg${ds.flights.length === 1 ? '' : 's'} · ${ds.stationaryCount} stationary pts${ds.aircraft ? ` · ${escapeHtml(ds.aircraft)}` : ''}</span>
+            <span class="roster-sub">${ds.flights.length} leg${ds.flights.length === 1 ? '' : 's'}${statSub}${ds.aircraft ? ` · ${escapeHtml(ds.aircraft)}` : ''}</span>
           </div>
-          <div class="roster-actions">
-            <button type="button" class="icon-btn" data-action="rename" data-id="${escapeHtml(ds.id)}" title="Rename pilot">✎</button>
-            <button type="button" class="icon-btn danger" data-action="delete" data-id="${escapeHtml(ds.id)}" title="Remove CSV">×</button>
-          </div>
+          ${actions}
         </div>
       `;
     }).join('');
+
+    // Keep track of API vs CSV in notice if user has mixed sources
+    void apiCount;
   }
 
   // ── Rendering: Sector Selector & Flight List ───────────────────────────────
@@ -1695,13 +1857,14 @@
   function renderRawSectionTable(slices) {
     const query = state.rawSearch.trim().toLowerCase();
     const isAdj = state.valueMode === 'adjusted';
+    const anyImu = slices.some((s) => s.slice.rows.some((r) => r.hasImu));
     const allRows = [];
 
     for (const { flight, slice } of slices) {
       const label = getFlightDisplayLabel(flight);
       const color = getFlightColor(flight.id);
       for (const r of slice.rows) {
-        if (state.rawCellOnly && !r.hasImu) continue;
+        if (state.rawCellOnly && anyImu && !r.hasImu) continue;
         if (query) {
           const hay = `${label} ${r.position} ${r.event} ${r.method} ${r.timeStr}`.toLowerCase();
           if (!hay.includes(query)) continue;
@@ -2079,19 +2242,60 @@
       }
     });
 
-    // Reset default sample
-    document.getElementById('resetSamplesBtn').addEventListener('click', async () => {
-      if (!confirm('Reset to the built-in uploaded V2Track CSV? This removes any extra browser-saved CSVs.')) return;
-      await clearDb();
-      await loadDefaultSamples();
-      rebuildFlightsIndex();
-      autoSelectBestSector();
-      renderAll();
-      showToast('Restored default sample CSV.');
-    });
-
     // Export CSV
     document.getElementById('exportCsvBtn').addEventListener('click', exportSectionCsv);
+
+    // Live V2Track API controls
+    document.getElementById('syncLiveBtn').addEventListener('click', () => loadLiveApiData({ force: true }));
+    document.getElementById('loadApiBtn').addEventListener('click', () => {
+      state.apiStartDate = document.getElementById('apiStartDate').value;
+      state.apiEndDate = document.getElementById('apiEndDate').value;
+      state.apiAircraft = document.getElementById('apiAircraftFilter').value;
+      state.apiPilot = document.getElementById('apiPilotFilter').value;
+      loadLiveApiData({ force: false });
+    });
+    document.getElementById('apiAircraftFilter').addEventListener('change', (e) => {
+      state.apiAircraft = e.target.value;
+      loadLiveApiData({ force: false });
+    });
+    document.getElementById('apiPilotFilter').addEventListener('change', (e) => {
+      state.apiPilot = e.target.value;
+      loadLiveApiData({ force: false });
+    });
+    document.querySelectorAll('.chip[data-daterange]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.daterange;
+        const today = getNptTodayStr();
+        if (key === 'today') { state.apiStartDate = today; state.apiEndDate = today; }
+        else if (key === 'yesterday') { const y = shiftDateStr(today, -1); state.apiStartDate = y; state.apiEndDate = y; }
+        else if (key === '3d') { state.apiStartDate = shiftDateStr(today, -2); state.apiEndDate = today; }
+        else if (key === '7d') { state.apiStartDate = shiftDateStr(today, -6); state.apiEndDate = today; }
+        else if (key === '14d') { state.apiStartDate = shiftDateStr(today, -13); state.apiEndDate = today; }
+        document.getElementById('apiStartDate').value = state.apiStartDate;
+        document.getElementById('apiEndDate').value = state.apiEndDate;
+        loadLiveApiData({ force: false });
+      });
+    });
+
+    document.getElementById('applyDevKeyBtn').addEventListener('click', () => {
+      const k = document.getElementById('devKeyInput').value.trim();
+      state.devKey = k;
+      try {
+        if (k) sessionStorage.setItem('pilot_dev_key', k);
+        else sessionStorage.removeItem('pilot_dev_key');
+      } catch { /* ignore */ }
+      loadLiveApiData({ force: false });
+    });
+
+    document.getElementById('inspectApiBtn').addEventListener('click', openInspectModal);
+    document.getElementById('bannerInspectBtn').addEventListener('click', openInspectModal);
+    document.getElementById('bannerUploadBtn').addEventListener('click', () => openUploadModal('file'));
+    document.getElementById('closeInspectModalBtn').addEventListener('click', () => {
+      document.getElementById('inspectModal').hidden = true;
+    });
+    document.getElementById('inspectModal').addEventListener('click', (e) => {
+      if (e.target.id === 'inspectModal') document.getElementById('inspectModal').hidden = true;
+    });
 
     // Roster actions (rename / delete)
     document.getElementById('rosterList').addEventListener('click', async (e) => {
@@ -2352,36 +2556,207 @@
     });
   }
 
-  // ── Bootstrap ──────────────────────────────────────────────────────────────
-  async function loadDefaultSamples() {
-    const samples = Array.isArray(window.PILOT_SAMPLE_DATASETS) ? window.PILOT_SAMPLE_DATASETS : [];
-    state.datasets = [];
-    for (const s of samples) {
-      const ds = parseV2TrackDataset(s);
-      state.datasets.push(ds);
-      await saveDatasetToDb(ds);
+  // ── Live V2Track API Loader ────────────────────────────────────────────────
+  function getNptTodayStr() {
+    const npt = new Date(Date.now() + (5 * 60 + 45) * 60 * 1000);
+    return `${npt.getUTCFullYear()}-${String(npt.getUTCMonth() + 1).padStart(2, '0')}-${String(npt.getUTCDate()).padStart(2, '0')}`;
+  }
+
+  function shiftDateStr(dateStr, deltaDays) {
+    const [y, m, d] = dateStr.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+    return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+  }
+
+  function getApiHeaders() {
+    const h = { Accept: 'application/json' };
+    if (state.devKey) h['X-Developer-Key'] = state.devKey;
+    return h;
+  }
+
+  async function loadLiveApiData({ force = false } = {}) {
+    const authBanner = document.getElementById('authBanner');
+    const authText = document.getElementById('authBannerText');
+    const imuBanner = document.getElementById('imuNoticeBanner');
+    const syncBtn = document.getElementById('syncLiveBtn');
+
+    state.apiStatus = 'loading';
+    if (syncBtn) syncBtn.disabled = true;
+    renderRoster();
+
+    const qs = new URLSearchParams();
+    if (state.apiStartDate) qs.set('start', state.apiStartDate);
+    if (state.apiEndDate) qs.set('end', state.apiEndDate);
+    if (state.apiAircraft && state.apiAircraft !== 'ALL') qs.set('aircraft', state.apiAircraft);
+    if (state.apiPilot && state.apiPilot !== 'ALL') qs.set('pilot', state.apiPilot);
+    if (force) qs.set('force', '1');
+
+    try {
+      const res = await fetch(`/pilot-telemetry?${qs.toString()}`, {
+        credentials: 'include',
+        headers: getApiHeaders(),
+      });
+      const data = await res.json().catch(() => ({}));
+
+      if (res.status === 401 || res.status === 403 || data.authRequired || data.accessDenied) {
+        state.apiStatus = 'auth';
+        authBanner.hidden = false;
+        authText.textContent = data.error || 'Sign in with an approved Fleet account on Fleet Access (or enter a Developer Key) to load live V2Track telemetry.';
+        imuBanner.hidden = true;
+        renderRoster();
+        return;
+      }
+
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || `HTTP ${res.status}`);
+      }
+
+      authBanner.hidden = true;
+      state.apiStatus = 'live';
+      state.apiHasImu = Boolean(data.hasImuData);
+      state.apiExtraKeys = Array.isArray(data.extraKeysObserved) ? data.extraKeysObserved : [];
+
+      if (data.todayNpt && !state.apiStartDate) {
+        state.apiStartDate = shiftDateStr(data.todayNpt, -6);
+        state.apiEndDate = data.todayNpt;
+      }
+      if (data.startDate) document.getElementById('apiStartDate').value = data.startDate;
+      if (data.endDate) document.getElementById('apiEndDate').value = data.endDate;
+
+      // Populate live pilot dropdown while keeping current selection
+      const pSel = document.getElementById('apiPilotFilter');
+      const curP = state.apiPilot || 'ALL';
+      pSel.innerHTML = `<option value="ALL">All Pilots</option>` +
+        (data.pilots || []).map((p) => `<option value="${escapeHtml(p)}" ${p === curP ? 'selected' : ''}>${escapeHtml(p)}</option>`).join('');
+
+      // Populate aircraft dropdown dynamically
+      const acSel = document.getElementById('apiAircraftFilter');
+      const acList = Array.from(new Set(['9N-AMT', '9N-AML', '9N-AJJ', ...(data.aircraftList || [])])).sort();
+      acSel.innerHTML = `<option value="ALL">All Aircraft</option>` +
+        acList.map((a) => `<option value="${escapeHtml(a)}" ${a === state.apiAircraft ? 'selected' : ''}>${escapeHtml(a)}</option>`).join('');
+
+      // Show honest IMU notice when V2Track AFFJSON API omits IMU columns
+      const uploadedCsvDatasets = state.datasets.filter((d) => d.source !== 'api');
+      const anyUploadedImu = uploadedCsvDatasets.some((d) => d.rows.some((r) => r.hasImu));
+      if (!data.hasImuData && !anyUploadedImu && data.totalPoints > 0) {
+        imuBanner.hidden = false;
+        const rocInfo = data.apiRocCount > 0 ? `${data.apiRocCount} API ROC pts` : `${data.computedRocCount} ROC pts computed from GPS Alt Δ/Δt`;
+        document.getElementById('imuNoticeText').textContent =
+          `Live V2Track AFFJSON API returned ${data.totalPoints} positions (Speed, Alt, Track, Events & ${rocInfo}), but did not include Accel XYZ, Gyro XYZ, or Pitch / Roll / Yaw fields. Click "Inspect API Fields" to verify the raw payload keys, or optionally upload a CSV export to view IMU charts.`;
+      } else {
+        imuBanner.hidden = true;
+      }
+
+      // Replace only API datasets, preserving any user-uploaded CSV overlays
+      const apiDatasets = buildDatasetsFromApiRows(data.rows || []);
+      state.datasets = [...apiDatasets, ...uploadedCsvDatasets];
+
+      rebuildFlightsIndex();
+      autoSelectBestSector();
+      renderAll();
+
+      if (force) {
+        showToast(`Synced live V2Track API (${data.syncedCount || 0} new · ${data.totalPoints} pts shown).`);
+      } else if (data.pollError) {
+        showToast(`Showing cached D1 telemetry (poll note: ${data.pollError})`);
+      }
+    } catch (err) {
+      state.apiStatus = 'error';
+      authBanner.hidden = false;
+      authText.textContent = `Could not reach /pilot-telemetry: ${err.message}`;
+      renderRoster();
+    } finally {
+      if (syncBtn) syncBtn.disabled = false;
     }
   }
 
+  async function openInspectModal() {
+    const modal = document.getElementById('inspectModal');
+    const body = document.getElementById('inspectModalBody');
+    modal.hidden = false;
+    body.innerHTML = `<p class="muted">Querying live V2Track API servers (api1/2/3.v2track.com) to inspect exact JSON property keys…</p>`;
+
+    try {
+      const qs = new URLSearchParams({
+        inspect: '1',
+        start: state.apiStartDate || getNptTodayStr(),
+        end: state.apiEndDate || getNptTodayStr(),
+      });
+      const res = await fetch(`/pilot-telemetry?${qs.toString()}`, {
+        credentials: 'include',
+        headers: getApiHeaders(),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.apiSchema) {
+        body.innerHTML = `<div class="error-box">${escapeHtml(data.error || `HTTP ${res.status}`)}</div>`;
+        return;
+      }
+
+      const serversHtml = data.apiSchema.servers.map((sv) => {
+        const keys = sv.propertyKeys.length
+          ? `<div class="key-chip-list">${sv.propertyKeys.map((k) => `<span class="key-chip">${escapeHtml(k)}</span>`).join('')}</div>`
+          : `<p class="muted small">No features returned in the last 48h window.</p>`;
+        const sample = sv.sampleCell || sv.sampleSat;
+        return `
+          <div style="margin-bottom:16px;">
+            <strong>${escapeHtml(sv.host)}</strong>
+            <span class="muted small"> · ${sv.featureCount} features${sv.error ? ` · Error: ${escapeHtml(sv.error)}` : ''}</span>
+            ${keys}
+            ${sample ? `<pre class="schema-pre">${escapeHtml(JSON.stringify(sample, null, 2))}</pre>` : ''}
+          </div>
+        `;
+      }).join('');
+
+      body.innerHTML = `
+        <p class="small muted" style="margin-top:0;">
+          Exact keys returned by V2Track <code>AFFJSON/dataJSON.aspx</code> (checked ${escapeHtml(data.apiSchema.checkedAt)}).
+          Any matching <code>Accel / Gyro / Pitch / Roll / Yaw / ROC</code> fields are saved into D1 automatically on every sync.
+        </p>
+        ${serversHtml}
+      `;
+    } catch (err) {
+      body.innerHTML = `<div class="error-box">${escapeHtml(err.message)}</div>`;
+    }
+  }
+
+  // ── Bootstrap ──────────────────────────────────────────────────────────────
   async function init() {
+    try {
+      state.devKey = sessionStorage.getItem('pilot_dev_key') || '';
+      if (state.devKey) document.getElementById('devKeyInput').value = state.devKey;
+    } catch { /* ignore */ }
+
+    const today = getNptTodayStr();
+    state.apiStartDate = shiftDateStr(today, -6);
+    state.apiEndDate = today;
+    document.getElementById('apiStartDate').value = state.apiStartDate;
+    document.getElementById('apiEndDate').value = state.apiEndDate;
+    document.getElementById('rawCellOnlyToggle').checked = state.rawCellOnly;
+
     bindEvents();
+
+    // Load only user-uploaded CSV overlays (skip legacy hardcoded sample ID)
     const saved = await loadDatasetsFromDb();
-    if (saved.length > 0) {
-      state.datasets = [];
-      for (const s of saved) {
-        try {
-          state.datasets.push(parseV2TrackDataset(s));
-        } catch {
-          // Skip corrupted cached entry
-        }
+    state.datasets = [];
+    for (const s of saved) {
+      if (s.source === 'sample' || s.id === 'sample-v2track-2026-12-28') {
+        await deleteDatasetFromDb(s.id);
+        continue;
+      }
+      try {
+        state.datasets.push(parseV2TrackDataset(s));
+      } catch {
+        // Skip corrupted cached entry
       }
     }
-    if (state.datasets.length === 0) {
-      await loadDefaultSamples();
+
+    // Fetch live V2Track API data as the primary source
+    await loadLiveApiData({ force: false });
+    if (state.datasets.length > 0 && state.allFlights.length === 0) {
+      rebuildFlightsIndex();
+      autoSelectBestSector();
+      renderAll();
     }
-    rebuildFlightsIndex();
-    autoSelectBestSector();
-    renderAll();
   }
 
   if (document.readyState === 'loading') {

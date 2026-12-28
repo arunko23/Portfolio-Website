@@ -18,6 +18,18 @@ export interface V2TrackProperties {
   v2NearBearing?: string;
   v2DistTravelled?: string;
   v2PilotName?: string;
+  // Optional telemetry / IMU fields if returned by V2Track AFFJSON payload
+  roc?: number | string;
+  accelX?: number | string;
+  accelY?: number | string;
+  accelZ?: number | string;
+  gyroX?: number | string;
+  gyroY?: number | string;
+  gyroZ?: number | string;
+  pitch?: number | string;
+  roll?: number | string;
+  yaw?: number | string;
+  [key: string]: unknown;
 }
 
 export interface V2TrackFeature {
@@ -63,6 +75,17 @@ export interface PositionRow {
   v2_near_bearing: string | null;
   v2_dist_travelled: string | null;
   v2_pilot_name: string | null;
+  roc?: number | null;
+  accel_x?: number | null;
+  accel_y?: number | null;
+  accel_z?: number | null;
+  gyro_x?: number | null;
+  gyro_y?: number | null;
+  gyro_z?: number | null;
+  pitch?: number | null;
+  roll?: number | null;
+  yaw?: number | null;
+  extra_json?: string | null;
 }
 
 export const V2TRACK_SERVERS = [
@@ -144,6 +167,17 @@ export async function ensureV2TrackTables(db: D1Database): Promise<void> {
         v2_near_bearing   TEXT,
         v2_dist_travelled TEXT,
         v2_pilot_name     TEXT,
+        roc               REAL,
+        accel_x           REAL,
+        accel_y           REAL,
+        accel_z           REAL,
+        gyro_x            REAL,
+        gyro_y            REAL,
+        gyro_z            REAL,
+        pitch             REAL,
+        roll              REAL,
+        yaw               REAL,
+        extra_json        TEXT,
         created_at        DATETIME DEFAULT CURRENT_TIMESTAMP
       )
     `),
@@ -229,6 +263,28 @@ export async function ensureV2TrackTables(db: D1Database): Promise<void> {
     ),
   ]);
 
+  // Safe migrations for existing production v2track_positions tables
+  const extraCols = [
+    "roc REAL",
+    "accel_x REAL",
+    "accel_y REAL",
+    "accel_z REAL",
+    "gyro_x REAL",
+    "gyro_y REAL",
+    "gyro_z REAL",
+    "pitch REAL",
+    "roll REAL",
+    "yaw REAL",
+    "extra_json TEXT",
+  ];
+  for (const colDef of extraCols) {
+    try {
+      await db.prepare(`ALTER TABLE v2track_positions ADD COLUMN ${colDef}`).run();
+    } catch {
+      // Column already exists
+    }
+  }
+
   v2TablesEnsured = true;
 }
 
@@ -313,6 +369,94 @@ function toStringOrNull(val: unknown): string | null {
   return String(val);
 }
 
+const KNOWN_V2_KEYS = new Set([
+  "esn", "unitId", "v2TripId", "v2Sequence", "posTime", "dataCtrTime",
+  "alt", "spd", "cog", "rpt", "src", "fix", "v2EventCode", "v2TxMethod",
+  "v2NearName", "v2NearDistance", "v2NearBearing", "v2DistTravelled", "v2PilotName",
+]);
+
+function pickNumericProp(p: Record<string, unknown>, aliases: string[]): number | null {
+  for (const k of aliases) {
+    if (k in p) {
+      const v = toNumberOrNull(p[k]);
+      if (v !== null) return v;
+    }
+  }
+  const lowerEntries = Object.entries(p).map(([k, v]) => [k.toLowerCase(), v] as const);
+  for (const alias of aliases) {
+    const target = alias.toLowerCase();
+    const hit = lowerEntries.find(([k]) => k === target);
+    if (hit) {
+      const v = toNumberOrNull(hit[1]);
+      if (v !== null) return v;
+    }
+  }
+  return null;
+}
+
+function extractExtraJson(p: Record<string, unknown>): string | null {
+  const extra: Record<string, unknown> = {};
+  let count = 0;
+  for (const [k, v] of Object.entries(p)) {
+    if (KNOWN_V2_KEYS.has(k) || v === null || v === undefined || v === "") continue;
+    extra[k] = v;
+    count++;
+  }
+  if (count === 0) return null;
+  try {
+    const s = JSON.stringify(extra);
+    return s.length <= 2000 ? s : s.slice(0, 2000);
+  } catch {
+    return null;
+  }
+}
+
+export async function inspectV2TrackApiSchema(
+  user: string,
+  pw: string,
+  lookbackHours = 24
+): Promise<{
+  checkedAt: string;
+  servers: Array<{
+    host: string;
+    featureCount: number;
+    propertyKeys: string[];
+    sampleCell: Record<string, unknown> | null;
+    sampleSat: Record<string, unknown> | null;
+    error: string | null;
+  }>;
+}> {
+  const since = new Date(Date.now() - Math.max(1, lookbackHours) * 3600_000).toISOString();
+  const results = await Promise.all(
+    V2TRACK_SERVERS.map(async (host) => {
+      const res = await pollSingleServer(host, user, pw, since, 1);
+      const keySet = new Set<string>();
+      let sampleCell: Record<string, unknown> | null = null;
+      let sampleSat: Record<string, unknown> | null = null;
+      for (const f of res.features) {
+        const p = f?.properties;
+        if (!p || typeof p !== "object") continue;
+        for (const k of Object.keys(p)) keySet.add(k);
+        const tx = String(p.v2TxMethod || p.src || "").toLowerCase();
+        if (!sampleCell && tx.includes("cell")) sampleCell = p as Record<string, unknown>;
+        if (!sampleSat && tx.includes("sat")) sampleSat = p as Record<string, unknown>;
+      }
+      if (!sampleCell && !sampleSat && res.features[0]?.properties) {
+        sampleCell = res.features[0].properties as Record<string, unknown>;
+      }
+      return {
+        host,
+        featureCount: res.features.length,
+        propertyKeys: Array.from(keySet).sort(),
+        sampleCell,
+        sampleSat,
+        error: res.error,
+      };
+    })
+  );
+  return { checkedAt: new Date().toISOString(), servers: results };
+}
+
 async function storeDeduplicatedFeatures(
   db: D1Database,
   features: V2TrackFeature[]
@@ -341,6 +485,17 @@ async function storeDeduplicatedFeatures(
       nearBearing: string | null;
       distTravelled: string | null;
       pilotName: string | null;
+      roc: number | null;
+      accelX: number | null;
+      accelY: number | null;
+      accelZ: number | null;
+      gyroX: number | null;
+      gyroY: number | null;
+      gyroZ: number | null;
+      pitch: number | null;
+      roll: number | null;
+      yaw: number | null;
+      extraJson: string | null;
     }
   >();
 
@@ -366,6 +521,7 @@ async function storeDeduplicatedFeatures(
 
     if (uniqueMap.has(dedupKey)) continue;
 
+    const pRec = p as Record<string, unknown>;
     uniqueMap.set(dedupKey, {
       esn,
       unitId,
@@ -388,6 +544,17 @@ async function storeDeduplicatedFeatures(
       nearBearing: toStringOrNull(p.v2NearBearing),
       distTravelled: toStringOrNull(p.v2DistTravelled),
       pilotName: toStringOrNull(p.v2PilotName),
+      roc: pickNumericProp(pRec, ["roc", "v2Roc", "ROC", "vsi", "climbRate", "verticalSpeed", "v2ClimbRate"]),
+      accelX: pickNumericProp(pRec, ["accelX", "v2AccelX", "AccelX", "ax", "aX", "accX", "slx", "v2AccX"]),
+      accelY: pickNumericProp(pRec, ["accelY", "v2AccelY", "AccelY", "ay", "aY", "accY", "sly", "v2AccY"]),
+      accelZ: pickNumericProp(pRec, ["accelZ", "v2AccelZ", "AccelZ", "az", "aZ", "accZ", "slz", "v2AccZ"]),
+      gyroX: pickNumericProp(pRec, ["gyroX", "v2GyroX", "GyroX", "gx", "gX", "v2GyrX"]),
+      gyroY: pickNumericProp(pRec, ["gyroY", "v2GyroY", "GyroY", "gy", "gY", "v2GyrY"]),
+      gyroZ: pickNumericProp(pRec, ["gyroZ", "v2GyroZ", "GyroZ", "gz", "gZ", "v2GyrZ"]),
+      pitch: pickNumericProp(pRec, ["pitch", "v2Pitch", "Pitch"]),
+      roll: pickNumericProp(pRec, ["roll", "v2Roll", "Roll", "bank"]),
+      yaw: pickNumericProp(pRec, ["yaw", "v2Yaw", "Yaw"]),
+      extraJson: extractExtraJson(pRec),
     });
   }
 
@@ -399,11 +566,24 @@ async function storeDeduplicatedFeatures(
       esn, unit_id, v2_trip_id, v2_sequence, pos_time, data_ctr_time,
       lat, lng, alt, spd, cog, rpt, src, fix,
       v2_event_code, v2_tx_method, v2_near_name, v2_near_distance,
-      v2_near_bearing, v2_dist_travelled, v2_pilot_name
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      v2_near_bearing, v2_dist_travelled, v2_pilot_name,
+      roc, accel_x, accel_y, accel_z, gyro_x, gyro_y, gyro_z,
+      pitch, roll, yaw, extra_json
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(esn, v2_trip_id, v2_sequence, pos_time) DO UPDATE SET
       v2_pilot_name = COALESCE(NULLIF(excluded.v2_pilot_name, ''), v2track_positions.v2_pilot_name),
-      v2_event_code = COALESCE(excluded.v2_event_code, v2track_positions.v2_event_code)
+      v2_event_code = COALESCE(excluded.v2_event_code, v2track_positions.v2_event_code),
+      roc = COALESCE(excluded.roc, v2track_positions.roc),
+      accel_x = COALESCE(excluded.accel_x, v2track_positions.accel_x),
+      accel_y = COALESCE(excluded.accel_y, v2track_positions.accel_y),
+      accel_z = COALESCE(excluded.accel_z, v2track_positions.accel_z),
+      gyro_x = COALESCE(excluded.gyro_x, v2track_positions.gyro_x),
+      gyro_y = COALESCE(excluded.gyro_y, v2track_positions.gyro_y),
+      gyro_z = COALESCE(excluded.gyro_z, v2track_positions.gyro_z),
+      pitch = COALESCE(excluded.pitch, v2track_positions.pitch),
+      roll = COALESCE(excluded.roll, v2track_positions.roll),
+      yaw = COALESCE(excluded.yaw, v2track_positions.yaw),
+      extra_json = COALESCE(excluded.extra_json, v2track_positions.extra_json)
   `;
 
   const CHUNK_SIZE = 80;
@@ -434,7 +614,18 @@ async function storeDeduplicatedFeatures(
             r.nearDistance,
             r.nearBearing,
             r.distTravelled,
-            r.pilotName
+            r.pilotName,
+            r.roc,
+            r.accelX,
+            r.accelY,
+            r.accelZ,
+            r.gyroX,
+            r.gyroY,
+            r.gyroZ,
+            r.pitch,
+            r.roll,
+            r.yaw,
+            r.extraJson
           )
       )
     );

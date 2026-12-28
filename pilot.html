@@ -25,8 +25,10 @@
       </div>
     </div>
     <div class="topbar-actions">
-      <span class="status-pill" id="rosterSummaryPill">Loading…</span>
-      <button type="button" class="btn btn-primary" id="openUploadBtn">+ Add Pilot CSV</button>
+      <span class="status-pill" id="rosterSummaryPill">Connecting to V2Track…</span>
+      <button type="button" class="btn btn-primary" id="syncLiveBtn">↻ Sync Live</button>
+      <button type="button" class="btn" id="inspectApiBtn" title="Inspect raw V2Track API fields">API Fields</button>
+      <button type="button" class="btn" id="openUploadBtn">+ Add CSV</button>
       <button type="button" class="btn" id="exportCsvBtn" title="Download aligned section comparison as CSV">Export CSV</button>
       <a href="MapLocate.html" class="btn btn-ghost">MapLocate</a>
       <a href="fleet.html" class="btn btn-ghost">Fleet</a>
@@ -34,16 +36,75 @@
   </header>
 
   <main class="page-wrap">
-    <!-- Step 1: Roster & Upload -->
+    <!-- Step 1: Live V2Track API Source + Optional CSV Overlay -->
     <section class="panel" id="rosterPanel">
       <div class="panel-head">
         <div>
           <span class="step-tag">1</span>
-          <h2>Pilots &amp; Tracker CSVs</h2>
+          <h2>Live V2Track API Feed</h2>
+          <span class="source-badge live" id="liveSourceBadge">V2Track API</span>
         </div>
         <div class="panel-head-actions">
-          <button type="button" class="btn btn-sm" id="resetSamplesBtn" title="Restore default sample CSV">Reset Default</button>
-          <button type="button" class="btn btn-sm" id="toggleDropzoneBtn">Upload / Paste CSV</button>
+          <button type="button" class="btn btn-sm" id="toggleDropzoneBtn">Optional CSV Upload</button>
+        </div>
+      </div>
+
+      <div class="api-bar">
+        <div class="field">
+          <label for="apiStartDate">From Date (NPT)</label>
+          <input type="date" id="apiStartDate" />
+        </div>
+        <div class="field">
+          <label for="apiEndDate">To Date (NPT)</label>
+          <input type="date" id="apiEndDate" />
+        </div>
+        <div class="field">
+          <label for="apiAircraftFilter">Aircraft</label>
+          <select id="apiAircraftFilter">
+            <option value="ALL">All Aircraft</option>
+            <option value="9N-AMT">9N-AMT</option>
+            <option value="9N-AML">9N-AML</option>
+            <option value="9N-AJJ">9N-AJJ</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="apiPilotFilter">Pilot</label>
+          <select id="apiPilotFilter">
+            <option value="ALL">All Pilots</option>
+          </select>
+        </div>
+        <button type="button" class="btn btn-primary" id="loadApiBtn">Load Range</button>
+      </div>
+
+      <div class="preset-bar" style="margin:8px 0 10px;">
+        <span class="muted small">Quick range:</span>
+        <button type="button" class="chip" data-daterange="today">Today</button>
+        <button type="button" class="chip" data-daterange="yesterday">Yesterday</button>
+        <button type="button" class="chip" data-daterange="3d">Last 3 Days</button>
+        <button type="button" class="chip" data-daterange="7d">Last 7 Days</button>
+        <button type="button" class="chip" data-daterange="14d">Last 14 Days</button>
+      </div>
+
+      <div class="notice-box auth-box" id="authBanner" hidden>
+        <div>
+          <strong>Sign in required for Live V2Track API</strong>
+          <p class="muted small" style="margin:2px 0 0;" id="authBannerText">Sign in with your approved Fleet account on Fleet Access (or enter a Developer Key) to pull live pilot telemetry from V2Track.</p>
+        </div>
+        <div class="notice-actions">
+          <input type="password" id="devKeyInput" class="compact-input" placeholder="Developer Key (optional)" />
+          <button type="button" class="btn btn-sm" id="applyDevKeyBtn">Use Key</button>
+          <a href="fleet.html" class="btn btn-primary btn-sm">Sign in on Fleet →</a>
+        </div>
+      </div>
+
+      <div class="notice-box warn-box" id="imuNoticeBanner" hidden>
+        <div>
+          <strong id="imuNoticeTitle">Live V2Track AFFJSON API does not include IMU columns</strong>
+          <p class="muted small" style="margin:2px 0 0;" id="imuNoticeText">Speed, GPS Altitude, Track, Events, and ROC (computed from Alt Δ / Δt) are live from V2Track. Accel XYZ, Gyro XYZ, and Pitch / Roll / Yaw were empty in the live API feed.</p>
+        </div>
+        <div class="notice-actions">
+          <button type="button" class="btn btn-sm" id="bannerInspectBtn">Inspect API Fields</button>
+          <button type="button" class="btn btn-sm" id="bannerUploadBtn">Overlay CSV Export</button>
         </div>
       </div>
 
@@ -58,11 +119,11 @@
             <line x1="12" y1="3" x2="12" y2="15" />
           </svg>
           <div>
-            <strong>Drop V2Track CSV file(s) here</strong> or
+            <strong>Optional: Drop V2Track CSV file(s) here</strong> or
             <button type="button" class="link-btn" id="browseCsvBtn">browse your computer</button> ·
             <button type="button" class="link-btn" id="openPasteModalBtn">paste CSV text</button>
           </div>
-          <span class="muted small">Each CSV is stored locally in your browser (IndexedDB). Assign a pilot name per file so you can compare pilot-by-pilot.</span>
+          <span class="muted small">Useful when you want to overlay exported Accel/Gyro/Pitch/Roll/Yaw rows alongside live V2Track API flights.</span>
         </div>
       </div>
     </section>
@@ -397,8 +458,8 @@
         <div class="raw-toolbar">
           <input type="search" id="rawSearchInput" placeholder="Filter by pilot, position, or event…" />
           <label class="inline-check small">
-            <input type="checkbox" id="rawCellOnlyToggle" checked />
-            <span>IMU rows only (hide blank Sat rows)</span>
+            <input type="checkbox" id="rawCellOnlyToggle" />
+            <span>IMU rows only (when IMU data exists)</span>
           </label>
         </div>
         <div class="table-scroll raw-table-scroll">
@@ -480,11 +541,23 @@
     </div>
   </div>
 
+  <!-- API Schema Inspector Modal -->
+  <div class="modal-backdrop" id="inspectModal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="inspectModalTitle">
+      <div class="modal-head">
+        <h3 id="inspectModalTitle">Live V2Track API Fields</h3>
+        <button type="button" class="icon-btn" id="closeInspectModalBtn" aria-label="Close">×</button>
+      </div>
+      <div class="modal-body" id="inspectModalBody">
+        <p class="muted">Checking live V2Track servers…</p>
+      </div>
+    </div>
+  </div>
+
   <div class="toast" id="toast" hidden></div>
 
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="pilot-sample-data.js"></script>
   <script src="pilot.js"></script>
 </body>
 </html>

@@ -13,6 +13,9 @@ export const onRequest: PagesFunction = async (context) => {
   if (normalizedPath === "/maplocate" && url.pathname !== "/MapLocate") {
     return Response.redirect(`${url.origin}/MapLocate${url.search}`, 301);
   }
+  if (normalizedPath === "/pilot" && url.pathname !== "/pilot") {
+    return Response.redirect(`${url.origin}/pilot${url.search}`, 301);
+  }
 
   // Handle preflight requests
   if (request.method === "OPTIONS") {

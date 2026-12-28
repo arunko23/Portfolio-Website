@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pilot Telemetry Compare · V2Track</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="pilot.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 17l6-6 4 4 8-8" />
+          <path d="M17 7h4v4" />
+        </svg>
+      </div>
+      <div>
+        <h1>Pilot Telemetry Compare</h1>
+        <p class="topbar-sub">V2Track CSV · Stationary-baselined Speed, ROC, Accel XYZ, Gyro XYZ &amp; Pitch / Roll / Yaw</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <span class="status-pill" id="rosterSummaryPill">Loading…</span>
+      <button type="button" class="btn btn-primary" id="openUploadBtn">+ Add Pilot CSV</button>
+      <button type="button" class="btn" id="exportCsvBtn" title="Download aligned section comparison as CSV">Export CSV</button>
+      <a href="MapLocate.html" class="btn btn-ghost">MapLocate</a>
+      <a href="fleet.html" class="btn btn-ghost">Fleet</a>
+    </div>
+  </header>
+
+  <main class="page-wrap">
+    <!-- Step 1: Roster & Upload -->
+    <section class="panel" id="rosterPanel">
+      <div class="panel-head">
+        <div>
+          <span class="step-tag">1</span>
+          <h2>Pilots &amp; Tracker CSVs</h2>
+        </div>
+        <div class="panel-head-actions">
+          <button type="button" class="btn btn-sm" id="resetSamplesBtn" title="Restore default sample CSV">Reset Default</button>
+          <button type="button" class="btn btn-sm" id="toggleDropzoneBtn">Upload / Paste CSV</button>
+        </div>
+      </div>
+
+      <div class="roster-list" id="rosterList"></div>
+
+      <div class="dropzone" id="inlineDropzone" hidden>
+        <input type="file" id="csvFileInput" accept=".csv,text/csv" multiple hidden />
+        <div class="dropzone-inner">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="17 8 12 3 7 8" />
+            <line x1="12" y1="3" x2="12" y2="15" />
+          </svg>
+          <div>
+            <strong>Drop V2Track CSV file(s) here</strong> or
+            <button type="button" class="link-btn" id="browseCsvBtn">browse your computer</button> ·
+            <button type="button" class="link-btn" id="openPasteModalBtn">paste CSV text</button>
+          </div>
+          <span class="muted small">Each CSV is stored locally in your browser (IndexedDB). Assign a pilot name per file so you can compare pilot-by-pilot.</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Step 2: Sector & Flight Selection -->
+    <section class="grid-two">
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <span class="step-tag">2</span>
+            <h2>Select Sector &amp; Flights to Compare</h2>
+          </div>
+          <label class="inline-check small">
+            <input type="checkbox" id="showAllSectorsToggle" />
+            <span>Show all sectors</span>
+          </label>
+        </div>
+
+        <div class="control-row">
+          <div class="field grow">
+            <label for="sectorSelect">Route / Sector (Takeoff → Landing)</label>
+            <select id="sectorSelect"></select>
+          </div>
+          <div class="field-actions">
+            <button type="button" class="btn btn-sm" id="selectAllFlightsBtn">All</button>
+            <button type="button" class="btn btn-sm" id="clearFlightsBtn">Clear</button>
+          </div>
+        </div>
+
+        <div class="flight-list" id="flightList"></div>
+      </div>
+
+      <!-- Step 3: Section-to-Section Picker -->
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <span class="step-tag">3</span>
+            <h2>Section-to-Section Window</h2>
+          </div>
+          <div class="segmented segmented-sm" id="alignModeGroup" role="group" aria-label="X-axis alignment mode">
+            <button type="button" data-align="pct" class="active">% Dist</button>
+            <button type="button" data-align="nm">nm</button>
+            <button type="button" data-align="time">Time</button>
+          </div>
+        </div>
+
+        <div class="control-row">
+          <div class="field grow">
+            <label for="sectionFromSelect">From Section / Waypoint</label>
+            <select id="sectionFromSelect"></select>
+          </div>
+          <div class="swap-arrow" aria-hidden="true">→</div>
+          <div class="field grow">
+            <label for="sectionToSelect">To Section / Waypoint</label>
+            <select id="sectionToSelect"></select>
+          </div>
+        </div>
+
+        <div class="preset-bar">
+          <span class="muted small">Quick slice:</span>
+          <button type="button" class="chip" data-preset="full">Full Sector</button>
+          <button type="button" class="chip" data-preset="climb">Climb Out (0–25%)</button>
+          <button type="button" class="chip" data-preset="cruise">Mid Cruise (25–75%)</button>
+          <button type="button" class="chip" data-preset="approach">Approach (75–100%)</button>
+        </div>
+
+        <div class="range-box">
+          <div class="range-labels">
+            <span id="rangeStartLabel">0%</span>
+            <span class="muted small" id="rangeMatchInfo">Waypoint match across selected flights</span>
+            <span id="rangeEndLabel">100%</span>
+          </div>
+          <div class="dual-range">
+            <div class="dual-range-track"></div>
+            <div class="dual-range-fill" id="dualRangeFill"></div>
+            <input type="range" id="rangeStartSlider" min="0" max="100" value="0" step="1" aria-label="Section start percent" />
+            <input type="range" id="rangeEndSlider" min="0" max="100" value="100" step="1" aria-label="Section end percent" />
+          </div>
+        </div>
+
+        <details class="override-details" id="manualOverrideDetails">
+          <summary>Manual per-pilot row override (optional)</summary>
+          <div class="override-body" id="manualOverrideList"></div>
+        </details>
+      </div>
+    </section>
+
+    <!-- Stationary Baseline Bar -->
+    <section class="panel baseline-panel">
+      <div class="baseline-bar">
+        <div class="baseline-title">
+          <strong>Stationary Baseline</strong>
+          <span class="muted small" id="baselineHint">Subtracts resting sensor offset from <code>Stationary</code> rows</span>
+        </div>
+
+        <div class="baseline-controls">
+          <div class="segmented" id="valueModeGroup" role="group" aria-label="Telemetry value mode">
+            <button type="button" data-mode="adjusted" class="active">Δ vs Stationary</button>
+            <button type="button" data-mode="raw">Raw Values</button>
+          </div>
+
+          <select id="baselineStatSelect" class="compact-select" aria-label="Baseline statistic">
+            <option value="median">Median baseline</option>
+            <option value="mean">Mean baseline</option>
+          </select>
+
+          <select id="baselineScopeSelect" class="compact-select" aria-label="Baseline row scope">
+            <option value="all_stationary">All Stationary stops</option>
+            <option value="nearest_stationary">Nearest stop before leg</option>
+            <option value="stationary_and_stopped">Stationary + Stopped Moving</option>
+          </select>
+
+          <label class="inline-check small">
+            <input type="checkbox" id="showNoiseBandToggle" checked />
+            <span>Show ±1σ stationary band</span>
+          </label>
+
+          <button type="button" class="btn btn-sm" id="toggleBaselineTableBtn">Baseline Table</button>
+        </div>
+      </div>
+
+      <div class="baseline-table-wrap" id="baselineTableWrap" hidden>
+        <p class="muted small" style="margin: 0 0 8px;">
+          Resting values recorded when the helicopter is stationary. Subtracting these removes mounting tilt and sensor bias so charts isolate true pilot maneuvering and vibration.
+        </p>
+        <div class="table-scroll">
+          <table class="data-table" id="baselineTable"></table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section KPI Comparison Table -->
+    <section class="panel" id="kpiPanel">
+      <div class="panel-head">
+        <div>
+          <h2>Section Summary — Pilot by Pilot</h2>
+          <p class="panel-sub" id="sectionSummarySub">Select at least one flight to inspect telemetry metrics.</p>
+        </div>
+        <div class="legend-inline" id="activePilotLegend"></div>
+      </div>
+      <div class="table-scroll">
+        <table class="data-table kpi-table" id="kpiTable"></table>
+      </div>
+    </section>
+
+    <!-- Interactive Route Map + Altitude Profile -->
+    <section class="grid-map">
+      <div class="panel map-panel">
+        <div class="panel-head">
+          <div>
+            <h2>Track &amp; Selected Section Map</h2>
+            <p class="panel-sub">Bold track = selected From → To section · Faded line = rest of sector</p>
+          </div>
+          <div class="segmented segmented-sm" id="mapLayerGroup" role="group" aria-label="Map layer">
+            <button type="button" data-layer="topo" class="active">Topo</button>
+            <button type="button" data-layer="osm">Street</button>
+            <button type="button" data-layer="svg">Track Plot</button>
+          </div>
+        </div>
+        <div class="map-container">
+          <div id="leafletMap"></div>
+          <canvas id="fallbackTrackCanvas" hidden></canvas>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>Altitude Profile (ft)</h2>
+            <p class="panel-sub" id="altProfileSub">GPS elevation across selected section</p>
+          </div>
+        </div>
+        <div class="chart-box chart-box-tall">
+          <canvas id="chartAlt"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- Chart Group Toolbar -->
+    <section class="chart-toolbar">
+      <div class="segmented" id="chartTabGroup" role="group" aria-label="Telemetry chart groups">
+        <button type="button" data-tab="all" class="active">All Telemetry</button>
+        <button type="button" data-tab="perf">Speed &amp; ROC</button>
+        <button type="button" data-tab="accel">Accel XYZ</button>
+        <button type="button" data-tab="gyro">Gyro XYZ</button>
+        <button type="button" data-tab="attitude">Pitch / Roll / Yaw</button>
+      </div>
+      <div class="chart-toolbar-right">
+        <label class="inline-check small">
+          <input type="checkbox" id="smoothToggle" />
+          <span>3-pt smoothing</span>
+        </label>
+        <label class="inline-check small">
+          <input type="checkbox" id="showPointsToggle" checked />
+          <span>Data points</span>
+        </label>
+        <button type="button" class="btn btn-sm" id="toggleExpandChartsBtn">Larger Charts</button>
+      </div>
+    </section>
+
+    <!-- Performance Charts -->
+    <section class="chart-group" data-group="perf">
+      <div class="group-header">
+        <h3>Flight Performance</h3>
+        <span class="muted small">Speed (kt) &amp; Rate of Climb (ft/min)</span>
+      </div>
+      <div class="charts-grid cols-2">
+        <div class="panel chart-card">
+          <div class="chart-card-head">
+            <h4>Speed</h4>
+            <span class="unit-badge">kt</span>
+          </div>
+          <div class="chart-box"><canvas id="chartSpeed"></canvas></div>
+        </div>
+        <div class="panel chart-card">
+          <div class="chart-card-head">
+            <h4>Rate of Climb (ROC)</h4>
+            <span class="unit-badge">ft/min</span>
+          </div>
+          <div class="chart-box"><canvas id="chartRoc"></canvas></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Accel Charts -->
+    <section class="chart-group" data-group="accel">
+      <div class="group-header">
+        <h3>Accelerometer (Accel X / Y / Z &amp; Magnitude)</h3>
+        <span class="muted small" id="accelModeLabel">Baseline-adjusted (Δg from stationary)</span>
+      </div>
+      <div class="charts-grid cols-2">
+        <div class="panel chart-card">
+          <div class="chart-card-head">
+            <h4>Accel X</h4>
+            <span class="unit-badge" data-unit="g">Δg</span>
+          </div>
+          <div class="chart-box"><canvas id="chartAccelX"></canvas></div>
+        </div>
+        <div class="panel chart-card">
+          <div class="chart-card-head">
+            <h4>Accel Y</h4>
+            <span class="unit-badge" data-unit="g">Δg</span>
+          </div>
+          <div class="chart-box"><canvas id="chartAccelY"></canvas></div>
+        </div>
+        <div class="panel chart-card">
+          <div class="chart-card-head">
+            <h4>Accel Z</h4>
+            <span class="unit-badge" data-unit="g">Δg</span>
+          </div>
+          <div class="chart-box"><canvas id="chartAccelZ"></canvas></div>
+        </div>
+        <div class="panel chart-card">
+          <div class="chart-card-head">
+            <h4>Total Accel Magnitude (√X²+Y²+Z²)</h4>
+            <span class="unit-badge" data-unit="g">Δg</span>
+          </div>
+          <div class="chart-box"><canvas id="chartAccelMag"></canvas></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Gyro Charts -->
+    <section class="chart-group" data-group="gyro">
+      <div class="group-header">
+        <h3>Gyroscope (Gyro X / Y / Z)</h3>
+        <span class="muted small" id="gyroModeLabel">Baseline-adjusted (Δ°/s from stationary)</span>
+      </div>
+      <div class="charts-grid cols-3">
+        <div class="panel chart-card">
+          <div class="chart-card-head">
+            <h4>Gyro X</h4>
+            <span class="unit-badge" data-unit="deg/s">Δ°/s</span>
+          </div>
+          <div class="chart-box"><canvas id="chartGyroX"></canvas></div>
+        </div>
+        <div class="panel chart-card">
+          <div class="chart-card-head">
+            <h4>Gyro Y</h4>
+            <span class="unit-badge" data-unit="deg/s">Δ°/s</span>
+          </div>
+          <div class="chart-box"><canvas id="chartGyroY"></canvas></div>
+        </div>
+        <div class="panel chart-card">
+          <div class="chart-card-head">
+            <h4>Gyro Z</h4>
+            <span class="unit-badge" data-unit="deg/s">Δ°/s</span>
+          </div>
+          <div class="chart-box"><canvas id="chartGyroZ"></canvas></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Attitude Charts -->
+    <section class="chart-group" data-group="attitude">
+      <div class="group-header">
+        <h3>Attitude (Pitch / Roll / Yaw)</h3>
+        <span class="muted small" id="attitudeModeLabel">Baseline-adjusted (Δ° from stationary)</span>
+      </div>
+      <div class="charts-grid cols-3">
+        <div class="panel chart-card">
+          <div class="chart-card-head">
+            <h4>Pitch</h4>
+            <span class="unit-badge" data-unit="deg">Δ°</span>
+          </div>
+          <div class="chart-box"><canvas id="chartPitch"></canvas></div>
+        </div>
+        <div class="panel chart-card">
+          <div class="chart-card-head">
+            <h4>Roll</h4>
+            <span class="unit-badge" data-unit="deg">Δ°</span>
+          </div>
+          <div class="chart-box"><canvas id="chartRoll"></canvas></div>
+        </div>
+        <div class="panel chart-card">
+          <div class="chart-card-head">
+            <h4>Yaw</h4>
+            <span class="unit-badge" data-unit="deg">Δ°</span>
+          </div>
+          <div class="chart-box"><canvas id="chartYaw"></canvas></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Raw / Adjusted Section Table -->
+    <section class="panel">
+      <details id="rawTableDetails">
+        <summary class="section-summary-toggle">
+          <span>Inspect Section Telemetry Rows</span>
+          <span class="muted small" id="rawRowCount">0 rows</span>
+        </summary>
+        <div class="raw-toolbar">
+          <input type="search" id="rawSearchInput" placeholder="Filter by pilot, position, or event…" />
+          <label class="inline-check small">
+            <input type="checkbox" id="rawCellOnlyToggle" checked />
+            <span>IMU rows only (hide blank Sat rows)</span>
+          </label>
+        </div>
+        <div class="table-scroll raw-table-scroll">
+          <table class="data-table mono-table" id="rawSectionTable"></table>
+        </div>
+      </details>
+    </section>
+  </main>
+
+  <!-- Upload / Paste CSV Modal -->
+  <div class="modal-backdrop" id="uploadModal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="uploadModalTitle">
+      <div class="modal-head">
+        <h3 id="uploadModalTitle">Add Pilot Tracker CSV</h3>
+        <button type="button" class="icon-btn" id="closeUploadModalBtn" aria-label="Close">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="modal-tabs">
+          <button type="button" class="modal-tab active" data-mtab="file">Upload CSV File(s)</button>
+          <button type="button" class="modal-tab" data-mtab="paste">Paste CSV Text</button>
+        </div>
+
+        <div id="mtabFilePane">
+          <div class="modal-drop" id="modalDropArea">
+            <input type="file" id="modalFileInput" accept=".csv,text/csv" multiple hidden />
+            <p style="margin:0 0 6px;"><strong>Select or drop V2Track CSV files</strong></p>
+            <p class="muted small" style="margin:0 0 12px;">Supports standard V2Track export columns (Time, Event, GPS Alt, ROC, Speed, Position, Lat/Lng, AccelX–Z, GyroX–Z, Pitch/Roll/Yaw).</p>
+            <button type="button" class="btn btn-primary btn-sm" id="modalBrowseBtn">Choose CSV File(s)</button>
+          </div>
+          <div id="pendingFilesList" class="pending-list"></div>
+        </div>
+
+        <div id="mtabPastePane" hidden>
+          <div class="control-row">
+            <div class="field grow">
+              <label for="pastePilotName">Pilot Name</label>
+              <input type="text" id="pastePilotName" placeholder="e.g. Capt. Sharma" />
+            </div>
+            <div class="field grow">
+              <label for="pasteAircraft">Aircraft / Reg (optional)</label>
+              <input type="text" id="pasteAircraft" placeholder="e.g. 9N-AMT" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="pasteCsvTextarea">Paste V2Track CSV content</label>
+            <textarea id="pasteCsvTextarea" rows="8" placeholder='"Time (UTC+5:45)","Event","GPS Alt (ft)","TRK (°T)","ROC (ft/min)","Speed (kt)","Position",...'></textarea>
+          </div>
+          <div class="modal-foot-inline">
+            <button type="button" class="btn btn-primary" id="importPasteBtn">Parse &amp; Add Pilot</button>
+          </div>
+        </div>
+
+        <div id="uploadErrorBox" class="error-box" hidden></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Rename Pilot Modal -->
+  <div class="modal-backdrop" id="renameModal" hidden>
+    <div class="modal-card modal-card-sm" role="dialog" aria-modal="true" aria-labelledby="renameModalTitle">
+      <div class="modal-head">
+        <h3 id="renameModalTitle">Edit Pilot Details</h3>
+        <button type="button" class="icon-btn" id="closeRenameModalBtn" aria-label="Close">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="field">
+          <label for="renamePilotInput">Pilot Name</label>
+          <input type="text" id="renamePilotInput" />
+        </div>
+        <div class="field" style="margin-top:10px;">
+          <label for="renameAircraftInput">Aircraft / Label</label>
+          <input type="text" id="renameAircraftInput" />
+        </div>
+        <div class="modal-foot-inline">
+          <button type="button" class="btn" id="cancelRenameBtn">Cancel</button>
+          <button type="button" class="btn btn-primary" id="saveRenameBtn">Save</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="pilot-sample-data.js"></script>
+  <script src="pilot.js"></script>
+</body>
+</html>

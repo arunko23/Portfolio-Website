@@ -897,20 +897,20 @@
   }
 
   // ── Build Dataset from Live V2Track API Rows ──────────────────────────────
+  // Group by aircraft FIRST so Takeoff/Cruise/Landing stay contiguous even if
+  // one point has a blank pilot name, then assign each leg its true pilot name.
   function buildDatasetsFromApiRows(apiRows) {
-    const groups = new Map();
+    const byAircraft = new Map();
     for (const raw of apiRows || []) {
-      const pilot = String(raw.pilot || 'Unassigned').trim() || 'Unassigned';
       const aircraft = String(raw.aircraft || raw.unitId || 'V2Track').trim();
-      const key = `${pilot}__${aircraft}`;
-      if (!groups.has(key)) groups.set(key, { pilot, aircraft, rows: [] });
-      groups.get(key).rows.push(raw);
+      if (!byAircraft.has(aircraft)) byAircraft.set(aircraft, []);
+      byAircraft.get(aircraft).push(raw);
     }
 
-    const out = [];
-    for (const [key, g] of groups.entries()) {
-      g.rows.sort((a, b) => (a.tsMs || 0) - (b.tsMs || 0) || (a.seq || 0) - (b.seq || 0));
-      const rows = g.rows.map((r, i) => {
+    const byPilotAircraft = new Map();
+    for (const [aircraft, rawList] of byAircraft.entries()) {
+      rawList.sort((a, b) => (a.tsMs || 0) - (b.tsMs || 0) || (a.seq || 0) - (b.seq || 0));
+      const rows = rawList.map((r, i) => {
         const accelX = r.accelX !== null && r.accelX !== undefined ? Number(r.accelX) : null;
         const accelY = r.accelY !== null && r.accelY !== undefined ? Number(r.accelY) : null;
         const accelZ = r.accelZ !== null && r.accelZ !== undefined ? Number(r.accelZ) : null;
@@ -930,6 +930,7 @@
           event: eventStr,
           eventLower: eventStr.toLowerCase(),
           tripId: r.tripId || 0,
+          pilot: String(r.pilot || 'Unassigned').trim() || 'Unassigned',
           alt: r.alt !== null && r.alt !== undefined ? Number(r.alt) : null,
           trk: r.trk !== null && r.trk !== undefined ? Number(r.trk) : null,
           roc: r.roc !== null && r.roc !== undefined ? Number(r.roc) : null,
@@ -974,30 +975,56 @@
       }
       if (curStop) stops.push(curStop);
 
-      const meta = {
-        id: `api-${key.replace(/[^a-zA-Z0-9_-]/g, '_')}`,
-        pilotName: g.pilot,
-        aircraft: g.aircraft,
-        source: 'api',
-        fileName: `Live V2Track API (${g.aircraft})`,
-      };
-      const flights = detectFlightLegs(rows, stops, meta);
-      out.push({
-        ...meta,
-        csv: '',
-        rows,
-        stationaryCount: stationaryRows.length,
-        stoppedCount: stationaryAndStoppedRows.length,
-        stops,
-        baselines: {
-          all_stationary: computeBaselineFromRows(stationaryRows.length ? stationaryRows : stationaryAndStoppedRows),
-          stationary_and_stopped: computeBaselineFromRows(stationaryAndStoppedRows.length ? stationaryAndStoppedRows : stationaryRows),
-        },
-        hasStationaryData: stationaryAndStoppedRows.length > 0,
-        flights,
-      });
+      const acLegs = detectFlightLegs(rows, stops, { id: `api-${aircraft.replace(/[^a-zA-Z0-9_-]/g, '_')}` });
+
+      for (const leg of acLegs) {
+        // Assign leg's pilot strictly from points inside this exact leg
+        const counts = new Map();
+        for (const r of leg.rows) {
+          if (r.pilot && r.pilot !== 'Unassigned') {
+            counts.set(r.pilot, (counts.get(r.pilot) || 0) + 1);
+          }
+        }
+        let legPilot = 'Unassigned';
+        let maxCnt = 0;
+        for (const [p, c] of counts.entries()) {
+          if (c > maxCnt) { maxCnt = c; legPilot = p; }
+        }
+        const key = `${legPilot}__${aircraft}`;
+        const dsId = `api-${key.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+        leg.datasetId = dsId;
+        leg.id = `${dsId}::leg${leg.legNumber}`;
+        if (!byPilotAircraft.has(key)) {
+          byPilotAircraft.set(key, {
+            id: dsId,
+            pilotName: legPilot,
+            aircraft,
+            source: 'api',
+            fileName: `Live V2Track API (${aircraft})`,
+            csv: '',
+            rows: [],
+            stationaryCount: stationaryRows.length,
+            stoppedCount: stationaryAndStoppedRows.length,
+            stops,
+            baselines: {
+              all_stationary: computeBaselineFromRows(stationaryRows.length ? stationaryRows : stationaryAndStoppedRows),
+              stationary_and_stopped: computeBaselineFromRows(stationaryAndStoppedRows.length ? stationaryAndStoppedRows : stationaryRows),
+            },
+            hasStationaryData: stationaryAndStoppedRows.length > 0,
+            flights: [],
+          });
+        }
+        const entry = byPilotAircraft.get(key);
+        entry.flights.push(leg);
+        entry.rows.push(...leg.rows);
+      }
     }
-    return out;
+
+    return Array.from(byPilotAircraft.values()).sort((a, b) => {
+      if (a.pilotName === 'Unassigned' && b.pilotName !== 'Unassigned') return 1;
+      if (b.pilotName === 'Unassigned' && a.pilotName !== 'Unassigned') return -1;
+      return a.pilotName.localeCompare(b.pilotName) || a.aircraft.localeCompare(b.aircraft);
+    });
   }
 
   // ── Rendering: Roster ──────────────────────────────────────────────────────
@@ -2641,8 +2668,9 @@
       if (!data.hasImuData && !anyUploadedImu && data.totalPoints > 0) {
         imuBanner.hidden = false;
         const rocInfo = data.apiRocCount > 0 ? `${data.apiRocCount} API ROC pts` : `${data.computedRocCount} ROC pts computed from GPS Alt Δ/Δt`;
+        const spdInfo = data.spdUnitDetected ? ` · speed unit: ${data.spdUnitDetected}` : '';
         document.getElementById('imuNoticeText').textContent =
-          `Live V2Track AFFJSON API returned ${data.totalPoints} positions (Speed, Alt, Track, Events & ${rocInfo}), but did not include Accel XYZ, Gyro XYZ, or Pitch / Roll / Yaw fields. Click "Inspect API Fields" to verify the raw payload keys, or optionally upload a CSV export to view IMU charts.`;
+          `Live V2Track AFFJSON API returned ${data.totalPoints} positions (Speed, Alt, Track, Events & ${rocInfo}${spdInfo}), but did not include Accel XYZ, Gyro XYZ, or Pitch / Roll / Yaw fields. Click "Inspect API Fields" to verify the raw payload keys, or optionally upload a CSV export to view IMU charts.`;
       } else {
         imuBanner.hidden = true;
       }

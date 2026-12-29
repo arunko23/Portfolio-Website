@@ -6095,7 +6095,10 @@
   const trafficFitBtn = document.getElementById('trafficFitBtn');
   const trafficLabelsBtn = document.getElementById('trafficLabelsBtn');
 
-  const TRAFFIC_POLL_INTERVAL_MS = 15000;
+  const TRAFFIC_POLL_INTERVAL_MS = 12000;
+  const TRAFFIC_ANIM_TICK_MS = 80; // ~12.5 FPS GeoJSON updates: silky smooth & low CPU
+  const TRAFFIC_MAX_DEAD_RECKON_SEC = 45;
+  const TRAFFIC_TRAIL_MAX_POINTS = 18;
   const TRAFFIC_DEFAULT_BOUNDS = {
     lamin: 23.0,
     lamax: 33.5,
@@ -6108,27 +6111,47 @@
   let trafficFilter = 'all'; // 'all' | 'nepal' | 'airborne'
   let trafficShowLabels = true;
   let trafficPollTimer = null;
+  let trafficAnimRafId = null;
+  let trafficLastFrameMs = 0;
+  let trafficLastGeoJsonMs = 0;
   let trafficFetching = false;
   let trafficAutoFitDone = false;
   let trafficData = null;
   let trafficEventsBound = false;
   let activeTrafficPopup = null;
   let activeTrafficHex = null;
-  let trafficLabelMarkers = [];
+  const trafficMotionMap = new Map();     // hex -> smooth kinematic state & trail
+  const trafficLabelMarkerMap = new Map(); // hex -> { marker, el }
+
+  function shortestAngleDelta(fromDeg, toDeg) {
+    return ((toDeg - fromDeg + 540) % 360) - 180;
+  }
+
+  function projectLatLng(lat, lng, trackDeg, distMeters) {
+    const rad = (trackDeg * Math.PI) / 180;
+    const cosLat = Math.max(0.2, Math.cos((lat * Math.PI) / 180));
+    return {
+      lat: lat + (distMeters * Math.cos(rad)) / 111320,
+      lng: lng + (distMeters * Math.sin(rad)) / (111320 * cosLat),
+    };
+  }
 
   function clearTrafficLabelMarkers() {
-    for (const m of trafficLabelMarkers) {
-      try { m.remove(); } catch (_) {}
+    for (const entry of trafficLabelMarkerMap.values()) {
+      try { entry.marker.remove(); } catch (_) {}
     }
-    trafficLabelMarkers = [];
+    trafficLabelMarkerMap.clear();
   }
 
   function openTrafficPopupForAircraft(acObj) {
     if (!acObj) return;
     if (activeTrafficPopup) activeTrafficPopup.remove();
     activeTrafficHex = acObj.hex;
+    const st = trafficMotionMap.get(acObj.hex);
+    const lng = st ? st.curLng : acObj.lng;
+    const lat = st ? st.curLat : acObj.lat;
     activeTrafficPopup = new maplibregl.Popup({ offset: 14, closeButton: false, maxWidth: '280px' })
-      .setLngLat([acObj.lng, acObj.lat])
+      .setLngLat([lng, lat])
       .setHTML(trafficPopupHtml(acObj))
       .addTo(map);
     activeTrafficPopup.on('close', () => {
@@ -6139,44 +6162,210 @@
     });
   }
 
-  function syncTrafficLabelMarkers() {
-    clearTrafficLabelMarkers();
-    if (!trafficVisible || !trafficShowLabels || !trafficData) return;
+  function ingestTrafficMotion(aircraftList) {
+    const nowMs = Date.now();
+    const seenHexes = new Set();
+
+    for (const ac of aircraftList) {
+      if (!ac || !ac.hex) continue;
+      seenHexes.add(ac.hex);
+      const seenAgeSec = (ac.seenSec != null && ac.seenSec >= 0) ? Math.min(ac.seenSec, 20) : 0;
+      const anchorTimeMs = nowMs - seenAgeSec * 1000;
+      const rawTrack = (ac.track != null && Number.isFinite(Number(ac.track))) ? Number(ac.track) : null;
+      const spdKt = (ac.speedKt != null && Number.isFinite(Number(ac.speedKt))) ? Number(ac.speedKt) : 0;
+      const onGround = Boolean(ac.onGround);
+
+      const existing = trafficMotionMap.get(ac.hex);
+      if (!existing) {
+        // Start slightly projected forward from anchor timestamp so first frame feels live.
+        let startLat = ac.lat;
+        let startLng = ac.lng;
+        if (!onGround && spdKt > 5 && rawTrack != null && seenAgeSec > 0) {
+          const p = projectLatLng(ac.lat, ac.lng, rawTrack, spdKt * 0.514444 * Math.min(seenAgeSec, 15));
+          startLat = p.lat;
+          startLng = p.lng;
+        }
+        const trail = [[ac.lng, ac.lat]];
+        if (Math.abs(startLat - ac.lat) > 0.0002 || Math.abs(startLng - ac.lng) > 0.0002) {
+          trail.push([startLng, startLat]);
+        }
+        trafficMotionMap.set(ac.hex, {
+          ac,
+          curLat: startLat,
+          curLng: startLng,
+          curTrack: rawTrack != null ? rawTrack : 0,
+          anchorLat: ac.lat,
+          anchorLng: ac.lng,
+          anchorTrack: rawTrack != null ? rawTrack : 0,
+          anchorTimeMs,
+          speedKt: spdKt,
+          onGround,
+          trail,
+          lastSeenMs: nowMs,
+        });
+      } else {
+        const jumpDistDeg = Math.hypot(ac.lat - existing.curLat, ac.lng - existing.curLng);
+        if (jumpDistDeg > 1.5 || (nowMs - existing.lastSeenMs) > 60000) {
+          // Far jump / reappeared after gap: reset smoothly at new spot.
+          existing.curLat = ac.lat;
+          existing.curLng = ac.lng;
+          existing.curTrack = rawTrack != null ? rawTrack : existing.curTrack;
+          existing.trail = [[ac.lng, ac.lat]];
+        } else {
+          // Keep current on-screen position (NO teleport!) and append real fix to trail.
+          const lastPt = existing.trail[existing.trail.length - 1];
+          if (!lastPt || Math.hypot(ac.lat - lastPt[1], ac.lng - lastPt[0]) > 0.003) {
+            existing.trail.push([ac.lng, ac.lat]);
+            if (existing.trail.length > TRAFFIC_TRAIL_MAX_POINTS) {
+              existing.trail.shift();
+            }
+          }
+        }
+        existing.ac = ac;
+        existing.anchorLat = ac.lat;
+        existing.anchorLng = ac.lng;
+        if (rawTrack != null) existing.anchorTrack = rawTrack;
+        existing.anchorTimeMs = anchorTimeMs;
+        existing.speedKt = spdKt;
+        existing.onGround = onGround;
+        existing.lastSeenMs = nowMs;
+      }
+    }
+
+    // Remove aircraft no longer in the latest response.
+    for (const hex of Array.from(trafficMotionMap.keys())) {
+      if (!seenHexes.has(hex)) {
+        trafficMotionMap.delete(hex);
+      }
+    }
+  }
+
+  function stepTrafficMotion(dtSec, nowMs) {
+    for (const st of trafficMotionMap.values()) {
+      const spdMps = (!st.onGround && st.speedKt > 5) ? st.speedKt * 0.514444 : 0;
+      const elapsedSec = Math.min(Math.max((nowMs - st.anchorTimeMs) / 1000, 0), TRAFFIC_MAX_DEAD_RECKON_SEC);
+
+      // 1) Dead-reckoned target position moving continuously along heading at true ground speed.
+      let targetLat = st.anchorLat;
+      let targetLng = st.anchorLng;
+      if (spdMps > 0 && elapsedSec > 0) {
+        const projected = projectLatLng(st.anchorLat, st.anchorLng, st.anchorTrack, spdMps * elapsedSec);
+        targetLat = projected.lat;
+        targetLng = projected.lng;
+      }
+
+      // 2) Smoothly turn heading across 360->0 without spinning the wrong way.
+      const hdgAlpha = 1 - Math.exp(-dtSec / 1.1);
+      st.curTrack = (st.curTrack + shortestAngleDelta(st.curTrack, st.anchorTrack) * hdgAlpha + 360) % 360;
+
+      // 3) Advance current position forward at ground speed (zero lag) + gently correct drift.
+      if (spdMps > 0 && elapsedSec < TRAFFIC_MAX_DEAD_RECKON_SEC) {
+        const moved = projectLatLng(st.curLat, st.curLng, st.curTrack, spdMps * dtSec);
+        st.curLat = moved.lat;
+        st.curLng = moved.lng;
+      }
+      const posAlpha = 1 - Math.exp(-dtSec / 1.8);
+      st.curLat += (targetLat - st.curLat) * posAlpha;
+      st.curLng += (targetLng - st.curLng) * posAlpha;
+    }
+  }
+
+  function buildTrafficTrailsGeoJson() {
+    const items = getFilteredTraffic();
+    const features = [];
+    for (const ac of items) {
+      if (ac.onGround) continue;
+      const st = trafficMotionMap.get(ac.hex);
+      if (!st) continue;
+      const coords = st.trail.length > 0 ? st.trail.slice() : [[st.anchorLng, st.anchorLat]];
+      const last = coords[coords.length - 1];
+      if (!last || Math.hypot(st.curLat - last[1], st.curLng - last[0]) > 0.0001) {
+        coords.push([st.curLng, st.curLat]);
+      }
+      if (coords.length < 2) continue;
+      features.push({
+        type: 'Feature',
+        properties: {
+          hex: ac.hex,
+          inNepal: ac.inNepal ? 1 : 0,
+        },
+        geometry: {
+          type: 'LineString',
+          coordinates: coords,
+        },
+      });
+    }
+    return { type: 'FeatureCollection', features };
+  }
+
+  function syncTrafficLabelMarkers(forceRebuild = false) {
+    if (!trafficVisible || !trafficShowLabels || !trafficData) {
+      clearTrafficLabelMarkers();
+      return;
+    }
 
     const zoom = map.getZoom();
-    // Avoid label clutter when zoomed far out; show neatly once regional/local.
     const maxLabels = zoom >= 9 ? 100 : zoom >= 7 ? 55 : zoom >= 5.5 ? 28 : 14;
     const mapBounds = map.getBounds();
-    const candidates = getFilteredTraffic().filter(ac =>
-      ac.lng >= mapBounds.getWest() &&
-      ac.lng <= mapBounds.getEast() &&
-      ac.lat >= mapBounds.getSouth() &&
-      ac.lat <= mapBounds.getNorth()
+    const candidates = getFilteredTraffic().map(ac => {
+      const st = trafficMotionMap.get(ac.hex);
+      return {
+        ac,
+        lat: st ? st.curLat : ac.lat,
+        lng: st ? st.curLng : ac.lng,
+      };
+    }).filter(item =>
+      item.lng >= mapBounds.getWest() &&
+      item.lng <= mapBounds.getEast() &&
+      item.lat >= mapBounds.getSouth() &&
+      item.lat <= mapBounds.getNorth()
     );
 
-    // Prioritize aircraft over Nepal and airborne aircraft when capping labels.
     candidates.sort((a, b) => {
-      if (a.inNepal !== b.inNepal) return a.inNepal ? -1 : 1;
-      if (a.onGround !== b.onGround) return a.onGround ? 1 : -1;
-      return (b.altFt || 0) - (a.altFt || 0);
+      if (a.ac.inNepal !== b.ac.inNepal) return a.ac.inNepal ? -1 : 1;
+      if (a.ac.onGround !== b.ac.onGround) return a.ac.onGround ? 1 : -1;
+      return (b.ac.altFt || 0) - (a.ac.altFt || 0);
     });
 
     const chosen = candidates.slice(0, maxLabels);
-    for (const ac of chosen) {
-      const el = document.createElement('div');
-      el.className = 'traffic-map-label' + (ac.inNepal ? ' is-nepal' : '');
+    const keepHexes = new Set(chosen.map(c => c.ac.hex));
+
+    // Remove labels no longer visible or beyond cap.
+    for (const [hex, entry] of Array.from(trafficLabelMarkerMap.entries())) {
+      if (!keepHexes.has(hex)) {
+        try { entry.marker.remove(); } catch (_) {}
+        trafficLabelMarkerMap.delete(hex);
+      }
+    }
+
+    for (const item of chosen) {
+      const ac = item.ac;
       const fl = (!ac.onGround && ac.altFt != null && ac.altFt >= 1000 && zoom >= 7)
         ? ` · FL${String(Math.round(ac.altFt / 100)).padStart(3, '0')}`
         : '';
-      el.textContent = `${ac.callsign || ac.hex.toUpperCase()}${fl}`;
-      el.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        openTrafficPopupForAircraft(ac);
-      });
-      const marker = new maplibregl.Marker({ element: el, anchor: 'top', offset: [0, 12] })
-        .setLngLat([ac.lng, ac.lat])
-        .addTo(map);
-      trafficLabelMarkers.push(marker);
+      const text = `${ac.callsign || ac.hex.toUpperCase()}${fl}`;
+      const existing = trafficLabelMarkerMap.get(ac.hex);
+      if (existing) {
+        existing.marker.setLngLat([item.lng, item.lat]);
+        if (forceRebuild || existing.el.textContent !== text) {
+          existing.el.textContent = text;
+          existing.el.className = 'traffic-map-label' + (ac.inNepal ? ' is-nepal' : '');
+        }
+        existing.ac = ac;
+      } else {
+        const el = document.createElement('div');
+        el.className = 'traffic-map-label' + (ac.inNepal ? ' is-nepal' : '');
+        el.textContent = text;
+        const entry = { marker: null, el, ac };
+        el.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          openTrafficPopupForAircraft(entry.ac);
+        });
+        entry.marker = new maplibregl.Marker({ element: el, anchor: 'top', offset: [0, 12] })
+          .setLngLat([item.lng, item.lat])
+          .addTo(map);
+        trafficLabelMarkerMap.set(ac.hex, entry);
+      }
     }
   }
 
@@ -6336,33 +6525,39 @@
     const items = getFilteredTraffic();
     return {
       type: 'FeatureCollection',
-      features: items.map(ac => ({
-        type: 'Feature',
-        geometry: {
-          type: 'Point',
-          coordinates: [ac.lng, ac.lat],
-        },
-        properties: {
-          hex: ac.hex,
-          callsign: ac.callsign || ac.hex.toUpperCase(),
-          registration: ac.registration || '',
-          typeCode: ac.typeCode || '',
-          isHelicopter: ac.isHelicopter ? 1 : 0,
-          altFt: ac.altFt != null ? ac.altFt : -1,
-          onGround: ac.onGround ? 1 : 0,
-          speedKt: ac.speedKt != null ? ac.speedKt : -1,
-          track: ac.track != null ? ac.track : 0,
-          verticalRateFpm: ac.verticalRateFpm != null ? ac.verticalRateFpm : '',
-          squawk: ac.squawk || '',
-          originCountry: ac.originCountry || '',
-          inNepal: ac.inNepal ? 1 : 0,
-          seenSec: ac.seenSec != null ? ac.seenSec : -1,
-          source: ac.source || '',
-          icon: getTrafficIconName(ac),
-          label: `${ac.callsign || ac.hex.toUpperCase()}${!ac.onGround && ac.altFt != null ? `\n${Math.round(ac.altFt / 100) < 100 ? '0' : ''}${Math.round(ac.altFt / 100)}` : ''}`,
-          sortKey: ac.onGround ? 0 : (ac.inNepal ? 200000 : 100000) + (ac.altFt || 0),
-        },
-      })),
+      features: items.map(ac => {
+        const st = trafficMotionMap.get(ac.hex);
+        const lng = st ? st.curLng : ac.lng;
+        const lat = st ? st.curLat : ac.lat;
+        const track = st ? st.curTrack : (ac.track != null ? ac.track : 0);
+        return {
+          type: 'Feature',
+          geometry: {
+            type: 'Point',
+            coordinates: [lng, lat],
+          },
+          properties: {
+            hex: ac.hex,
+            callsign: ac.callsign || ac.hex.toUpperCase(),
+            registration: ac.registration || '',
+            typeCode: ac.typeCode || '',
+            isHelicopter: ac.isHelicopter ? 1 : 0,
+            altFt: ac.altFt != null ? ac.altFt : -1,
+            onGround: ac.onGround ? 1 : 0,
+            speedKt: ac.speedKt != null ? ac.speedKt : -1,
+            track,
+            verticalRateFpm: ac.verticalRateFpm != null ? ac.verticalRateFpm : '',
+            squawk: ac.squawk || '',
+            originCountry: ac.originCountry || '',
+            inNepal: ac.inNepal ? 1 : 0,
+            seenSec: ac.seenSec != null ? ac.seenSec : -1,
+            source: ac.source || '',
+            icon: getTrafficIconName(ac),
+            label: `${ac.callsign || ac.hex.toUpperCase()}${!ac.onGround && ac.altFt != null ? `\n${Math.round(ac.altFt / 100) < 100 ? '0' : ''}${Math.round(ac.altFt / 100)}` : ''}`,
+            sortKey: ac.onGround ? 0 : (ac.inNepal ? 200000 : 100000) + (ac.altFt || 0),
+          },
+        };
+      }),
     };
   }
 
@@ -6426,6 +6621,30 @@
           'line-width': 1.5,
           'line-opacity': 0.55,
           'line-dasharray': [4, 3],
+        },
+      });
+    }
+
+    if (!map.getSource('traffic-trails-source')) {
+      map.addSource('traffic-trails-source', {
+        type: 'geojson',
+        data: buildTrafficTrailsGeoJson(),
+      });
+    }
+    if (!map.getLayer('traffic-trails-layer')) {
+      map.addLayer({
+        id: 'traffic-trails-layer',
+        type: 'line',
+        source: 'traffic-trails-source',
+        layout: {
+          visibility: trafficVisible ? 'visible' : 'none',
+          'line-cap': 'round',
+          'line-join': 'round',
+        },
+        paint: {
+          'line-color': ['case', ['==', ['get', 'inNepal'], 1], '#60A5FA', '#FCD34D'],
+          'line-width': ['interpolate', ['linear'], ['zoom'], 4, 1.2, 8, 2.0, 12, 2.6],
+          'line-opacity': 0.65,
         },
       });
     }
@@ -6511,26 +6730,81 @@
     }
   }
 
-  function updateTrafficLayerData() {
-    ensureTrafficLayers();
+  function pushTrafficFrameToMap(forceLabelText = false) {
     const src = map.getSource('traffic-source');
     if (src) src.setData(buildTrafficGeoJson());
+    const tSrc = map.getSource('traffic-trails-source');
+    if (tSrc) tSrc.setData(buildTrafficTrailsGeoJson());
+    syncTrafficLabelMarkers(forceLabelText);
+    if (activeTrafficHex && activeTrafficPopup && activeTrafficPopup.isOpen()) {
+      const st = trafficMotionMap.get(activeTrafficHex);
+      if (st) {
+        activeTrafficPopup.setLngLat([st.curLng, st.curLat]);
+      }
+    }
+  }
+
+  function updateTrafficLayerData() {
+    ensureTrafficLayers();
     const bSrc = map.getSource('traffic-bounds-source');
     if (bSrc) bSrc.setData(getTrafficBoundsGeoJson());
     if (map.getLayer('traffic-icons-layer')) {
       map.setLayoutProperty('traffic-icons-layer', 'visibility', trafficVisible ? 'visible' : 'none');
     }
+    if (map.getLayer('traffic-trails-layer')) {
+      map.setLayoutProperty('traffic-trails-layer', 'visibility', trafficVisible ? 'visible' : 'none');
+    }
     if (map.getLayer('traffic-bounds-line')) {
       map.setLayoutProperty('traffic-bounds-line', 'visibility', trafficVisible ? 'visible' : 'none');
     }
-    syncTrafficLabelMarkers();
+    pushTrafficFrameToMap(true);
 
-    // Keep an open popup smoothly updated on refresh.
+    // Refresh popup metadata when new server data arrives (position glides automatically).
     if (activeTrafficHex && activeTrafficPopup && activeTrafficPopup.isOpen() && trafficData) {
       const updated = trafficData.aircraft.find(item => item.hex === activeTrafficHex);
       if (updated) {
-        activeTrafficPopup.setLngLat([updated.lng, updated.lat]).setHTML(trafficPopupHtml(updated));
+        const st = trafficMotionMap.get(activeTrafficHex);
+        activeTrafficPopup
+          .setLngLat([st ? st.curLng : updated.lng, st ? st.curLat : updated.lat])
+          .setHTML(trafficPopupHtml(updated));
       }
+    }
+  }
+
+  function trafficAnimationLoop(rafTs) {
+    if (!trafficVisible || document.hidden) {
+      trafficAnimRafId = null;
+      return;
+    }
+    trafficAnimRafId = requestAnimationFrame(trafficAnimationLoop);
+    if (!trafficData) return;
+
+    const nowMs = Date.now();
+    if (!trafficLastFrameMs) {
+      trafficLastFrameMs = rafTs;
+      return;
+    }
+    if (rafTs - trafficLastGeoJsonMs < TRAFFIC_ANIM_TICK_MS) return;
+
+    const dtSec = Math.min(Math.max((rafTs - trafficLastFrameMs) / 1000, 0.01), 0.5);
+    trafficLastFrameMs = rafTs;
+    trafficLastGeoJsonMs = rafTs;
+
+    stepTrafficMotion(dtSec, nowMs);
+    pushTrafficFrameToMap(false);
+  }
+
+  function startTrafficAnimation() {
+    if (trafficAnimRafId != null) return;
+    trafficLastFrameMs = 0;
+    trafficLastGeoJsonMs = 0;
+    trafficAnimRafId = requestAnimationFrame(trafficAnimationLoop);
+  }
+
+  function stopTrafficAnimation() {
+    if (trafficAnimRafId != null) {
+      cancelAnimationFrame(trafficAnimRafId);
+      trafficAnimRafId = null;
     }
   }
 
@@ -6566,7 +6840,7 @@
       const timeStr = trafficData.updatedAt
         ? new Date(trafficData.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
         : '';
-      trafficMetaLine.textContent = `Nepal + India / Tibet / Bhutan / Bangladesh · ${srcs}${timeStr ? ` · ${timeStr}` : ''} · 15s auto`;
+      trafficMetaLine.textContent = `Nepal + India / Tibet / Bhutan / Bangladesh · ${srcs}${timeStr ? ` · ${timeStr}` : ''} · smooth live`;
     }
   }
 
@@ -6609,8 +6883,10 @@
         throw new Error(data.error || `HTTP ${res.status}`);
       }
       trafficData = data;
+      ingestTrafficMotion(Array.isArray(data.aircraft) ? data.aircraft : []);
       updateTrafficLayerData();
       renderTrafficBar();
+      if (trafficVisible && !document.hidden) startTrafficAnimation();
     } catch (err) {
       console.error('Live traffic fetch failed:', err);
       if (trafficBarStatus) {
@@ -6666,8 +6942,10 @@
       }
       loadLiveTraffic(false);
       startTrafficPolling();
+      startTrafficAnimation();
     } else {
       stopTrafficPolling();
+      stopTrafficAnimation();
       clearTrafficLabelMarkers();
       if (activeTrafficPopup) {
         activeTrafficPopup.remove();
@@ -6677,6 +6955,9 @@
       if (trafficCountEl) trafficCountEl.textContent = '';
       if (map.getLayer('traffic-icons-layer')) {
         map.setLayoutProperty('traffic-icons-layer', 'visibility', 'none');
+      }
+      if (map.getLayer('traffic-trails-layer')) {
+        map.setLayoutProperty('traffic-trails-layer', 'visibility', 'none');
       }
       if (map.getLayer('traffic-bounds-line')) {
         map.setLayoutProperty('traffic-bounds-line', 'visibility', 'none');
@@ -6724,6 +7005,9 @@
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && trafficVisible) {
       loadLiveTraffic(false);
+      startTrafficAnimation();
+    } else if (document.hidden) {
+      stopTrafficAnimation();
     }
   });
 

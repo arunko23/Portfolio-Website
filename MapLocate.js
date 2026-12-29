@@ -6593,6 +6593,10 @@
     try {
       const url = forceRefresh ? '/traffic?refresh=1' : '/traffic';
       const res = await fetch(url, { cache: 'no-store' });
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      if (!contentType.includes('application/json')) {
+        throw new Error(res.ok ? 'Traffic feed is updating — tap ↻ in a few seconds' : `Traffic endpoint HTTP ${res.status}`);
+      }
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || `HTTP ${res.status}`);

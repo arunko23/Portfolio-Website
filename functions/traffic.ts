@@ -381,7 +381,11 @@ export const onRequestGet: PagesFunction = async (context) => {
       if (cached) return cached;
     }
 
-    const [lolRes, openSkyRes] = await Promise.all([fetchAdsbLol(), fetchOpenSky()]);
+    const [lolRes, fiRes, openSkyRes] = await Promise.all([
+      fetchAdsbLol(),
+      fetchAdsbFi(),
+      fetchOpenSky(),
+    ]);
     const merged = new Map<string, TrafficAircraft>();
     const activeSources: string[] = [];
 
@@ -389,18 +393,13 @@ export const onRequestGet: PagesFunction = async (context) => {
       activeSources.push("adsb.lol");
       for (const ac of lolRes.items) mergeAircraft(merged, ac);
     }
+    if (fiRes.ok) {
+      activeSources.push("adsb.fi");
+      for (const ac of fiRes.items) mergeAircraft(merged, ac);
+    }
     if (openSkyRes.ok) {
       activeSources.push("opensky");
       for (const ac of openSkyRes.items) mergeAircraft(merged, ac);
-    }
-
-    // Fallback to adsb.fi if adsb.lol was unreachable or returned nothing.
-    if (!lolRes.ok || merged.size === 0) {
-      const fiRes = await fetchAdsbFi();
-      if (fiRes.ok) {
-        activeSources.push("adsb.fi");
-        for (const ac of fiRes.items) mergeAircraft(merged, ac);
-      }
     }
 
     if (activeSources.length === 0) {

@@ -2438,6 +2438,11 @@
   .traffic-badge.airborne { background: #DCFCE7; color: #166534; }
   .traffic-badge.ground { background: #F1F3F4; color: #5F6368; }
   .traffic-map-label {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: max-content;
+    max-width: 160px;
     background: rgba(15, 23, 42, 0.86);
     color: #fff;
     font-size: 9.5px;
@@ -2451,6 +2456,7 @@
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
     letter-spacing: 0.02em;
     font-variant-numeric: tabular-nums;
+    will-change: transform;
   }
   .traffic-map-label.is-nepal {
     background: rgba(29, 78, 216, 0.9);

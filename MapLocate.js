@@ -6350,7 +6350,7 @@
         existing.marker.setLngLat([item.lng, item.lat]);
         if (forceRebuild || existing.el.textContent !== text) {
           existing.el.textContent = text;
-          existing.el.className = 'traffic-map-label' + (ac.inNepal ? ' is-nepal' : '');
+          existing.el.classList.toggle('is-nepal', Boolean(ac.inNepal));
         }
         existing.ac = ac;
       } else {

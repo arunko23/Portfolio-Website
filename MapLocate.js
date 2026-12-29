@@ -6115,6 +6115,7 @@
   let trafficLastFrameMs = 0;
   let trafficLastGeoJsonMs = 0;
   let trafficFetching = false;
+  let trafficFailStreak = 0;
   let trafficAutoFitDone = false;
   let trafficData = null;
   let trafficEventsBound = false;
@@ -6860,14 +6861,15 @@
     );
   }
 
-  async function loadLiveTraffic(forceRefresh = false) {
+  async function loadLiveTraffic(forceRefresh = false, isRetry = false) {
     if (trafficFetching) return;
     trafficFetching = true;
     if (trafficRefreshBtn) trafficRefreshBtn.disabled = true;
+    let shouldRetry = false;
     try {
       const url = forceRefresh ? '/traffic?refresh=1' : '/traffic';
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 10000);
+      const timeoutId = setTimeout(() => controller.abort(), 9000);
       let res;
       try {
         res = await fetch(url, { cache: 'no-store', signal: controller.signal });
@@ -6876,20 +6878,31 @@
       }
       const contentType = (res.headers.get('content-type') || '').toLowerCase();
       if (!contentType.includes('application/json')) {
+        if ((res.status === 502 || res.status === 503 || res.status === 504 || res.ok) && !isRetry) {
+          shouldRetry = true;
+          throw new Error('Traffic feed is updating — retrying…');
+        }
         throw new Error(res.ok ? 'Traffic feed is updating — tap ↻ in a few seconds' : `Traffic endpoint HTTP ${res.status}`);
       }
       const data = await res.json();
       if (!res.ok) {
+        if ((res.status === 502 || res.status === 503 || res.status === 504) && !isRetry) {
+          shouldRetry = true;
+        }
         throw new Error(data.error || `HTTP ${res.status}`);
       }
+      trafficFailStreak = 0;
       trafficData = data;
       ingestTrafficMotion(Array.isArray(data.aircraft) ? data.aircraft : []);
       updateTrafficLayerData();
       renderTrafficBar();
       if (trafficVisible && !document.hidden) startTrafficAnimation();
     } catch (err) {
+      trafficFailStreak += 1;
       console.error('Live traffic fetch failed:', err);
-      if (trafficBarStatus) {
+      // If we already have live aircraft gliding on screen, swallow occasional transient blips
+      // unless they fail repeatedly.
+      if ((!trafficData || trafficFailStreak >= 3) && trafficBarStatus) {
         trafficBarStatus.classList.add('is-error');
         const msg = err && err.name === 'AbortError'
           ? 'Traffic request timed out — tap ↻ to retry'
@@ -6899,6 +6912,9 @@
     } finally {
       trafficFetching = false;
       if (trafficRefreshBtn) trafficRefreshBtn.disabled = false;
+      if (shouldRetry && trafficVisible) {
+        setTimeout(() => loadLiveTraffic(false, true), 1500);
+      }
     }
   }
 

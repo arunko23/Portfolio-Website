@@ -9,11 +9,12 @@ const BOUNDS = {
   lomax: 93.0,
 };
 
-// 3 overlapping 250 NM (~463 km) circles covering Nepal + surrounding border regions.
+// 4 overlapping 250 NM (~463 km) circles covering Nepal + surrounding border regions (N/S/E/W).
 const QUERY_CIRCLES = [
   { name: "west", lat: 28.0, lon: 79.5, dist: 250 },
   { name: "center", lat: 27.9, lon: 84.3, dist: 250 },
   { name: "east", lat: 27.0, lon: 88.8, dist: 250 },
+  { name: "north", lat: 30.5, lon: 84.3, dist: 250 },
 ] as const;
 
 // Approximate Nepal border polygon [lng, lat] for counting aircraft over Nepal.
@@ -367,9 +368,9 @@ export const onRequestGet: PagesFunction = async (context) => {
     const url = new URL(request.url);
     const forceRefresh = url.searchParams.get("refresh") === "1";
 
-    // Edge cache for 20s to keep live updates crisp while avoiding upstream rate limits.
+    // Edge cache for 15s to keep live updates crisp while avoiding upstream rate limits.
     const cacheUrl = new URL(request.url);
-    cacheUrl.search = "?v=2";
+    cacheUrl.search = "?v=3";
     const cacheKey = new Request(cacheUrl.toString(), { method: "GET" });
     const cache = (caches as unknown as { default?: Cache }).default;
 
@@ -378,13 +379,10 @@ export const onRequestGet: PagesFunction = async (context) => {
       return cached;
     }
 
-    // Keep total simultaneous outbound requests at 5 (below Cloudflare Workers' 6-connection limit)
-    // so slow upstreams cannot stall the worker into a 502 Bad Gateway.
-    const [lolRes, fiCenterRes, openSkyRes] = await Promise.all([
-      fetchAdsbLol(),
-      fetchAdsbFiCircle(27.9, 84.3, 250),
-      fetchOpenSky(),
-    ]);
+    // Primary fast feed: adsb.lol (4 parallel calls, safely under Cloudflare's 6-connection limit).
+    // adsb.fi returns HTTP 403 and OpenSky times out on Cloudflare Worker IPs, so calling them on
+    // every request only caused 4-8s stalls and intermittent 502s.
+    const lolRes = await fetchAdsbLol();
 
     const merged = new Map<string, TrafficAircraft>();
     const activeSources: string[] = [];
@@ -397,31 +395,23 @@ export const onRequestGet: PagesFunction = async (context) => {
       feedErrors["adsb.lol"] = lolRes.error;
     }
 
-    if (fiCenterRes.ok) {
-      activeSources.push("adsb.fi");
-      for (const ac of fiCenterRes.items) mergeAircraft(merged, ac);
-    } else if (fiCenterRes.error) {
-      feedErrors["adsb.fi"] = fiCenterRes.error;
-    }
-
-    if (openSkyRes.ok) {
-      activeSources.push("opensky");
-      for (const ac of openSkyRes.items) mergeAircraft(merged, ac);
-    } else if (openSkyRes.error) {
-      feedErrors["opensky"] = openSkyRes.error;
-    }
-
-    // If adsb.lol failed entirely, widen adsb.fi fallback to west + east (only 2 quick calls).
+    // Fallback to adsb.fi / OpenSky only if adsb.lol failed completely.
     if (!lolRes.ok) {
-      const [fiWest, fiEast] = await Promise.all([
-        fetchAdsbFiCircle(28.0, 79.5, 250),
-        fetchAdsbFiCircle(27.0, 88.8, 250),
+      const [fiCenter, osRes] = await Promise.all([
+        fetchAdsbFiCircle(27.9, 84.3, 250),
+        fetchOpenSky(),
       ]);
-      for (const r of [fiWest, fiEast]) {
-        if (r.ok) {
-          if (!activeSources.includes("adsb.fi")) activeSources.push("adsb.fi");
-          for (const ac of r.items) mergeAircraft(merged, ac);
-        }
+      if (fiCenter.ok) {
+        activeSources.push("adsb.fi");
+        for (const ac of fiCenter.items) mergeAircraft(merged, ac);
+      } else if (fiCenter.error) {
+        feedErrors["adsb.fi"] = fiCenter.error;
+      }
+      if (osRes.ok) {
+        activeSources.push("opensky");
+        for (const ac of osRes.items) mergeAircraft(merged, ac);
+      } else if (osRes.error) {
+        feedErrors["opensky"] = osRes.error;
       }
     }
 

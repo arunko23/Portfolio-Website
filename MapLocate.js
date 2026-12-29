@@ -6592,7 +6592,14 @@
     if (trafficRefreshBtn) trafficRefreshBtn.disabled = true;
     try {
       const url = forceRefresh ? '/traffic?refresh=1' : '/traffic';
-      const res = await fetch(url, { cache: 'no-store' });
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 10000);
+      let res;
+      try {
+        res = await fetch(url, { cache: 'no-store', signal: controller.signal });
+      } finally {
+        clearTimeout(timeoutId);
+      }
       const contentType = (res.headers.get('content-type') || '').toLowerCase();
       if (!contentType.includes('application/json')) {
         throw new Error(res.ok ? 'Traffic feed is updating — tap ↻ in a few seconds' : `Traffic endpoint HTTP ${res.status}`);
@@ -6608,7 +6615,10 @@
       console.error('Live traffic fetch failed:', err);
       if (trafficBarStatus) {
         trafficBarStatus.classList.add('is-error');
-        trafficBarStatus.textContent = '⚠️ ' + (err.message || 'Could not load live aircraft');
+        const msg = err && err.name === 'AbortError'
+          ? 'Traffic request timed out — tap ↻ to retry'
+          : (err.message || 'Could not load live aircraft');
+        trafficBarStatus.textContent = '⚠️ ' + msg;
       }
     } finally {
       trafficFetching = false;

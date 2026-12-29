@@ -884,6 +884,10 @@
       openBirdStrikeForm();
       return;
     }
+    if (trafficVisible && map.getLayer('traffic-icons-layer')) {
+      const trafficHits = map.queryRenderedFeatures(e.point, { layers: ['traffic-icons-layer'] });
+      if (trafficHits && trafficHits.length > 0) return;
+    }
     placeTempMarker(e.lngLat, 'Log a hazard or bird strike here?');
   });
 
@@ -6075,5 +6079,645 @@
     const deepZoom = parseFloat(urlParams.get('zoom')) || 14;
     if (!isNaN(deepLat) && !isNaN(deepLng)) {
       map.flyTo({ center: [deepLng, deepLat], zoom: deepZoom, duration: 1200 });
+    }
+  });
+
+  // ── LIVE PUBLIC AIRCRAFT (ADS-B: Nepal + Surrounding India / N / S / E / W) ──
+  const trafficToggleBtn = document.getElementById('trafficToggleBtn');
+  const trafficBtnBadge = document.getElementById('trafficBtnBadge');
+  const trafficCountEl = document.getElementById('trafficCount');
+  const trafficFloatingBar = document.getElementById('trafficFloatingBar');
+  const trafficBarStatus = document.getElementById('trafficBarStatus');
+  const trafficMetaLine = document.getElementById('trafficMetaLine');
+  const trafficRefreshBtn = document.getElementById('trafficRefreshBtn');
+  const trafficBarMinBtn = document.getElementById('trafficBarMinBtn');
+  const trafficBarCloseBtn = document.getElementById('trafficBarCloseBtn');
+  const trafficFitBtn = document.getElementById('trafficFitBtn');
+  const trafficLabelsBtn = document.getElementById('trafficLabelsBtn');
+
+  const TRAFFIC_POLL_INTERVAL_MS = 15000;
+  const TRAFFIC_DEFAULT_BOUNDS = {
+    lamin: 23.0,
+    lamax: 33.5,
+    lomin: 75.5,
+    lomax: 93.0,
+  };
+
+  let trafficVisible = false;
+  let trafficMinimized = false;
+  let trafficFilter = 'all'; // 'all' | 'nepal' | 'airborne'
+  let trafficShowLabels = true;
+  let trafficPollTimer = null;
+  let trafficFetching = false;
+  let trafficAutoFitDone = false;
+  let trafficData = null;
+  let trafficEventsBound = false;
+  let activeTrafficPopup = null;
+  let activeTrafficHex = null;
+  let trafficLabelMarkers = [];
+
+  function clearTrafficLabelMarkers() {
+    for (const m of trafficLabelMarkers) {
+      try { m.remove(); } catch (_) {}
+    }
+    trafficLabelMarkers = [];
+  }
+
+  function openTrafficPopupForAircraft(acObj) {
+    if (!acObj) return;
+    if (activeTrafficPopup) activeTrafficPopup.remove();
+    activeTrafficHex = acObj.hex;
+    activeTrafficPopup = new maplibregl.Popup({ offset: 14, closeButton: false, maxWidth: '280px' })
+      .setLngLat([acObj.lng, acObj.lat])
+      .setHTML(trafficPopupHtml(acObj))
+      .addTo(map);
+    activeTrafficPopup.on('close', () => {
+      if (activeTrafficHex === acObj.hex) {
+        activeTrafficHex = null;
+        activeTrafficPopup = null;
+      }
+    });
+  }
+
+  function syncTrafficLabelMarkers() {
+    clearTrafficLabelMarkers();
+    if (!trafficVisible || !trafficShowLabels || !trafficData) return;
+
+    const zoom = map.getZoom();
+    // Avoid label clutter when zoomed far out; show neatly once regional/local.
+    const maxLabels = zoom >= 9 ? 100 : zoom >= 7 ? 55 : zoom >= 5.5 ? 28 : 14;
+    const mapBounds = map.getBounds();
+    const candidates = getFilteredTraffic().filter(ac =>
+      ac.lng >= mapBounds.getWest() &&
+      ac.lng <= mapBounds.getEast() &&
+      ac.lat >= mapBounds.getSouth() &&
+      ac.lat <= mapBounds.getNorth()
+    );
+
+    // Prioritize aircraft over Nepal and airborne aircraft when capping labels.
+    candidates.sort((a, b) => {
+      if (a.inNepal !== b.inNepal) return a.inNepal ? -1 : 1;
+      if (a.onGround !== b.onGround) return a.onGround ? 1 : -1;
+      return (b.altFt || 0) - (a.altFt || 0);
+    });
+
+    const chosen = candidates.slice(0, maxLabels);
+    for (const ac of chosen) {
+      const el = document.createElement('div');
+      el.className = 'traffic-map-label' + (ac.inNepal ? ' is-nepal' : '');
+      const fl = (!ac.onGround && ac.altFt != null && ac.altFt >= 1000 && zoom >= 7)
+        ? ` · FL${String(Math.round(ac.altFt / 100)).padStart(3, '0')}`
+        : '';
+      el.textContent = `${ac.callsign || ac.hex.toUpperCase()}${fl}`;
+      el.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        openTrafficPopupForAircraft(ac);
+      });
+      const marker = new maplibregl.Marker({ element: el, anchor: 'top', offset: [0, 12] })
+        .setLngLat([ac.lng, ac.lat])
+        .addTo(map);
+      trafficLabelMarkers.push(marker);
+    }
+  }
+
+  function makePlaneIconCanvas(fillHex, strokeHex) {
+    const size = 64;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    ctx.translate(size / 2, size / 2);
+    ctx.fillStyle = fillHex;
+    ctx.strokeStyle = strokeHex;
+    ctx.lineWidth = 3.2;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    // Crisp top-down airliner silhouette pointing North (0 deg)
+    ctx.beginPath();
+    ctx.moveTo(0, -25);          // nose
+    ctx.lineTo(3.6, -15);
+    ctx.lineTo(3.6, -6);
+    ctx.lineTo(24, 5.5);         // right wing tip
+    ctx.lineTo(24, 10.5);
+    ctx.lineTo(3.6, 5.5);
+    ctx.lineTo(3.2, 16.5);
+    ctx.lineTo(11, 22);          // right tailplane
+    ctx.lineTo(11, 25.5);
+    ctx.lineTo(0, 22.5);
+    ctx.lineTo(-11, 25.5);       // left tailplane
+    ctx.lineTo(-11, 22);
+    ctx.lineTo(-3.2, 16.5);
+    ctx.lineTo(-3.6, 5.5);
+    ctx.lineTo(-24, 10.5);       // left wing tip
+    ctx.lineTo(-24, 5.5);
+    ctx.lineTo(-3.6, -6);
+    ctx.lineTo(-3.6, -15);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    return ctx.getImageData(0, 0, size, size);
+  }
+
+  function makeHeliIconCanvas(fillHex, strokeHex) {
+    const size = 64;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    ctx.translate(size / 2, size / 2);
+
+    // Body
+    ctx.fillStyle = fillHex;
+    ctx.strokeStyle = strokeHex;
+    ctx.lineWidth = 3;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.ellipse(0, -4, 8, 12, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Tail boom + stabilizer
+    ctx.beginPath();
+    ctx.moveTo(0, 8);
+    ctx.lineTo(0, 24);
+    ctx.moveTo(-8, 22);
+    ctx.lineTo(8, 22);
+    ctx.strokeStyle = strokeHex;
+    ctx.lineWidth = 7;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+    ctx.strokeStyle = fillHex;
+    ctx.lineWidth = 3.5;
+    ctx.stroke();
+
+    // Main rotor X
+    ctx.save();
+    ctx.translate(0, -4);
+    for (const ang of [Math.PI / 4, -Math.PI / 4]) {
+      ctx.save();
+      ctx.rotate(ang);
+      ctx.beginPath();
+      ctx.moveTo(-21, 0);
+      ctx.lineTo(21, 0);
+      ctx.strokeStyle = strokeHex;
+      ctx.lineWidth = 6.5;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+      ctx.strokeStyle = fillHex;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+
+    return ctx.getImageData(0, 0, size, size);
+  }
+
+  function ensureTrafficIcons() {
+    const defs = [
+      ['traffic-plane-high', () => makePlaneIconCanvas('#F5B400', '#1F2937')],
+      ['traffic-plane-mid', () => makePlaneIconCanvas('#22C55E', '#14532D')],
+      ['traffic-plane-low', () => makePlaneIconCanvas('#0EA5E9', '#0C4A6E')],
+      ['traffic-plane-ground', () => makePlaneIconCanvas('#9AA0A6', '#374151')],
+      ['traffic-heli-air', () => makeHeliIconCanvas('#F97316', '#431407')],
+      ['traffic-heli-ground', () => makeHeliIconCanvas('#9AA0A6', '#374151')],
+    ];
+    for (const [id, factory] of defs) {
+      if (!map.hasImage(id)) {
+        map.addImage(id, factory(), { pixelRatio: 2 });
+      }
+    }
+  }
+
+  function getTrafficIconName(ac) {
+    if (ac.isHelicopter) {
+      return ac.onGround ? 'traffic-heli-ground' : 'traffic-heli-air';
+    }
+    if (ac.onGround) return 'traffic-plane-ground';
+    const alt = ac.altFt != null ? ac.altFt : 0;
+    if (alt >= 25000) return 'traffic-plane-high';
+    if (alt >= 10000) return 'traffic-plane-mid';
+    return 'traffic-plane-low';
+  }
+
+  function getTrafficBoundsGeoJson() {
+    const b = (trafficData && trafficData.bounds) || TRAFFIC_DEFAULT_BOUNDS;
+    return {
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          properties: {},
+          geometry: {
+            type: 'LineString',
+            coordinates: [
+              [b.lomin, b.lamin],
+              [b.lomax, b.lamin],
+              [b.lomax, b.lamax],
+              [b.lomin, b.lamax],
+              [b.lomin, b.lamin],
+            ],
+          },
+        },
+      ],
+    };
+  }
+
+  function getFilteredTraffic() {
+    const list = (trafficData && Array.isArray(trafficData.aircraft)) ? trafficData.aircraft : [];
+    if (trafficFilter === 'nepal') return list.filter(ac => ac.inNepal);
+    if (trafficFilter === 'airborne') return list.filter(ac => !ac.onGround);
+    return list;
+  }
+
+  function buildTrafficGeoJson() {
+    const items = getFilteredTraffic();
+    return {
+      type: 'FeatureCollection',
+      features: items.map(ac => ({
+        type: 'Feature',
+        geometry: {
+          type: 'Point',
+          coordinates: [ac.lng, ac.lat],
+        },
+        properties: {
+          hex: ac.hex,
+          callsign: ac.callsign || ac.hex.toUpperCase(),
+          registration: ac.registration || '',
+          typeCode: ac.typeCode || '',
+          isHelicopter: ac.isHelicopter ? 1 : 0,
+          altFt: ac.altFt != null ? ac.altFt : -1,
+          onGround: ac.onGround ? 1 : 0,
+          speedKt: ac.speedKt != null ? ac.speedKt : -1,
+          track: ac.track != null ? ac.track : 0,
+          verticalRateFpm: ac.verticalRateFpm != null ? ac.verticalRateFpm : '',
+          squawk: ac.squawk || '',
+          originCountry: ac.originCountry || '',
+          inNepal: ac.inNepal ? 1 : 0,
+          seenSec: ac.seenSec != null ? ac.seenSec : -1,
+          source: ac.source || '',
+          icon: getTrafficIconName(ac),
+          label: `${ac.callsign || ac.hex.toUpperCase()}${!ac.onGround && ac.altFt != null ? `\n${Math.round(ac.altFt / 100) < 100 ? '0' : ''}${Math.round(ac.altFt / 100)}` : ''}`,
+          sortKey: ac.onGround ? 0 : (ac.inNepal ? 200000 : 100000) + (ac.altFt || 0),
+        },
+      })),
+    };
+  }
+
+  function trafficPopupHtml(ac) {
+    const altFt = ac.altFt != null && ac.altFt >= 0 ? Math.round(ac.altFt) : null;
+    const altM = altFt != null ? Math.round(altFt * 0.3048) : null;
+    const spdKt = ac.speedKt != null && ac.speedKt >= 0 ? Math.round(ac.speedKt) : null;
+    const spdKmh = spdKt != null ? Math.round(spdKt * 1.852) : null;
+    const vr = ac.verticalRateFpm !== '' && ac.verticalRateFpm != null ? Number(ac.verticalRateFpm) : null;
+    let vrText = '—';
+    if (vr != null && Number.isFinite(vr)) {
+      if (vr > 150) vrText = `↑ +${vr.toLocaleString()} fpm`;
+      else if (vr < -150) vrText = `↓ ${vr.toLocaleString()} fpm`;
+      else vrText = `→ Level (${vr} fpm)`;
+    }
+    const seen = ac.seenSec != null && ac.seenSec >= 0 ? `${ac.seenSec}s ago` : 'Live';
+    const metaParts = [ac.registration, ac.typeCode].filter(Boolean).join(' · ');
+
+    return `
+      <div class="pop-wrap">
+        <button type="button" class="pop-close" onclick="this.closest('.maplibregl-popup').remove()" title="Close">✕</button>
+        <p class="pop-title" style="font-size:15px; margin-bottom:2px;">
+          ${ac.isHelicopter ? '🚁' : '✈️'} ${escapeHtml(ac.callsign || ac.hex.toUpperCase())}
+          <span class="traffic-badge ${ac.inNepal ? 'nepal' : 'region'}">${ac.inNepal ? 'Nepal' : 'Region'}</span>
+          <span class="traffic-badge ${ac.onGround ? 'ground' : 'airborne'}">${ac.onGround ? 'Ground' : 'Airborne'}</span>
+        </p>
+        <p class="pop-coords-inline">
+          ${metaParts ? `${escapeHtml(metaParts)} · ` : ''}ICAO ${escapeHtml(String(ac.hex).toUpperCase())}
+        </p>
+        <div class="pop-row"><span class="pop-label">Position</span><span class="pop-val">${Number(ac.lat).toFixed(4)}, ${Number(ac.lng).toFixed(4)}</span></div>
+        <div class="pop-row"><span class="pop-label">Altitude</span><span class="pop-val">${ac.onGround ? 'On ground' : (altFt != null ? `${altFt.toLocaleString()} ft (${altM.toLocaleString()} m)` : '—')}</span></div>
+        <div class="pop-row"><span class="pop-label">Speed</span><span class="pop-val">${spdKt != null ? `${spdKt} kt (${spdKmh} km/h)` : '—'}</span></div>
+        <div class="pop-row"><span class="pop-label">Heading</span><span class="pop-val">${ac.track != null ? `${Math.round(ac.track)}°` : '—'}</span></div>
+        <div class="pop-row"><span class="pop-label">Vertical rate</span><span class="pop-val">${escapeHtml(vrText)}</span></div>
+        ${ac.squawk ? `<div class="pop-row"><span class="pop-label">Squawk</span><span class="pop-val">${escapeHtml(String(ac.squawk))}</span></div>` : ''}
+        ${ac.originCountry ? `<div class="pop-row"><span class="pop-label">Origin</span><span class="pop-val">${escapeHtml(String(ac.originCountry))}</span></div>` : ''}
+        <div class="pop-row"><span class="pop-label">Updated</span><span class="pop-val">${escapeHtml(seen)}${ac.source ? ` · ${escapeHtml(String(ac.source))}` : ''}</span></div>
+      </div>
+    `;
+  }
+
+  function ensureTrafficLayers() {
+    ensureTrafficIcons();
+
+    if (!map.getSource('traffic-bounds-source')) {
+      map.addSource('traffic-bounds-source', {
+        type: 'geojson',
+        data: getTrafficBoundsGeoJson(),
+      });
+    }
+    if (!map.getLayer('traffic-bounds-line')) {
+      map.addLayer({
+        id: 'traffic-bounds-line',
+        type: 'line',
+        source: 'traffic-bounds-source',
+        layout: {
+          visibility: trafficVisible ? 'visible' : 'none',
+        },
+        paint: {
+          'line-color': '#1A73E8',
+          'line-width': 1.5,
+          'line-opacity': 0.55,
+          'line-dasharray': [4, 3],
+        },
+      });
+    }
+
+    if (!map.getSource('traffic-source')) {
+      map.addSource('traffic-source', {
+        type: 'geojson',
+        data: buildTrafficGeoJson(),
+      });
+    }
+
+    if (!map.getLayer('traffic-icons-layer')) {
+      map.addLayer({
+        id: 'traffic-icons-layer',
+        type: 'symbol',
+        source: 'traffic-source',
+        layout: {
+          visibility: trafficVisible ? 'visible' : 'none',
+          'icon-image': ['get', 'icon'],
+          'icon-size': [
+            'interpolate', ['linear'], ['zoom'],
+            4, 0.52,
+            7, 0.72,
+            10, 0.92,
+            13, 1.08,
+          ],
+          'icon-rotate': ['get', 'track'],
+          'icon-rotation-alignment': 'map',
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true,
+          'symbol-sort-key': ['get', 'sortKey'],
+        },
+        paint: {
+          'icon-opacity': 0.98,
+        },
+      });
+    }
+
+    if (!trafficEventsBound) {
+      trafficEventsBound = true;
+      map.on('mouseenter', 'traffic-icons-layer', () => {
+        map.getCanvas().style.cursor = 'pointer';
+      });
+      map.on('mouseleave', 'traffic-icons-layer', () => {
+        map.getCanvas().style.cursor = '';
+      });
+      map.on('click', 'traffic-icons-layer', (e) => {
+        if (!trafficVisible) return;
+        const feat = e.features && e.features[0];
+        if (!feat) return;
+        const p = feat.properties || {};
+        const coords = feat.geometry && feat.geometry.coordinates;
+        if (!coords) return;
+
+        // Prevent the map click handler from opening the "log hazard" modal.
+        if (e.originalEvent) e.originalEvent.stopPropagation();
+
+        const liveAc = (trafficData && Array.isArray(trafficData.aircraft))
+          ? trafficData.aircraft.find(item => item.hex === p.hex)
+          : null;
+        const acObj = liveAc || {
+          hex: p.hex,
+          callsign: p.callsign,
+          registration: p.registration || null,
+          typeCode: p.typeCode || null,
+          isHelicopter: Boolean(Number(p.isHelicopter)),
+          lat: coords[1],
+          lng: coords[0],
+          altFt: p.altFt >= 0 ? Number(p.altFt) : null,
+          onGround: Boolean(Number(p.onGround)),
+          speedKt: p.speedKt >= 0 ? Number(p.speedKt) : null,
+          track: Number(p.track),
+          verticalRateFpm: p.verticalRateFpm,
+          squawk: p.squawk || null,
+          originCountry: p.originCountry || null,
+          inNepal: Boolean(Number(p.inNepal)),
+          seenSec: p.seenSec >= 0 ? Number(p.seenSec) : null,
+          source: p.source || '',
+        };
+
+        openTrafficPopupForAircraft(acObj);
+      });
+    }
+  }
+
+  function updateTrafficLayerData() {
+    ensureTrafficLayers();
+    const src = map.getSource('traffic-source');
+    if (src) src.setData(buildTrafficGeoJson());
+    const bSrc = map.getSource('traffic-bounds-source');
+    if (bSrc) bSrc.setData(getTrafficBoundsGeoJson());
+    if (map.getLayer('traffic-icons-layer')) {
+      map.setLayoutProperty('traffic-icons-layer', 'visibility', trafficVisible ? 'visible' : 'none');
+    }
+    if (map.getLayer('traffic-bounds-line')) {
+      map.setLayoutProperty('traffic-bounds-line', 'visibility', trafficVisible ? 'visible' : 'none');
+    }
+    syncTrafficLabelMarkers();
+
+    // Keep an open popup smoothly updated on refresh.
+    if (activeTrafficHex && activeTrafficPopup && activeTrafficPopup.isOpen() && trafficData) {
+      const updated = trafficData.aircraft.find(item => item.hex === activeTrafficHex);
+      if (updated) {
+        activeTrafficPopup.setLngLat([updated.lng, updated.lat]).setHTML(trafficPopupHtml(updated));
+      }
+    }
+  }
+
+  function renderTrafficBar() {
+    if (!trafficBarStatus) return;
+    if (!trafficData) {
+      trafficBarStatus.textContent = '✈️ Loading live aircraft…';
+      return;
+    }
+    const total = trafficData.totalCount || 0;
+    const nepal = trafficData.nepalCount || 0;
+    const shown = getFilteredTraffic().length;
+    trafficBarStatus.classList.remove('is-error');
+    if (trafficFilter === 'all') {
+      trafficBarStatus.textContent = `✈️ ${total} aircraft (${nepal} over Nepal)`;
+    } else if (trafficFilter === 'nepal') {
+      trafficBarStatus.textContent = `✈️ ${shown} over Nepal (${total} in region)`;
+    } else {
+      trafficBarStatus.textContent = `✈️ ${shown} airborne (${nepal} over Nepal)`;
+    }
+
+    if (trafficBtnBadge) {
+      trafficBtnBadge.textContent = String(total);
+      trafficBtnBadge.style.display = trafficVisible || total > 0 ? 'inline-flex' : 'none';
+    }
+    if (trafficCountEl) {
+      trafficCountEl.textContent = trafficVisible ? `${total} air traffic` : '';
+    }
+    if (trafficMetaLine) {
+      const srcs = Array.isArray(trafficData.sources) && trafficData.sources.length
+        ? trafficData.sources.join(' + ')
+        : 'ADS-B';
+      const timeStr = trafficData.updatedAt
+        ? new Date(trafficData.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+        : '';
+      trafficMetaLine.textContent = `Nepal + India / Tibet / Bhutan / Bangladesh · ${srcs}${timeStr ? ` · ${timeStr}` : ''} · 15s auto`;
+    }
+  }
+
+  function fitTrafficRegion() {
+    const b = (trafficData && trafficData.bounds) || TRAFFIC_DEFAULT_BOUNDS;
+    map.fitBounds(
+      [[b.lomin, b.lamin], [b.lomax, b.lamax]],
+      {
+        padding: {
+          top: 70,
+          bottom: 40,
+          left: window.innerWidth > MOBILE_BREAKPOINT ? 410 : 18,
+          right: 18,
+        },
+        duration: 750,
+      }
+    );
+  }
+
+  async function loadLiveTraffic(forceRefresh = false) {
+    if (trafficFetching) return;
+    trafficFetching = true;
+    if (trafficRefreshBtn) trafficRefreshBtn.disabled = true;
+    try {
+      const url = forceRefresh ? '/traffic?refresh=1' : '/traffic';
+      const res = await fetch(url, { cache: 'no-store' });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || `HTTP ${res.status}`);
+      }
+      trafficData = data;
+      updateTrafficLayerData();
+      renderTrafficBar();
+    } catch (err) {
+      console.error('Live traffic fetch failed:', err);
+      if (trafficBarStatus) {
+        trafficBarStatus.classList.add('is-error');
+        trafficBarStatus.textContent = '⚠️ ' + (err.message || 'Could not load live aircraft');
+      }
+    } finally {
+      trafficFetching = false;
+      if (trafficRefreshBtn) trafficRefreshBtn.disabled = false;
+    }
+  }
+
+  function startTrafficPolling() {
+    if (trafficPollTimer) return;
+    trafficPollTimer = setInterval(() => {
+      if (trafficVisible && !document.hidden) {
+        loadLiveTraffic(false);
+      }
+    }, TRAFFIC_POLL_INTERVAL_MS);
+  }
+
+  function stopTrafficPolling() {
+    if (trafficPollTimer) {
+      clearInterval(trafficPollTimer);
+      trafficPollTimer = null;
+    }
+  }
+
+  function setTrafficMinimized(min) {
+    trafficMinimized = Boolean(min);
+    if (trafficFloatingBar) trafficFloatingBar.classList.toggle('is-minimized', trafficMinimized);
+    if (trafficBarMinBtn) {
+      trafficBarMinBtn.textContent = trafficMinimized ? '+' : '−';
+      trafficBarMinBtn.title = trafficMinimized ? 'Expand' : 'Minimize';
+    }
+  }
+
+  function setTrafficVisible(show) {
+    trafficVisible = Boolean(show);
+    if (trafficToggleBtn) trafficToggleBtn.classList.toggle('active', trafficVisible);
+    if (trafficFloatingBar) trafficFloatingBar.style.display = trafficVisible ? 'flex' : 'none';
+    if (trafficVisible) {
+      setTrafficMinimized(false);
+      if (window.innerWidth <= MOBILE_BREAKPOINT) setPanelOpen(false);
+      ensureTrafficLayers();
+      updateTrafficLayerData();
+      if (!trafficAutoFitDone) {
+        trafficAutoFitDone = true;
+        fitTrafficRegion();
+      }
+      loadLiveTraffic(false);
+      startTrafficPolling();
+    } else {
+      stopTrafficPolling();
+      clearTrafficLabelMarkers();
+      if (activeTrafficPopup) {
+        activeTrafficPopup.remove();
+        activeTrafficPopup = null;
+        activeTrafficHex = null;
+      }
+      if (trafficCountEl) trafficCountEl.textContent = '';
+      if (map.getLayer('traffic-icons-layer')) {
+        map.setLayoutProperty('traffic-icons-layer', 'visibility', 'none');
+      }
+      if (map.getLayer('traffic-bounds-line')) {
+        map.setLayoutProperty('traffic-bounds-line', 'visibility', 'none');
+      }
+    }
+  }
+
+  if (trafficToggleBtn) {
+    trafficToggleBtn.addEventListener('click', () => setTrafficVisible(!trafficVisible));
+  }
+  if (trafficBarCloseBtn) {
+    trafficBarCloseBtn.addEventListener('click', () => setTrafficVisible(false));
+  }
+  if (trafficBarMinBtn) {
+    trafficBarMinBtn.addEventListener('click', () => setTrafficMinimized(!trafficMinimized));
+  }
+  if (trafficBarStatus) {
+    trafficBarStatus.addEventListener('click', () => setTrafficMinimized(!trafficMinimized));
+  }
+  if (trafficRefreshBtn) {
+    trafficRefreshBtn.addEventListener('click', () => loadLiveTraffic(true));
+  }
+  if (trafficFitBtn) {
+    trafficFitBtn.addEventListener('click', () => fitTrafficRegion());
+  }
+  if (trafficLabelsBtn) {
+    trafficLabelsBtn.addEventListener('click', () => {
+      trafficShowLabels = !trafficShowLabels;
+      trafficLabelsBtn.classList.toggle('active', trafficShowLabels);
+      syncTrafficLabelMarkers();
+    });
+  }
+  map.on('moveend', () => {
+    if (trafficVisible) syncTrafficLabelMarkers();
+  });
+  document.querySelectorAll('button[data-traffic-filter]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      trafficFilter = btn.getAttribute('data-traffic-filter') || 'all';
+      document.querySelectorAll('button[data-traffic-filter]').forEach(b => b.classList.toggle('active', b === btn));
+      updateTrafficLayerData();
+      renderTrafficBar();
+    });
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && trafficVisible) {
+      loadLiveTraffic(false);
+    }
+  });
+
+  map.on('styledata', () => {
+    if (trafficVisible || map.getSource('traffic-source')) {
+      setTimeout(() => {
+        ensureTrafficLayers();
+        updateTrafficLayerData();
+      }, 60);
     }
   });

@@ -6095,7 +6095,7 @@
   const trafficFitBtn = document.getElementById('trafficFitBtn');
   const trafficLabelsBtn = document.getElementById('trafficLabelsBtn');
 
-  const TRAFFIC_POLL_INTERVAL_MS = 12000;
+  const TRAFFIC_POLL_INTERVAL_MS = 10000;
   const TRAFFIC_ANIM_TICK_MS = 80; // ~12.5 FPS GeoJSON updates: silky smooth & low CPU
   const TRAFFIC_MAX_DEAD_RECKON_SEC = 45;
   const TRAFFIC_TRAIL_MAX_POINTS = 18;
@@ -6118,6 +6118,7 @@
   let trafficFailStreak = 0;
   let trafficAutoFitDone = false;
   let trafficData = null;
+  let lastTrafficUpdatedAt = null;
   let trafficEventsBound = false;
   let activeTrafficPopup = null;
   let activeTrafficHex = null;
@@ -6163,26 +6164,34 @@
     });
   }
 
-  function ingestTrafficMotion(aircraftList) {
+  function ingestTrafficMotion(aircraftList, serverUpdatedAt) {
     const nowMs = Date.now();
+    // Skip position resets completely when Cloudflare returns the exact same cached snapshot.
+    const isDuplicateSnapshot = Boolean(serverUpdatedAt && serverUpdatedAt === lastTrafficUpdatedAt);
+    if (serverUpdatedAt) lastTrafficUpdatedAt = serverUpdatedAt;
+
+    const parsedServerMs = serverUpdatedAt ? Date.parse(serverUpdatedAt) : NaN;
+    const baseSnapshotMs = Number.isFinite(parsedServerMs)
+      ? Math.min(parsedServerMs, nowMs)
+      : nowMs;
     const seenHexes = new Set();
 
     for (const ac of aircraftList) {
       if (!ac || !ac.hex) continue;
       seenHexes.add(ac.hex);
-      const seenAgeSec = (ac.seenSec != null && ac.seenSec >= 0) ? Math.min(ac.seenSec, 20) : 0;
-      const anchorTimeMs = nowMs - seenAgeSec * 1000;
+      const seenAgeSec = (ac.seenSec != null && ac.seenSec >= 0) ? Math.min(ac.seenSec, 25) : 0;
+      const fixTimeMs = Math.max(nowMs - 25000, baseSnapshotMs - seenAgeSec * 1000);
       const rawTrack = (ac.track != null && Number.isFinite(Number(ac.track))) ? Number(ac.track) : null;
       const spdKt = (ac.speedKt != null && Number.isFinite(Number(ac.speedKt))) ? Number(ac.speedKt) : 0;
       const onGround = Boolean(ac.onGround);
 
       const existing = trafficMotionMap.get(ac.hex);
       if (!existing) {
-        // Start slightly projected forward from anchor timestamp so first frame feels live.
+        // Start slightly projected forward from fix timestamp so first frame feels live.
         let startLat = ac.lat;
         let startLng = ac.lng;
         if (!onGround && spdKt > 5 && rawTrack != null && seenAgeSec > 0) {
-          const p = projectLatLng(ac.lat, ac.lng, rawTrack, spdKt * 0.514444 * Math.min(seenAgeSec, 15));
+          const p = projectLatLng(ac.lat, ac.lng, rawTrack, spdKt * 0.514444 * Math.min(seenAgeSec, 12));
           startLat = p.lat;
           startLng = p.lng;
         }
@@ -6198,22 +6207,38 @@
           anchorLat: ac.lat,
           anchorLng: ac.lng,
           anchorTrack: rawTrack != null ? rawTrack : 0,
-          anchorTimeMs,
+          anchorTimeMs: fixTimeMs,
           speedKt: spdKt,
           onGround,
           trail,
           lastSeenMs: nowMs,
         });
       } else {
+        const prevLastSeenMs = existing.lastSeenMs;
+        existing.ac = ac;
+        existing.lastSeenMs = nowMs;
+        if (rawTrack != null) existing.anchorTrack = rawTrack;
+        existing.speedKt = spdKt;
+        existing.onGround = onGround;
+
+        if (isDuplicateSnapshot) continue;
+
+        const fixMovedDeg = Math.hypot(ac.lat - existing.anchorLat, ac.lng - existing.anchorLng);
+        // If an airborne aircraft reported the exact same coordinates, don't reset its clock backward.
+        if (!onGround && spdKt > 20 && fixMovedDeg < 0.00015) {
+          continue;
+        }
+
         const jumpDistDeg = Math.hypot(ac.lat - existing.curLat, ac.lng - existing.curLng);
-        if (jumpDistDeg > 1.5 || (nowMs - existing.lastSeenMs) > 60000) {
-          // Far jump / reappeared after gap: reset smoothly at new spot.
+        if (jumpDistDeg > 1.5 || (nowMs - prevLastSeenMs) > 60000) {
+          // Far jump / reappeared after gap: reset cleanly at new spot.
           existing.curLat = ac.lat;
           existing.curLng = ac.lng;
           existing.curTrack = rawTrack != null ? rawTrack : existing.curTrack;
           existing.trail = [[ac.lng, ac.lat]];
+          existing.anchorTimeMs = fixTimeMs;
         } else {
-          // Keep current on-screen position (NO teleport!) and append real fix to trail.
+          // Append genuine fix to trail and advance anchor time monotonically (never backward).
           const lastPt = existing.trail[existing.trail.length - 1];
           if (!lastPt || Math.hypot(ac.lat - lastPt[1], ac.lng - lastPt[0]) > 0.003) {
             existing.trail.push([ac.lng, ac.lat]);
@@ -6221,15 +6246,10 @@
               existing.trail.shift();
             }
           }
+          existing.anchorTimeMs = Math.max(existing.anchorTimeMs, fixTimeMs);
         }
-        existing.ac = ac;
         existing.anchorLat = ac.lat;
         existing.anchorLng = ac.lng;
-        if (rawTrack != null) existing.anchorTrack = rawTrack;
-        existing.anchorTimeMs = anchorTimeMs;
-        existing.speedKt = spdKt;
-        existing.onGround = onGround;
-        existing.lastSeenMs = nowMs;
       }
     }
 
@@ -6246,7 +6266,7 @@
       const spdMps = (!st.onGround && st.speedKt > 5) ? st.speedKt * 0.514444 : 0;
       const elapsedSec = Math.min(Math.max((nowMs - st.anchorTimeMs) / 1000, 0), TRAFFIC_MAX_DEAD_RECKON_SEC);
 
-      // 1) Dead-reckoned target position moving continuously along heading at true ground speed.
+      // 1) Dead-reckoned target moving forward along true heading at ground speed.
       let targetLat = st.anchorLat;
       let targetLng = st.anchorLng;
       if (spdMps > 0 && elapsedSec > 0) {
@@ -6259,15 +6279,44 @@
       const hdgAlpha = 1 - Math.exp(-dtSec / 1.1);
       st.curTrack = (st.curTrack + shortestAngleDelta(st.curTrack, st.anchorTrack) * hdgAlpha + 360) % 360;
 
-      // 3) Advance current position forward at ground speed (zero lag) + gently correct drift.
-      if (spdMps > 0 && elapsedSec < TRAFFIC_MAX_DEAD_RECKON_SEC) {
-        const moved = projectLatLng(st.curLat, st.curLng, st.curTrack, spdMps * dtSec);
-        st.curLat = moved.lat;
-        st.curLng = moved.lng;
+      if (spdMps <= 0) {
+        const groundAlpha = 1 - Math.exp(-dtSec / 1.5);
+        st.curLat += (targetLat - st.curLat) * groundAlpha;
+        st.curLng += (targetLng - st.curLng) * groundAlpha;
+        continue;
       }
-      const posAlpha = 1 - Math.exp(-dtSec / 1.8);
-      st.curLat += (targetLat - st.curLat) * posAlpha;
-      st.curLng += (targetLng - st.curLng) * posAlpha;
+
+      // 3) Decompose error into along-track (forward/back) and cross-track (left/right) meters.
+      //    Airborne planes NEVER fly backward: if slightly ahead of the real fix, gently slow down
+      //    forward cruise speed until the server catches up!
+      const rad = (st.curTrack * Math.PI) / 180;
+      const cosLat = Math.max(0.2, Math.cos((st.curLat * Math.PI) / 180));
+      const sinR = Math.sin(rad);
+      const cosR = Math.cos(rad);
+      const errNorthM = (targetLat - st.curLat) * 111320;
+      const errEastM = (targetLng - st.curLng) * 111320 * cosLat;
+      const alongM = errEastM * sinR + errNorthM * cosR;
+      const crossM = errEastM * cosR - errNorthM * sinR;
+
+      const baseMoveM = elapsedSec < TRAFFIC_MAX_DEAD_RECKON_SEC ? spdMps * dtSec : 0;
+      let moveForwardM = baseMoveM;
+      if (alongM >= 0) {
+        // Behind the target: fly forward + gentle catch-up.
+        moveForwardM += alongM * (1 - Math.exp(-dtSec / 1.6));
+      } else if (alongM > -25000) {
+        // Slightly ahead of target: slow forward speed smoothly (NEVER reverse!).
+        const slowFactor = Math.max(0.35, Math.min(1, 1 + alongM / 4500));
+        moveForwardM = baseMoveM * slowFactor;
+      } else {
+        // Extreme outlier drift (>25 km): ease back cleanly.
+        moveForwardM += alongM * (1 - Math.exp(-dtSec / 2.5));
+      }
+
+      const crossCorrM = crossM * (1 - Math.exp(-dtSec / 1.6));
+      const dEastM = moveForwardM * sinR + crossCorrM * cosR;
+      const dNorthM = moveForwardM * cosR - crossCorrM * sinR;
+      st.curLat += dNorthM / 111320;
+      st.curLng += dEastM / (111320 * cosLat);
     }
   }
 
@@ -6893,7 +6942,7 @@
       }
       trafficFailStreak = 0;
       trafficData = data;
-      ingestTrafficMotion(Array.isArray(data.aircraft) ? data.aircraft : []);
+      ingestTrafficMotion(Array.isArray(data.aircraft) ? data.aircraft : [], data.updatedAt);
       updateTrafficLayerData();
       renderTrafficBar();
       if (trafficVisible && !document.hidden) startTrafficAnimation();

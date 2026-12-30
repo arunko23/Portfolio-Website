@@ -826,7 +826,9 @@ export const onRequestPost: PagesFunction<RouteAnalysisEnv> = async (context) =>
     const body = (await request.json().catch(() => ({}))) as {
       stops?: StopInput[];
       corridorKm?: number;
+      exactPath?: boolean;
     };
+    const exactPath = Boolean(body.exactPath);
 
     const rawStops = Array.isArray(body.stops) ? body.stops : [];
     const stops: { name: string; lat: number; lng: number }[] = [];
@@ -894,7 +896,7 @@ export const onRequestPost: PagesFunction<RouteAnalysisEnv> = async (context) =>
         altTracks: [] as LatLngPoint[][],
       };
 
-      if (hasFleetAccess) {
+      if (hasFleetAccess && !exactPath) {
         try {
           legRes = await matchHistoricalLeg(env.DB, a, b);
         } catch (err) {
@@ -903,7 +905,7 @@ export const onRequestPost: PagesFunction<RouteAnalysisEnv> = async (context) =>
       }
 
       // Grounded AI valley waypoint routing when no historical DB track matched
-      if (legRes.source === "direct" && env.AI && typeof env.AI.run === "function") {
+      if (!exactPath && legRes.source === "direct" && env.AI && typeof env.AI.run === "function") {
         const aiPts = await suggestAiValleyPath(env.DB, env.AI, a, b);
         if (aiPts && aiPts.length >= 3) {
           legRes = {

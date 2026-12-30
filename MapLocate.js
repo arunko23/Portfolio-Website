@@ -373,18 +373,47 @@
     if (level === 'Medium') return '#B98900';
     return '#2E7D4F';
   }
-  function overallColor(pin){
+  function overallLevel(pin){
     const order = { Low:0, Medium:1, High:2 };
     let max = 'Low';
     [pin.obstacleRisk, pin.burnoutRisk, pin.animalRisk, pin.securityRisk, pin.sizeRisk].forEach(r => {
       if (order[r] > order[max]) max = r;
     });
-    return riskColor(max);
+    return max;
+  }
+  function overallColor(pin){
+    return riskColor(overallLevel(pin));
+  }
+  function hazardMarkerSvg(pin){
+    const lvl = overallLevel(pin);
+    const fill = lvl === 'High' ? '#D93025' : lvl === 'Medium' ? '#F2B705' : '#2E7D4F';
+    const glyphColor = lvl === 'Medium' ? '#1F2937' : '#FFFFFF';
+    const strokeOuter = '#FFFFFF';
+    return `<svg viewBox="0 0 32 30" aria-hidden="true" focusable="false">
+      <path d="M16 2.2L29.6 26.2C30.2 27.3 29.4 28.6 28.2 28.6H3.8C2.6 28.6 1.8 27.3 2.4 26.2L16 2.2Z" fill="${fill}" stroke="${strokeOuter}" stroke-width="2.4" stroke-linejoin="round"/>
+      <rect x="14.5" y="10.2" width="3" height="9.2" rx="1.5" fill="${glyphColor}"/>
+      <circle cx="16" cy="23.2" r="1.75" fill="${glyphColor}"/>
+    </svg>`;
+  }
+  const MAX_HAZARD_PHOTOS = 10;
+  function parseImageUrls(raw){
+    if (!raw) return [];
+    const trimmed = String(raw).trim();
+    if (!trimmed) return [];
+    if (trimmed.startsWith('[')) {
+      try {
+        const arr = JSON.parse(trimmed);
+        if (Array.isArray(arr)) {
+          return arr.map(u => typeof u === 'string' ? u.trim() : '').filter(u => u && /^https?:\/\//i.test(u));
+        }
+      } catch (_) {}
+    }
+    return [trimmed];
   }
 
   let tempMarker = null;
   let pendingLatLng = null;
-  let pendingPhoto = null;
+  let pendingPhotos = []; // Array of { kind: 'existing', url } | { kind: 'new', dataUrl }
   const savedMarkers = {};
   let gpsMarker = null;
   let watchId = null;
@@ -409,7 +438,44 @@
   const gpsStatus = document.getElementById('gpsStatus');
   const locateBtn = document.getElementById('locateBtn');
   const photoInput = document.getElementById('photo');
-  const photoPreview = document.getElementById('photoPreview');
+  const photoPreviewGrid = document.getElementById('photoPreviewGrid');
+  const photoCountHint = document.getElementById('photoCountHint');
+
+  function renderPhotoPreviews(){
+    if (!photoPreviewGrid) return;
+    photoPreviewGrid.innerHTML = '';
+    pendingPhotos.forEach((item, idx) => {
+      const wrap = document.createElement('div');
+      wrap.className = 'photo-thumb-item';
+      const img = document.createElement('img');
+      img.src = item.kind === 'existing' ? item.url : item.dataUrl;
+      img.alt = `Photo ${idx + 1}`;
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'photo-thumb-remove';
+      delBtn.title = 'Remove photo';
+      delBtn.setAttribute('aria-label', `Remove photo ${idx + 1}`);
+      delBtn.textContent = '×';
+      delBtn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        pendingPhotos.splice(idx, 1);
+        renderPhotoPreviews();
+      });
+      wrap.appendChild(img);
+      wrap.appendChild(delBtn);
+      photoPreviewGrid.appendChild(wrap);
+    });
+    if (photoCountHint) {
+      if (pendingPhotos.length > 0) {
+        photoCountHint.textContent = `${pendingPhotos.length} photo${pendingPhotos.length === 1 ? '' : 's'} attached (max ${MAX_HAZARD_PHOTOS})`;
+        photoCountHint.style.display = 'block';
+      } else {
+        photoCountHint.textContent = '';
+        photoCountHint.style.display = 'none';
+      }
+    }
+  }
 
   function updateCount(){
     const n = Object.keys(savedMarkers).length;
@@ -455,7 +521,14 @@
           <div class="pop-log-meta">${escapeHtml(entry.sector_name)} · PIC: ${escapeHtml(entry.pic)}</div>
           <div class="pop-log-risks">${escapeHtml(riskSummary)}</div>
           ${entry.remarks ? `<div class="pop-log-remarks">${escapeHtml(entry.remarks)}</div>` : ''}
-          ${entry.image_url ? `<a href="${escapeHtml(entry.image_url)}" target="_blank" rel="noopener" style="font-size:10.5px;color:var(--navy);font-weight:600;">View attached photo ↗</a>` : ''}
+          ${(() => {
+            const urls = parseImageUrls(entry.image_url);
+            if (urls.length === 0) return '';
+            if (urls.length === 1) {
+              return `<a href="${escapeHtml(urls[0])}" target="_blank" rel="noopener" style="font-size:10.5px;color:var(--navy);font-weight:600;">View attached photo ↗</a>`;
+            }
+            return `<div style="font-size:10.5px;color:var(--navy);font-weight:600;">Photos (${urls.length}): ${urls.map((u, i) => `<a href="${escapeHtml(u)}" target="_blank" rel="noopener" style="color:var(--navy);">#${i + 1} ↗</a>`).join(' · ')}</div>`;
+          })()}
           ${canManageLog ? `
             <div class="pop-log-actions">
               <button type="button" class="pop-log-btn edit" onclick="openEditLogEntryForm('${pinId}', '${entry.id}')">✏️ Edit</button>
@@ -500,7 +573,14 @@
           <span class="risk-chip risk-${pin.sizeRisk.toLowerCase()}">Size ${pin.sizeRisk}</span>
         </div>
         ${pin.remarks ? `<p class="pop-notes">${escapeHtml(pin.remarks)}</p>` : ''}
-        ${pin.photo ? `<img class="pop-photo" src="${pin.photo}" />` : ''}
+        ${(() => {
+          const urls = parseImageUrls(pin.photo);
+          if (urls.length === 0) return '';
+          if (urls.length === 1) {
+            return `<a href="${escapeHtml(urls[0])}" target="_blank" rel="noopener"><img class="pop-photo" src="${escapeHtml(urls[0])}" alt="Hazard photo" /></a>`;
+          }
+          return `<div class="pop-photos-grid">${urls.map((u, i) => `<a href="${escapeHtml(u)}" target="_blank" rel="noopener" title="Open photo ${i + 1}"><img src="${escapeHtml(u)}" alt="Hazard photo ${i + 1}" /></a>`).join('')}</div>`;
+        })()}
         <p class="pop-coords">${pin.lat.toFixed(4)}, ${pin.lng.toFixed(4)}</p>
         <div class="pop-actions">
           <button type="button" class="pop-btn pop-btn-edit" onclick="openEditPinForm('${id}')">✏️ Update</button>
@@ -514,13 +594,15 @@
   function addSavedMarker(id, pin){
     const el = document.createElement('div');
     el.className = 'marker-pin';
-    el.style.backgroundColor = overallColor(pin);
+    el.innerHTML = hazardMarkerSvg(pin);
+    el.setAttribute('aria-label', `${pin.sector || 'Hazard'} (${overallLevel(pin)} risk)`);
+    el.title = `${pin.sector || 'Hazard'} — ${overallLevel(pin)} risk`;
 
-    const popup = new maplibregl.Popup({ offset: 12, closeButton: false, maxWidth: '300px' })
+    const popup = new maplibregl.Popup({ offset: 15, closeButton: false, maxWidth: '300px' })
       .setLngLat([pin.lng, pin.lat])
       .setHTML(popupHtml(id, pin));
 
-    const marker = new maplibregl.Marker({ element: el })
+    const marker = new maplibregl.Marker({ element: el, anchor: 'center' })
       .setLngLat([pin.lng, pin.lat])
       .addTo(map);
 
@@ -914,8 +996,8 @@
     document.getElementById('sizeRisk').value = 'Low';
     document.getElementById('remarks').value = '';
     photoInput.value = '';
-    pendingPhoto = null;
-    photoPreview.style.display = 'none';
+    pendingPhotos = [];
+    renderPhotoPreviews();
     overlay.classList.add('open');
   };
 
@@ -942,13 +1024,8 @@
     document.getElementById('sizeRisk').value = pin.sizeRisk || 'Low';
     document.getElementById('remarks').value = pin.remarks || '';
     photoInput.value = '';
-    pendingPhoto = null;
-    if (pin.photo) {
-      photoPreview.src = pin.photo;
-      photoPreview.style.display = 'block';
-    } else {
-      photoPreview.style.display = 'none';
-    }
+    pendingPhotos = parseImageUrls(pin.photo).map(url => ({ kind: 'existing', url }));
+    renderPhotoPreviews();
     overlay.classList.add('open');
   };
 
@@ -977,13 +1054,8 @@
     document.getElementById('sizeRisk').value = entry.size_risk || 'Low';
     document.getElementById('remarks').value = entry.remarks || '';
     photoInput.value = '';
-    pendingPhoto = null;
-    if (entry.image_url) {
-      photoPreview.src = entry.image_url;
-      photoPreview.style.display = 'block';
-    } else {
-      photoPreview.style.display = 'none';
-    }
+    pendingPhotos = parseImageUrls(entry.image_url).map(url => ({ kind: 'existing', url }));
+    renderPhotoPreviews();
     overlay.classList.add('open');
   };
 
@@ -1020,27 +1092,49 @@
     document.getElementById('modalCloseX').addEventListener('click', closeForm);
   }
 
-  photoInput.addEventListener('change', function(){
-    const file = photoInput.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = function(ev){
-      const img = new Image();
-      img.onload = function(){
-        const maxW = 900;
-        const scale = Math.min(1, maxW / img.width);
-        const canvas = document.createElement('canvas');
-        canvas.width = img.width * scale;
-        canvas.height = img.height * scale;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        pendingPhoto = canvas.toDataURL('image/jpeg', 0.6);
-        photoPreview.src = pendingPhoto;
-        photoPreview.style.display = 'block';
+  function compressImageFile(file){
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = function(ev){
+        const img = new Image();
+        img.onload = function(){
+          const maxW = 900;
+          const scale = Math.min(1, maxW / img.width);
+          const canvas = document.createElement('canvas');
+          canvas.width = img.width * scale;
+          canvas.height = img.height * scale;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL('image/jpeg', 0.65));
+        };
+        img.onerror = () => resolve(null);
+        img.src = ev.target.result;
       };
-      img.src = ev.target.result;
-    };
-    reader.readAsDataURL(file);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(file);
+    });
+  }
+
+  photoInput.addEventListener('change', async function(){
+    const files = Array.from(photoInput.files || []);
+    if (files.length === 0) return;
+    const remaining = Math.max(0, MAX_HAZARD_PHOTOS - pendingPhotos.length);
+    if (remaining === 0) {
+      alert(`You can attach up to ${MAX_HAZARD_PHOTOS} photos.`);
+      photoInput.value = '';
+      return;
+    }
+    let toProcess = files;
+    if (files.length > remaining) {
+      alert(`Only ${remaining} more photo${remaining === 1 ? '' : 's'} can be added (max ${MAX_HAZARD_PHOTOS}).`);
+      toProcess = files.slice(0, remaining);
+    }
+    const compressedList = await Promise.all(toProcess.map(f => compressImageFile(f)));
+    for (const dataUrl of compressedList) {
+      if (dataUrl) pendingPhotos.push({ kind: 'new', dataUrl });
+    }
+    renderPhotoPreviews();
+    photoInput.value = '';
   });
 
   pinForm.addEventListener('submit', async function(e){
@@ -1081,11 +1175,18 @@
       fd.append('size_risk_id',     String(RISK_ID[sizeRisk]     || 1));
       fd.append('remarks',          remarks);
 
-      // Attach photo if one was newly selected (convert base64 data URL → File blob)
-      if (pendingPhoto) {
-        const res = await fetch(pendingPhoto);
+      // Attach kept existing photos (for edits/updates) and all newly added photos
+      if (isUpdate || isLogEdit) {
+        const keptUrls = pendingPhotos
+          .filter(p => p.kind === 'existing' && p.url)
+          .map(p => p.url);
+        fd.append('existing_photos', JSON.stringify(keptUrls));
+      }
+      const newPhotos = pendingPhotos.filter(p => p.kind === 'new' && p.dataUrl);
+      for (let i = 0; i < newPhotos.length; i++) {
+        const res = await fetch(newPhotos[i].dataUrl);
         const blob = await res.blob();
-        fd.append('photo', blob, 'photo.jpg');
+        fd.append('photos', blob, `photo-${i + 1}.jpg`);
       }
 
       const endpoint = isLogEdit ? '/update-submission-log' : isUpdate ? '/update-submission' : '/submit';
@@ -1161,7 +1262,11 @@
         const existing = savedMarkers[id];
         if (existing) {
           existing._pinData = pin;
-          if (existing._el) existing._el.style.backgroundColor = overallColor(pin);
+          if (existing._el) {
+            existing._el.innerHTML = hazardMarkerSvg(pin);
+            existing._el.setAttribute('aria-label', `${pin.sector || 'Hazard'} (${overallLevel(pin)} risk)`);
+            existing._el.title = `${pin.sector || 'Hazard'} — ${overallLevel(pin)} risk`;
+          }
           if (existing._popup) existing._popup.setHTML(popupHtml(id, pin));
           continue;
         }
@@ -3576,6 +3681,13 @@
   const routeAddStopBtn = document.getElementById('routeAddStopBtn');
   const routeSwapStopsBtn = document.getElementById('routeSwapStopsBtn');
   const routeClearBtn = document.getElementById('routeClearBtn');
+  const routeChooseModeBtn = document.getElementById('routeChooseModeBtn');
+  const routeChooseHint = document.getElementById('routeChooseHint');
+  const routeChooseFloatingBar = document.getElementById('routeChooseFloatingBar');
+  const routeChooseBarStatus = document.getElementById('routeChooseBarStatus');
+  const routeChooseUndoBtn = document.getElementById('routeChooseUndoBtn');
+  const routeChooseDoneBtn = document.getElementById('routeChooseDoneBtn');
+  const routeChooseCancelBtn = document.getElementById('routeChooseCancelBtn');
   const routeCorridorRange = document.getElementById('routeCorridorRange');
   const routeCorridorVal = document.getElementById('routeCorridorVal');
   const routeAnalyzeBtn = document.getElementById('routeAnalyzeBtn');
@@ -3621,6 +3733,9 @@
   let routePanelMinimized = false;
   let routeActiveTab = 'manual';
   let routePickingStopIdx = -1;
+  let routeChooseMode = false;
+  let routeExactManualPath = false;
+  let routePreviewMarkers = [];
   let routeCorridorKm = 5.5;
   let routeSavedLocations = null;
   let routeWaypointMarkers = [];
@@ -3767,6 +3882,135 @@
     routeWaypointMarkers = [];
     for (const m of routeCrossingMarkers) m.remove();
     routeCrossingMarkers = [];
+  }
+
+  function clearRoutePreviewMarkers() {
+    for (const m of routePreviewMarkers) m.remove();
+    routePreviewMarkers = [];
+  }
+
+  function getValidRoutePlannerStops() {
+    return routePlannerStops.filter(s =>
+      typeof s.lat === 'number' && typeof s.lng === 'number' && Number.isFinite(s.lat) && Number.isFinite(s.lng)
+    );
+  }
+
+  function ensureRoutePreviewLayers() {
+    if (!map.getSource('route-preview-source')) {
+      map.addSource('route-preview-source', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    }
+    if (!map.getLayer('route-preview-casing')) {
+      map.addLayer({
+        id: 'route-preview-casing',
+        type: 'line',
+        source: 'route-preview-source',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': '#FFFFFF', 'line-width': 6, 'line-opacity': 0.9 },
+      });
+    }
+    if (!map.getLayer('route-preview-line')) {
+      map.addLayer({
+        id: 'route-preview-line',
+        type: 'line',
+        source: 'route-preview-source',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': '#1D4ED8', 'line-width': 3.5, 'line-dasharray': [2, 1.2], 'line-opacity': 0.95 },
+      });
+    }
+  }
+
+  function redrawRoutePreview() {
+    clearRoutePreviewMarkers();
+    const validStops = getValidRoutePlannerStops();
+    const showPreview = !routeLastAnalysis && (routeChooseMode || (routeExactManualPath && validStops.length >= 1));
+
+    if (map.isStyleLoaded()) {
+      ensureRoutePreviewLayers();
+      const src = map.getSource('route-preview-source');
+      if (src) {
+        if (showPreview && validStops.length >= 2) {
+          src.setData({
+            type: 'FeatureCollection',
+            features: [{
+              type: 'Feature',
+              properties: {},
+              geometry: { type: 'LineString', coordinates: validStops.map(s => [s.lng, s.lat]) },
+            }],
+          });
+        } else {
+          src.setData({ type: 'FeatureCollection', features: [] });
+        }
+      }
+    }
+
+    if (showPreview) {
+      validStops.forEach((s, idx) => {
+        const isStart = idx === 0;
+        const isEnd = idx === validStops.length - 1 && validStops.length > 1;
+        const el = document.createElement('div');
+        el.className = 'route-preview-dot' + (isStart ? ' start' : isEnd ? ' end' : '');
+        el.textContent = String(idx + 1);
+        el.title = `Stop ${idx + 1}: ${s.lat.toFixed(5)}, ${s.lng.toFixed(5)}`;
+        const m = new maplibregl.Marker({ element: el, anchor: 'center' })
+          .setLngLat([s.lng, s.lat])
+          .addTo(map);
+        routePreviewMarkers.push(m);
+      });
+    }
+    updateRouteChooseUi();
+  }
+
+  function updateRouteChooseUi() {
+    const count = getValidRoutePlannerStops().length;
+    if (routeChooseModeBtn) {
+      routeChooseModeBtn.classList.toggle('active', routeChooseMode);
+      routeChooseModeBtn.textContent = routeChooseMode
+        ? `● Choosing (${count}) — Done`
+        : '📍 Choose';
+    }
+    if (routeChooseHint) {
+      routeChooseHint.style.display = routeChooseMode ? 'block' : 'none';
+      if (routeChooseMode) {
+        routeChooseHint.textContent = count === 0
+          ? 'Tap anywhere on the map to place point 1.'
+          : count === 1
+            ? 'Point 1 placed. Tap next point to form the route.'
+            : `${count} points placed — keep tapping or tap Done to analyze.`;
+      }
+    }
+    if (routeChooseFloatingBar) {
+      routeChooseFloatingBar.style.display = routeChooseMode ? 'flex' : 'none';
+    }
+    if (routeChooseBarStatus) {
+      routeChooseBarStatus.textContent = `📍 Tap map to place points (${count})`;
+    }
+    if (routeChooseUndoBtn) {
+      routeChooseUndoBtn.disabled = count === 0;
+    }
+  }
+
+  function setRouteChooseMode(active) {
+    routeChooseMode = Boolean(active);
+    if (routeChooseMode) {
+      routePickingStopIdx = -1;
+      if (routeLastAnalysis) {
+        routeLastAnalysis = null;
+        redrawRouteOnMap();
+        if (routeResultsEl) {
+          routeResultsEl.innerHTML = '';
+          routeResultsEl.style.display = 'none';
+        }
+      }
+      routeExactManualPath = true;
+      map.getCanvas().style.cursor = 'crosshair';
+      if (window.innerWidth <= MOBILE_BREAKPOINT) setRoutePanelMinimized(true);
+      setRouteStatus('Tap points on the map in order to build your route.');
+    } else {
+      if (routePickingStopIdx < 0) map.getCanvas().style.cursor = '';
+      setRouteStatus('');
+    }
+    redrawRoutePreview();
+    renderRoutePlannerStops();
   }
 
   function ensureRouteMapLayers() {
@@ -3929,11 +4173,15 @@
     if (routeLastAnalysis && (!map.getSource('route-main-source') || !map.getLayer('route-corridor-fill'))) {
       redrawRouteOnMap();
     }
+    if ((routeChooseMode || routeExactManualPath) && !routeLastAnalysis && (!map.getSource('route-preview-source') || !map.getLayer('route-preview-line'))) {
+      redrawRoutePreview();
+    }
   });
 
   function clearRouteAnalysis() {
     routeLastAnalysis = null;
     redrawRouteOnMap();
+    redrawRoutePreview();
     if (routeResultsEl) {
       routeResultsEl.innerHTML = '';
       routeResultsEl.style.display = 'none';
@@ -4502,6 +4750,33 @@
   }
 
   function handleRouteMapPick(lngLat) {
+    if (routeChooseMode) {
+      const lat = Math.round(lngLat.lat * 1000000) / 1000000;
+      const lng = Math.round(lngLat.lng * 1000000) / 1000000;
+      const label = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+
+      const emptyIdx = routePlannerStops.findIndex(s =>
+        (s.lat === null || s.lng === null || !Number.isFinite(s.lat) || !Number.isFinite(s.lng))
+      );
+      if (emptyIdx >= 0) {
+        routePlannerStops[emptyIdx] = {
+          name: routePlannerStops[emptyIdx].name.trim() || label,
+          lat,
+          lng,
+        };
+      } else {
+        routePlannerStops.push({ name: label, lat, lng });
+      }
+      routeExactManualPath = true;
+      redrawRoutePreview();
+      renderRoutePlannerStops();
+      const totalPts = getValidRoutePlannerStops().length;
+      setRouteStatus(totalPts >= 2
+        ? `${totalPts} points placed. Keep tapping or tap Done to analyze.`
+        : `Point 1 set (${lat.toFixed(4)}, ${lng.toFixed(4)}). Tap next point.`);
+      return true;
+    }
+
     if (routePickingStopIdx < 0 || !routePlannerStops[routePickingStopIdx]) return false;
     const idx = routePickingStopIdx;
     routePlannerStops[idx].lat = Math.round(lngLat.lat * 1000000) / 1000000;
@@ -4710,6 +4985,7 @@
           routePlannerStops.splice(idx, 1);
           if (routePickingStopIdx === idx) routePickingStopIdx = -1;
           renderRoutePlannerStops();
+          redrawRoutePreview();
         }
       });
     });
@@ -5074,12 +5350,25 @@
       const res = await fetch('/route-analysis', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ stops: resolvedStops, corridorKm: routeCorridorKm }),
+        body: JSON.stringify({
+          stops: resolvedStops,
+          corridorKm: routeCorridorKm,
+          exactPath: routeExactManualPath,
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
 
+      if (routeChooseMode) {
+        routeChooseMode = false;
+        map.getCanvas().style.cursor = '';
+        updateRouteChooseUi();
+      }
       routeLastAnalysis = data;
+      clearRoutePreviewMarkers();
+      if (map.getSource('route-preview-source')) {
+        map.getSource('route-preview-source').setData({ type: 'FeatureCollection', features: [] });
+      }
       redrawRouteOnMap();
 
       // Fit map bounds around the analyzed route + corridor padding
@@ -5155,6 +5444,8 @@
               { name: sc.to_location || '', lat: null, lng: null },
             ];
           }
+          routeExactManualPath = false;
+          if (routeChooseMode) setRouteChooseMode(false);
           switchRouteTab('manual');
           renderRoutePlannerStops();
           runRouteAnalysis();
@@ -5174,6 +5465,7 @@
     if (routeTabManual) routeTabManual.style.display = tab === 'manual' ? 'flex' : 'none';
     if (routeTabSchedule) routeTabSchedule.style.display = tab === 'schedule' ? 'flex' : 'none';
     if (tab === 'schedule') {
+      if (routeChooseMode) setRouteChooseMode(false);
       loadRouteSchedules(routeSchedDateInput ? routeSchedDateInput.value : '');
     }
   }
@@ -5196,9 +5488,12 @@
       // Collapse left control drawer when opening route panel so screen stays clean
       if (window.innerWidth <= MOBILE_BREAKPOINT) setPanelOpen(false);
       renderRoutePlannerStops();
-    } else if (routePickingStopIdx >= 0) {
-      routePickingStopIdx = -1;
-      map.getCanvas().style.cursor = '';
+    } else {
+      if (routeChooseMode) setRouteChooseMode(false);
+      if (routePickingStopIdx >= 0) {
+        routePickingStopIdx = -1;
+        map.getCanvas().style.cursor = '';
+      }
     }
   }
 
@@ -5228,6 +5523,7 @@
     routeSwapStopsBtn.addEventListener('click', () => {
       routePlannerStops.reverse();
       renderRoutePlannerStops();
+      redrawRoutePreview();
     });
   }
   if (routeClearBtn) {
@@ -5237,9 +5533,45 @@
         { name: '', lat: null, lng: null },
       ];
       routePickingStopIdx = -1;
+      routeChooseMode = false;
+      routeExactManualPath = false;
       map.getCanvas().style.cursor = '';
       renderRoutePlannerStops();
       clearRouteAnalysis();
+    });
+  }
+  if (routeChooseModeBtn) {
+    routeChooseModeBtn.addEventListener('click', () => {
+      setRouteChooseMode(!routeChooseMode);
+    });
+  }
+  if (routeChooseUndoBtn) {
+    routeChooseUndoBtn.addEventListener('click', () => {
+      for (let i = routePlannerStops.length - 1; i >= 0; i--) {
+        const s = routePlannerStops[i];
+        if (typeof s.lat === 'number' && typeof s.lng === 'number' && Number.isFinite(s.lat) && Number.isFinite(s.lng)) {
+          if (routePlannerStops.length > 2) {
+            routePlannerStops.splice(i, 1);
+          } else {
+            routePlannerStops[i] = { name: '', lat: null, lng: null };
+          }
+          break;
+        }
+      }
+      redrawRoutePreview();
+      renderRoutePlannerStops();
+    });
+  }
+  if (routeChooseDoneBtn) {
+    routeChooseDoneBtn.addEventListener('click', () => {
+      setRouteChooseMode(false);
+      setRoutePanelMinimized(false);
+    });
+  }
+  if (routeChooseCancelBtn) {
+    routeChooseCancelBtn.addEventListener('click', () => {
+      setRouteChooseMode(false);
+      setRoutePanelMinimized(false);
     });
   }
 
@@ -5289,6 +5621,7 @@
         lat: typeof s.lat === 'number' && Number.isFinite(s.lat) ? s.lat : null,
         lng: typeof s.lng === 'number' && Number.isFinite(s.lng) ? s.lng : null,
       }));
+      routeExactManualPath = false;
       renderRoutePlannerStops();
       await runRouteAnalysis();
     } catch (err) {

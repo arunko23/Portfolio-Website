@@ -1,6 +1,6 @@
 import { AuthEnv, errorResponse, getSessionUser, jsonResponse } from "./_shared/auth";
 import { ensureAppTables } from "./_shared/db";
-import { validateAndUploadPhoto } from "./_shared/imagekit";
+import { serializeImageUrls, validateAndUploadPhotos } from "./_shared/imagekit";
 
 interface Env extends AuthEnv {
   DB: D1Database;
@@ -31,7 +31,13 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     const securityRiskId = parseInt(formData.get("security_risk_id") as string, 10);
     const sizeRiskId = parseInt(formData.get("size_risk_id") as string, 10);
     const remarks = String(formData.get("remarks") || "").trim();
-    const photo = formData.get("photo") as File | null;
+    const multiPhotos = formData.getAll("photos").filter((v): v is File => v instanceof File && v.size > 0);
+    const singlePhoto = formData.get("photo");
+    const photoFiles = multiPhotos.length > 0
+      ? multiPhotos
+      : singlePhoto instanceof File && singlePhoto.size > 0
+        ? [singlePhoto]
+        : [];
 
     if (
       !sector ||
@@ -46,11 +52,11 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       return errorResponse("Missing required fields", 400);
     }
 
-    const uploadRes = await validateAndUploadPhoto(photo, env.IMAGEKIT_PRIVATE_KEY);
+    const uploadRes = await validateAndUploadPhotos(photoFiles, env.IMAGEKIT_PRIVATE_KEY);
     if (uploadRes.error) {
       return errorResponse(uploadRes.error, 400);
     }
-    const imageUrl = uploadRes.imageUrl;
+    const imageUrl = serializeImageUrls(uploadRes.imageUrls);
 
     const { results: riskRows } = await env.DB.prepare("SELECT id, name FROM risks")
       .all<{ id: number; name: string }>();

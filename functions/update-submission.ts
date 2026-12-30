@@ -1,6 +1,6 @@
 import { AuthEnv, errorResponse, getSessionUser, jsonResponse } from "./_shared/auth";
 import { ensureAppTables, normalizeIsoTimestamp } from "./_shared/db";
-import { validateAndUploadPhoto } from "./_shared/imagekit";
+import { MAX_HAZARD_PHOTOS, parseImageUrls, serializeImageUrls, validateAndUploadPhotos } from "./_shared/imagekit";
 
 interface Env extends AuthEnv {
   DB: D1Database;
@@ -46,7 +46,15 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     const securityRiskId = parseInt(formData.get("security_risk_id") as string, 10);
     const sizeRiskId = parseInt(formData.get("size_risk_id") as string, 10);
     const remarks = String(formData.get("remarks") || "").trim();
-    const photo = formData.get("photo") as File | null;
+    const multiPhotos = formData.getAll("photos").filter((v): v is File => v instanceof File && v.size > 0);
+    const singlePhoto = formData.get("photo");
+    const photoFiles = multiPhotos.length > 0
+      ? multiPhotos
+      : singlePhoto instanceof File && singlePhoto.size > 0
+        ? [singlePhoto]
+        : [];
+    const hasExistingPhotosField = formData.has("existing_photos");
+    const existingPhotosRaw = hasExistingPhotosField ? String(formData.get("existing_photos") || "") : null;
 
     if (
       isNaN(submissionId) ||
@@ -83,13 +91,24 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       return errorResponse("Hazard submission not found", 404);
     }
 
-    let imageUrl = existing.image_url;
-    if (photo && photo.size > 0) {
-      const uploadRes = await validateAndUploadPhoto(photo, env.IMAGEKIT_PRIVATE_KEY);
+    let keptUrls: string[] = parseImageUrls(existing.image_url);
+    if (hasExistingPhotosField && existingPhotosRaw !== null) {
+      const allowedSet = new Set(keptUrls);
+      keptUrls = parseImageUrls(existingPhotosRaw).filter((u) => allowedSet.has(u));
+    }
+
+    let imageUrl: string | null = serializeImageUrls(keptUrls);
+    if (photoFiles.length > 0) {
+      const baseUrls = hasExistingPhotosField ? keptUrls : [];
+      const remainingSlots = Math.max(0, MAX_HAZARD_PHOTOS - baseUrls.length);
+      if (photoFiles.length > remainingSlots) {
+        return errorResponse(`Maximum ${MAX_HAZARD_PHOTOS} photos allowed`, 400);
+      }
+      const uploadRes = await validateAndUploadPhotos(photoFiles, env.IMAGEKIT_PRIVATE_KEY, remainingSlots);
       if (uploadRes.error) {
         return errorResponse(uploadRes.error, 400);
       }
-      imageUrl = uploadRes.imageUrl;
+      imageUrl = serializeImageUrls([...baseUrls, ...uploadRes.imageUrls]);
     }
 
     const { results: riskRows } = await env.DB.prepare("SELECT id, name FROM risks")

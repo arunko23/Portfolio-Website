@@ -1984,7 +1984,7 @@
     if (kmzCountEl) kmzCountEl.textContent = 'Loading cables…';
 
     try {
-      const res = await fetch('/cables');
+      const res = await fetch('/cables?v=osm1');
       if (!res.ok) throw new Error('HTTP ' + res.status);
       cablesGeojson = await res.json();
       cablesLoaded = true;

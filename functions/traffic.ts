@@ -436,7 +436,10 @@ async function fetchOpenSky(
     }
 
     try {
-      return await fetchJsonWithTimeout(url, { timeoutMs: OPENSKY_TIMEOUT_MS, headers });
+      return await fetchJsonWithTimeout(url, {
+        timeoutMs: credentials ? OPENSKY_TIMEOUT_MS : FETCH_TIMEOUT_MS,
+        headers,
+      });
     } catch (err) {
       const status = (err as { status?: number })?.status;
       if (credentials && retryOn401 && status === 401) {
@@ -476,19 +479,20 @@ async function fetchOpenSkyCached(
   forceRefresh: boolean
 ): Promise<{ ok: boolean; items: TrafficAircraft[]; error?: string }> {
   const osCacheUrl = new URL(requestUrl);
-  osCacheUrl.search = "?v=opensky-v1";
+  osCacheUrl.search = "?v=opensky-v2";
   const osCacheKey = new Request(osCacheUrl.toString(), { method: "GET" });
 
-  let staleItems: TrafficAircraft[] | null = null;
   if (cache) {
     const cachedRes = await cache.match(osCacheKey);
     if (cachedRes) {
       try {
         const body = (await cachedRes.json()) as { cachedAt?: number; items?: TrafficAircraft[] };
-        if (Array.isArray(body?.items)) {
-          staleItems = body.items;
+        if (Array.isArray(body?.items) && body.items.length > 0) {
           const ageMs = typeof body.cachedAt === "number" ? Date.now() - body.cachedAt : Infinity;
-          if ((!forceRefresh && ageMs < OPENSKY_CACHE_TTL_SECONDS * 1000) || (forceRefresh && ageMs < OPENSKY_FORCE_MIN_AGE_MS)) {
+          if (
+            (!forceRefresh && ageMs < OPENSKY_CACHE_TTL_SECONDS * 1000) ||
+            (forceRefresh && ageMs < OPENSKY_FORCE_MIN_AGE_MS)
+          ) {
             return { ok: true, items: body.items };
           }
         }
@@ -499,20 +503,17 @@ async function fetchOpenSkyCached(
   }
 
   const liveRes = await fetchOpenSky(credentials);
-  if (liveRes.ok) {
+  if (liveRes.ok && liveRes.items.length > 0) {
     if (cache) {
       const cacheRes = jsonResponse(
         { cachedAt: Date.now(), items: liveRes.items },
         200,
-        { "Cache-Control": `public, max-age=${OPENSKY_CACHE_TTL_SECONDS}, s-maxage=${OPENSKY_CACHE_TTL_SECONDS}` }
+        {
+          "Cache-Control": `public, max-age=${OPENSKY_CACHE_TTL_SECONDS}, s-maxage=${OPENSKY_CACHE_TTL_SECONDS}`,
+        }
       );
       waitUntil(cache.put(osCacheKey, cacheRes));
     }
-    return liveRes;
-  }
-
-  if (staleItems) {
-    return { ok: true, items: staleItems, error: liveRes.error };
   }
   return liveRes;
 }
@@ -526,7 +527,7 @@ export const onRequestGet: PagesFunction<TrafficEnv> = async (context) => {
 
     // Edge cache for 20s to keep live updates crisp while avoiding upstream rate limits.
     const cacheUrl = new URL(request.url);
-    cacheUrl.search = "?v=4";
+    cacheUrl.search = "?v=5";
     const cacheKey = new Request(cacheUrl.toString(), { method: "GET" });
     const cache = (caches as unknown as { default?: Cache }).default;
 
@@ -542,65 +543,62 @@ export const onRequestGet: PagesFunction<TrafficEnv> = async (context) => {
         ? { clientId: openSkyClientId, clientSecret: openSkyClientSecret }
         : undefined;
 
-    // Fetch adsb.lol (4 parallel calls) and, when OAuth2 credentials are configured,
-    // authenticated OpenSky (1 cached call = max 5 concurrent fetches, under Cloudflare's 6 limit).
-    const [lolRes, osPrimaryRes] = await Promise.all([
-      fetchAdsbLol(),
-      openSkyCreds
-        ? fetchOpenSkyCached(request.url, cache, (p) => context.waitUntil(p), openSkyCreds, forceRefresh)
-        : Promise.resolve(null),
-    ]);
-
     const merged = new Map<string, TrafficAircraft>();
     const activeSources: string[] = [];
     const feedErrors: Record<string, string> = {};
 
-    if (lolRes.ok) {
-      activeSources.push("adsb.lol");
-      for (const ac of lolRes.items) mergeAircraft(merged, ac);
-    } else if (lolRes.error) {
-      feedErrors["adsb.lol"] = lolRes.error;
-    }
+    // Priority #1: OpenSky Network (external traffic only; v2track fleet stays in /aircraft).
+    const osRes = openSkyCreds
+      ? await fetchOpenSkyCached(
+          request.url,
+          cache,
+          (p) => context.waitUntil(p),
+          openSkyCreds,
+          forceRefresh
+        )
+      : await fetchOpenSky();
 
-    if (osPrimaryRes) {
-      if (osPrimaryRes.ok) {
-        activeSources.push("opensky");
-        for (const ac of osPrimaryRes.items) mergeAircraft(merged, ac);
+    if (osRes.ok && osRes.items.length > 0) {
+      activeSources.push("opensky");
+      for (const ac of osRes.items) mergeAircraft(merged, ac);
+    } else {
+      if (osRes.error) {
+        feedErrors["opensky"] = osRes.error;
+      } else if (osRes.ok && osRes.items.length === 0) {
+        feedErrors["opensky"] = "empty response";
       }
-      if (osPrimaryRes.error) {
-        feedErrors["opensky"] = osPrimaryRes.error;
-      }
-    }
 
-    // Fallback to adsb.fi (and anonymous OpenSky only if credentials weren't set) if primary feeds failed.
-    if (activeSources.length === 0) {
-      const [fiCenter, osFallbackRes] = await Promise.all([
+      // Priority #2 (fallback): adsb.lol (4 circles) + adsb.fi (center circle) = 5 concurrent calls (under CF's 6 limit).
+      const [lolRes, fiCenter] = await Promise.all([
+        fetchAdsbLol(),
         fetchAdsbFiCircle(27.9, 84.3, 250),
-        openSkyCreds ? Promise.resolve(null) : fetchOpenSky(),
       ]);
+
+      if (lolRes.ok) {
+        activeSources.push("adsb.lol");
+        for (const ac of lolRes.items) mergeAircraft(merged, ac);
+      } else if (lolRes.error) {
+        feedErrors["adsb.lol"] = lolRes.error;
+      }
+
       if (fiCenter.ok) {
         activeSources.push("adsb.fi");
         for (const ac of fiCenter.items) mergeAircraft(merged, ac);
       } else if (fiCenter.error) {
         feedErrors["adsb.fi"] = fiCenter.error;
       }
-      if (osFallbackRes) {
-        if (osFallbackRes.ok) {
-          activeSources.push("opensky");
-          for (const ac of osFallbackRes.items) mergeAircraft(merged, ac);
-        } else if (osFallbackRes.error) {
-          feedErrors["opensky"] = osFallbackRes.error;
-        }
-      }
     }
 
-    // Serve stale cached payload instead of 502 if all live feeds briefly blip.
+    // Serve stale cached payload instead of error if all live feeds briefly blip.
     if (activeSources.length === 0) {
       if (cached) return cached;
       return errorResponse(
         "Live ADS-B aircraft feeds are temporarily unavailable. Please try again in a moment.",
-        502,
-        { feedErrors }
+        503,
+        {
+          openSkyConfigured: Boolean(openSkyCreds),
+          feedErrors,
+        }
       );
     }
 
@@ -618,6 +616,7 @@ export const onRequestGet: PagesFunction<TrafficEnv> = async (context) => {
         updatedAt: new Date().toISOString(),
         bounds: BOUNDS,
         sources: activeSources,
+        openSkyConfigured: Boolean(openSkyCreds),
         feedErrors: Object.keys(feedErrors).length ? feedErrors : undefined,
         totalCount: aircraft.length,
         nepalCount,

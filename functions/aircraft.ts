@@ -1,5 +1,6 @@
 import { AuthEnv, getSessionUser, jsonResponse } from "./_shared/auth";
 import {
+  cleanPilotName,
   CursorRow,
   ensureV2TrackTables,
   getLatestAircraftPositions,
@@ -98,9 +99,9 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       seenEsn.add(r.esn);
 
       const pilotName =
-        r.v2_pilot_name ||
-        (r.last_pilot_trip_id === r.v2_trip_id ? r.last_pilot_name : null) ||
-        r.last_pilot_name ||
+        cleanPilotName(r.v2_pilot_name) ||
+        (r.last_pilot_trip_id === r.v2_trip_id ? cleanPilotName(r.last_pilot_name) : null) ||
+        cleanPilotName(r.last_pilot_name) ||
         null;
 
       const isHeartbeat =

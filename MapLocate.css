@@ -1077,8 +1077,8 @@
   .pop-follow-btn { margin-top: 8px; width: 100%; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--navy); background: #E8F0FE; color: var(--navy); font-size: 12px; font-weight: 600; cursor: pointer; font-family: inherit; }
   .pop-follow-btn.following { background: var(--navy); color: #fff; }
   .pop-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 12px; padding: 3px 0; border-top: 1px solid #F1F3F4; }
-  .pop-label { color: var(--ink-soft); font-weight: 500; }
-  .pop-val { color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; }
+  .pop-label { color: var(--ink-soft); font-weight: 500; flex-shrink: 0; }
+  .pop-val { color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: break-word; min-width: 0; }
 
   /* ── Multi-Point High Tension Line Panel ── */
   .ht-header-row { width: 100%; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }

@@ -39,11 +39,22 @@ const NEPAL_POLYGON: ReadonlyArray<readonly [number, number]> = [
 
 const CACHE_TTL_SECONDS = 20;
 const OPENSKY_CACHE_TTL_SECONDS = 90; // 3 credits/call -> ~2,880 credits/day max (safely under 4,000/day free tier)
+const OPENSKY_FAIL_COOLDOWN_SECONDS = 45; // Avoid waiting on OpenSky every poll if Cloudflare POP IP is temporarily dropped
 const OPENSKY_FORCE_MIN_AGE_MS = 30_000;
 const FETCH_TIMEOUT_MS = 4_000;
-const OPENSKY_TIMEOUT_MS = 6_000;
+const OPENSKY_TIMEOUT_MS = 12_000;
 const OPENSKY_TOKEN_URL =
   "https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token";
+
+interface OpenSkyDiag {
+  step: "cache" | "cooldown" | "auth" | "states" | "done";
+  tokenCached: boolean;
+  authMs?: number;
+  authStatus?: number;
+  statesMs?: number;
+  statesStatus?: number;
+  error?: string;
+}
 
 interface TrafficEnv {
   // OpenSky OAuth2 client credentials — stored as Cloudflare Pages encrypted secrets:
@@ -371,18 +382,30 @@ async function fetchAdsbFiCircle(lat: number, lon: number, dist: number): Promis
   }
 }
 
-async function getOpenSkyAccessToken(clientId: string, clientSecret: string): Promise<string> {
+async function getOpenSkyAccessToken(
+  clientId: string,
+  clientSecret: string,
+  diag?: OpenSkyDiag
+): Promise<string> {
   const now = Date.now();
   if (
     cachedOpenSkyToken &&
     cachedOpenSkyToken.clientId === clientId &&
     cachedOpenSkyToken.expiresAtMs - 60_000 > now
   ) {
+    if (diag) diag.tokenCached = true;
     return cachedOpenSkyToken.token;
   }
 
   if (openSkyTokenInFlight) {
+    if (diag) diag.tokenCached = true;
     return openSkyTokenInFlight;
+  }
+
+  const authStart = Date.now();
+  if (diag) {
+    diag.step = "auth";
+    diag.tokenCached = false;
   }
 
   openSkyTokenInFlight = (async () => {
@@ -392,12 +415,16 @@ async function getOpenSkyAccessToken(clientId: string, clientSecret: string): Pr
       client_secret: clientSecret,
     }).toString();
 
-    const { data } = await fetchJsonWithTimeout(OPENSKY_TOKEN_URL, {
+    const { status, data } = await fetchJsonWithTimeout(OPENSKY_TOKEN_URL, {
       method: "POST",
       timeoutMs: OPENSKY_TIMEOUT_MS,
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body,
     });
+    if (diag) {
+      diag.authStatus = status;
+      diag.authMs = Date.now() - authStart;
+    }
 
     const tokenPayload = data as { access_token?: string; expires_in?: number };
     if (!tokenPayload?.access_token) {
@@ -416,32 +443,49 @@ async function getOpenSkyAccessToken(clientId: string, clientSecret: string): Pr
     };
 
     return tokenPayload.access_token;
-  })().finally(() => {
-    openSkyTokenInFlight = null;
-  });
+  })()
+    .catch((err) => {
+      if (diag) {
+        diag.authMs = Date.now() - authStart;
+        const st = (err as { status?: number })?.status;
+        if (st) diag.authStatus = st;
+      }
+      throw err;
+    })
+    .finally(() => {
+      openSkyTokenInFlight = null;
+    });
 
   return openSkyTokenInFlight;
 }
 
 async function fetchOpenSky(
   credentials?: { clientId: string; clientSecret: string }
-): Promise<{ ok: boolean; items: TrafficAircraft[]; error?: string }> {
+): Promise<{ ok: boolean; items: TrafficAircraft[]; error?: string; diag: OpenSkyDiag }> {
   const url = `https://opensky-network.org/api/states/all?lamin=${BOUNDS.lamin}&lomin=${BOUNDS.lomin}&lamax=${BOUNDS.lamax}&lomax=${BOUNDS.lomax}&extended=1`;
+  const diag: OpenSkyDiag = { step: "states", tokenCached: false };
 
   const requestOnce = async (retryOn401: boolean): Promise<{ data: unknown }> => {
     const headers: Record<string, string> = {};
     if (credentials) {
-      const token = await getOpenSkyAccessToken(credentials.clientId, credentials.clientSecret);
+      const token = await getOpenSkyAccessToken(credentials.clientId, credentials.clientSecret, diag);
       headers.Authorization = `Bearer ${token}`;
     }
 
+    diag.step = "states";
+    const statesStart = Date.now();
     try {
-      return await fetchJsonWithTimeout(url, {
+      const res = await fetchJsonWithTimeout(url, {
         timeoutMs: credentials ? OPENSKY_TIMEOUT_MS : FETCH_TIMEOUT_MS,
         headers,
       });
+      diag.statesStatus = res.status;
+      diag.statesMs = Date.now() - statesStart;
+      return res;
     } catch (err) {
+      diag.statesMs = Date.now() - statesStart;
       const status = (err as { status?: number })?.status;
+      if (status) diag.statesStatus = status;
       if (credentials && retryOn401 && status === 401) {
         cachedOpenSkyToken = null;
         return requestOnce(false);
@@ -465,9 +509,12 @@ async function fetchOpenSky(
         if (norm) items.push(norm);
       }
     }
-    return { ok: true, items };
+    diag.step = "done";
+    return { ok: true, items, diag };
   } catch (err) {
-    return { ok: false, items: [], error: err instanceof Error ? err.message : String(err) };
+    const message = err instanceof Error ? err.message : String(err);
+    diag.error = message;
+    return { ok: false, items: [], error: message, diag };
   }
 }
 
@@ -477,10 +524,14 @@ async function fetchOpenSkyCached(
   waitUntil: (promise: Promise<unknown>) => void,
   credentials: { clientId: string; clientSecret: string },
   forceRefresh: boolean
-): Promise<{ ok: boolean; items: TrafficAircraft[]; error?: string }> {
+): Promise<{ ok: boolean; items: TrafficAircraft[]; error?: string; diag: OpenSkyDiag }> {
   const osCacheUrl = new URL(requestUrl);
-  osCacheUrl.search = "?v=opensky-v2";
+  osCacheUrl.search = "?v=opensky-v3";
   const osCacheKey = new Request(osCacheUrl.toString(), { method: "GET" });
+
+  const osFailUrl = new URL(requestUrl);
+  osFailUrl.search = "?v=opensky-fail-v1";
+  const osFailKey = new Request(osFailUrl.toString(), { method: "GET" });
 
   if (cache) {
     const cachedRes = await cache.match(osCacheKey);
@@ -493,11 +544,34 @@ async function fetchOpenSkyCached(
             (!forceRefresh && ageMs < OPENSKY_CACHE_TTL_SECONDS * 1000) ||
             (forceRefresh && ageMs < OPENSKY_FORCE_MIN_AGE_MS)
           ) {
-            return { ok: true, items: body.items };
+            return {
+              ok: true,
+              items: body.items,
+              diag: { step: "cache", tokenCached: false },
+            };
           }
         }
       } catch {
         // Ignore malformed cache entry and refetch.
+      }
+    }
+
+    if (!forceRefresh) {
+      const failRes = await cache.match(osFailKey);
+      if (failRes) {
+        try {
+          const body = (await failRes.json()) as { error?: string; diag?: OpenSkyDiag };
+          return {
+            ok: false,
+            items: [],
+            error: body?.error || "OpenSky cooldown active",
+            diag: body?.diag
+              ? { ...body.diag, step: "cooldown" }
+              : { step: "cooldown", tokenCached: false, error: body?.error },
+          };
+        } catch {
+          // Ignore malformed cooldown entry.
+        }
       }
     }
   }
@@ -514,6 +588,15 @@ async function fetchOpenSkyCached(
       );
       waitUntil(cache.put(osCacheKey, cacheRes));
     }
+  } else if (cache) {
+    const failCacheRes = jsonResponse(
+      { error: liveRes.error || "empty response", diag: liveRes.diag },
+      200,
+      {
+        "Cache-Control": `public, max-age=${OPENSKY_FAIL_COOLDOWN_SECONDS}, s-maxage=${OPENSKY_FAIL_COOLDOWN_SECONDS}`,
+      }
+    );
+    waitUntil(cache.put(osFailKey, failCacheRes));
   }
   return liveRes;
 }
@@ -527,7 +610,7 @@ export const onRequestGet: PagesFunction<TrafficEnv> = async (context) => {
 
     // Edge cache for 20s to keep live updates crisp while avoiding upstream rate limits.
     const cacheUrl = new URL(request.url);
-    cacheUrl.search = "?v=5";
+    cacheUrl.search = "?v=6";
     const cacheKey = new Request(cacheUrl.toString(), { method: "GET" });
     const cache = (caches as unknown as { default?: Cache }).default;
 
@@ -597,6 +680,7 @@ export const onRequestGet: PagesFunction<TrafficEnv> = async (context) => {
         503,
         {
           openSkyConfigured: Boolean(openSkyCreds),
+          openskyDiag: osRes.diag,
           feedErrors,
         }
       );
@@ -617,6 +701,7 @@ export const onRequestGet: PagesFunction<TrafficEnv> = async (context) => {
         bounds: BOUNDS,
         sources: activeSources,
         openSkyConfigured: Boolean(openSkyCreds),
+        openskyDiag: osRes.diag,
         feedErrors: Object.keys(feedErrors).length ? feedErrors : undefined,
         totalCount: aircraft.length,
         nepalCount,

@@ -728,9 +728,25 @@ async function storeDeduplicatedFeatures(
                v2_near_distance = CASE WHEN excluded.pos_time >= v2track_latest.pos_time THEN excluded.v2_near_distance ELSE v2track_latest.v2_near_distance END,
                v2_near_bearing = CASE WHEN excluded.pos_time >= v2track_latest.pos_time THEN excluded.v2_near_bearing ELSE v2track_latest.v2_near_bearing END,
                v2_dist_travelled = CASE WHEN excluded.pos_time >= v2track_latest.pos_time THEN excluded.v2_dist_travelled ELSE v2track_latest.v2_dist_travelled END,
-               v2_pilot_name = CASE WHEN excluded.pos_time >= v2track_latest.pos_time THEN COALESCE(NULLIF(excluded.v2_pilot_name, ''), v2track_latest.v2_pilot_name) ELSE v2track_latest.v2_pilot_name END,
-               last_pilot_name = COALESCE(NULLIF(excluded.last_pilot_name, ''), v2track_latest.last_pilot_name),
-               last_pilot_trip_id = CASE WHEN NULLIF(excluded.last_pilot_name, '') IS NOT NULL THEN excluded.last_pilot_trip_id ELSE v2track_latest.last_pilot_trip_id END,
+               v2_pilot_name = CASE
+                 WHEN excluded.pos_time >= v2track_latest.pos_time THEN
+                   CASE
+                     WHEN NULLIF(excluded.v2_pilot_name, '') IS NOT NULL THEN excluded.v2_pilot_name
+                     WHEN excluded.v2_trip_id = v2track_latest.v2_trip_id THEN v2track_latest.v2_pilot_name
+                     ELSE NULL
+                   END
+                 ELSE v2track_latest.v2_pilot_name
+               END,
+               last_pilot_name = CASE
+                 WHEN excluded.pos_time >= v2track_latest.pos_time AND NULLIF(excluded.last_pilot_name, '') IS NOT NULL THEN excluded.last_pilot_name
+                 WHEN NULLIF(v2track_latest.last_pilot_name, '') IS NULL THEN excluded.last_pilot_name
+                 ELSE v2track_latest.last_pilot_name
+               END,
+               last_pilot_trip_id = CASE
+                 WHEN excluded.pos_time >= v2track_latest.pos_time AND NULLIF(excluded.last_pilot_name, '') IS NOT NULL THEN excluded.last_pilot_trip_id
+                 WHEN NULLIF(v2track_latest.last_pilot_name, '') IS NULL THEN excluded.last_pilot_trip_id
+                 ELSE v2track_latest.last_pilot_trip_id
+               END,
                updated_at = excluded.updated_at`
           )
           .bind(
@@ -1151,7 +1167,7 @@ export function classifyRptEvent(rpt: string | null | undefined, eventCode?: num
   return "other";
 }
 
-function cleanPilotName(raw: string | null | undefined): string | null {
+export function cleanPilotName(raw: string | null | undefined): string | null {
   const cleaned = String(raw || "")
     .replace(/\s+/g, " ")
     .trim();

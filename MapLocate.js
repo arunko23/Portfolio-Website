@@ -389,7 +389,7 @@
     const fill = lvl === 'High' ? '#D93025' : lvl === 'Medium' ? '#F2B705' : '#2E7D4F';
     const glyphColor = lvl === 'Medium' ? '#1F2937' : '#FFFFFF';
     const strokeOuter = '#FFFFFF';
-    return `<svg viewBox="0 0 32 30" aria-hidden="true" focusable="false">
+    return `<svg width="26" height="24" viewBox="0 0 32 30" aria-hidden="true" focusable="false">
       <path d="M16 2.2L29.6 26.2C30.2 27.3 29.4 28.6 28.2 28.6H3.8C2.6 28.6 1.8 27.3 2.4 26.2L16 2.2Z" fill="${fill}" stroke="${strokeOuter}" stroke-width="2.4" stroke-linejoin="round"/>
       <rect x="14.5" y="10.2" width="3" height="9.2" rx="1.5" fill="${glyphColor}"/>
       <circle cx="16" cy="23.2" r="1.75" fill="${glyphColor}"/>
@@ -5257,20 +5257,36 @@
             <div class="route-ai-card">
               <div class="route-ai-hdr">
                 <span class="route-ai-title">Pre-Flight Brief</span>
-                <div style="display:flex;gap:4px;align-items:center;">
+                <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">
                   <span class="route-badge ${vCls}">${escapeHtml(b.verdict || 'CAUTION')}</span>
                   <span class="route-ai-pill">${escapeHtml(out.model || 'Workers AI')}</span>
+                  <button type="button" class="route-ai-max-btn" data-brief-max="1" title="Maximize Pre-Flight Brief">⤢ Maximize</button>
                 </div>
               </div>
               <p class="route-ai-summary">${escapeHtml(b.summary || '')}</p>
               ${wxCards ? `<div class="route-ai-subhead">Route Weather (Dep / Mid / Dest)</div><div class="route-ai-wx-grid">${wxCards}</div>` : ''}
-              ${b.weatherSummary ? `<p class="route-ai-summary" style="font-size:11px;">${escapeHtml(b.weatherSummary)}</p>` : ''}
+              ${b.weatherSummary ? `<p class="route-ai-summary">${escapeHtml(b.weatherSummary)}</p>` : ''}
               ${threatsHtml ? `<div class="route-ai-subhead">Top Threats</div><ul class="route-ai-list">${threatsHtml}</ul>` : ''}
               ${checkHtml ? `<div class="route-ai-subhead">Pre-Flight Checklist</div><ul class="route-ai-list">${checkHtml}</ul>` : ''}
               ${out.aiNote ? `<div class="route-ai-note">${escapeHtml(out.aiNote)}</div>` : ''}
               <div class="route-ai-note">${escapeHtml(out.advisoryNote || 'Advisory only — PIC retains final authority.')}</div>
             </div>
           `;
+          const maxBtn = aiSlot.querySelector('[data-brief-max]');
+          if (maxBtn) {
+            maxBtn.addEventListener('click', () => {
+              const modalOverlay = document.getElementById('briefModalOverlay');
+              const modalBody = document.getElementById('briefModalBody');
+              const modalTitle = document.getElementById('briefModalTitle');
+              const cardEl = aiSlot.querySelector('.route-ai-card');
+              if (!modalOverlay || !modalBody || !cardEl) return;
+              const fromName = (data.stops && data.stops[0]?.name) || 'Start';
+              const toName = (data.stops && data.stops[data.stops.length - 1]?.name) || 'Dest';
+              if (modalTitle) modalTitle.textContent = `🧭 Pre-Flight Brief · ${fromName} → ${toName}`;
+              modalBody.innerHTML = cardEl.outerHTML;
+              modalOverlay.classList.add('open');
+            });
+          }
           aiBtn.textContent = 'Pre-Flight Brief';
         } catch (err) {
           aiSlot.innerHTML = `<div class="route-status-msg err">Pre-Flight Brief failed: ${escapeHtml(err.message || 'Unknown error')}</div>`;
@@ -5594,6 +5610,22 @@
 
   if (routeAnalyzeBtn) {
     routeAnalyzeBtn.addEventListener('click', runRouteAnalysis);
+  }
+
+  const briefModalOverlay = document.getElementById('briefModalOverlay');
+  const briefModalCloseBtn = document.getElementById('briefModalCloseBtn');
+  if (briefModalCloseBtn && briefModalOverlay) {
+    briefModalCloseBtn.addEventListener('click', () => briefModalOverlay.classList.remove('open'));
+  }
+  if (briefModalOverlay) {
+    briefModalOverlay.addEventListener('click', (e) => {
+      if (e.target === briefModalOverlay) briefModalOverlay.classList.remove('open');
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && briefModalOverlay.classList.contains('open')) {
+        briefModalOverlay.classList.remove('open');
+      }
+    });
   }
 
   document.addEventListener('click', (e) => {

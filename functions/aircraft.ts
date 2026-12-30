@@ -77,7 +77,10 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
 
     const syncResult = await pollAndSyncV2Track(env.DB, user, pw, {
       force: forcePoll,
-      maxPagesPerServer: 3,
+      sinceOverride: forcePoll
+        ? new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
+        : undefined,
+      maxPagesPerServer: forcePoll ? 4 : 3,
     });
     const now = syncResult.now;
     const polledNow = syncResult.polledNow;

@@ -543,7 +543,7 @@ async function storeDeduplicatedFeatures(
       nearDistance: toStringOrNull(p.v2NearDistance),
       nearBearing: toStringOrNull(p.v2NearBearing),
       distTravelled: toStringOrNull(p.v2DistTravelled),
-      pilotName: toStringOrNull(p.v2PilotName),
+      pilotName: cleanPilotName(toStringOrNull(p.v2PilotName)),
       roc: pickNumericProp(pRec, ["roc", "v2Roc", "ROC", "vsi", "climbRate", "verticalSpeed", "v2ClimbRate"]),
       accelX: pickNumericProp(pRec, ["accelX", "v2AccelX", "AccelX", "ax", "aX", "accX", "slx", "v2AccX"]),
       accelY: pickNumericProp(pRec, ["accelY", "v2AccelY", "AccelY", "ay", "aY", "accY", "sly", "v2AccY"]),
@@ -680,16 +680,37 @@ async function storeDeduplicatedFeatures(
 
   // Maintain compact 1-row-per-ESN snapshot table so Live Fleet never scans v2track_positions
   const latestByEsn = new Map<string, (typeof rows)[number]>();
-  const latestPilotByEsn = new Map<string, { posTime: string; pilotName: string; tripId: number }>();
+  const latestPilotByEsn = new Map<
+    string,
+    { posTime: string; dataCtrTime: string; seq: number; pilotName: string; tripId: number }
+  >();
   for (const r of rows) {
     const prev = latestByEsn.get(r.esn);
-    if (!prev || r.posTime >= prev.posTime) {
+    if (
+      !prev ||
+      r.posTime > prev.posTime ||
+      (r.posTime === prev.posTime &&
+        (r.dataCtrTime > prev.dataCtrTime ||
+          (r.dataCtrTime === prev.dataCtrTime && r.seq >= prev.seq)))
+    ) {
       latestByEsn.set(r.esn, r);
     }
     if (r.pilotName) {
       const prevPilot = latestPilotByEsn.get(r.esn);
-      if (!prevPilot || r.posTime >= prevPilot.posTime) {
-        latestPilotByEsn.set(r.esn, { posTime: r.posTime, pilotName: r.pilotName, tripId: r.tripId });
+      if (
+        !prevPilot ||
+        r.posTime > prevPilot.posTime ||
+        (r.posTime === prevPilot.posTime &&
+          (r.dataCtrTime > prevPilot.dataCtrTime ||
+            (r.dataCtrTime === prevPilot.dataCtrTime && r.seq >= prevPilot.seq)))
+      ) {
+        latestPilotByEsn.set(r.esn, {
+          posTime: r.posTime,
+          dataCtrTime: r.dataCtrTime,
+          seq: r.seq,
+          pilotName: r.pilotName,
+          tripId: r.tripId,
+        });
       }
     }
   }
@@ -778,6 +799,7 @@ async function storeDeduplicatedFeatures(
       );
     }
     await db.batch(latestStmts);
+    await reconcileLatestPilots(db, Array.from(latestByEsn.keys()));
   }
 
   // Maintain compact 1-row-per-ESN 6h trail snapshot table so /aircraft never scans v2track_positions
@@ -1901,9 +1923,80 @@ export interface LatestAircraftRow extends PositionRow {
   last_pilot_trip_id: number | null;
 }
 
+export async function reconcileLatestPilots(
+  db: D1Database,
+  esns?: string[],
+  existingRows?: LatestAircraftRow[]
+): Promise<void> {
+  let rows = existingRows;
+  if (!rows) {
+    if (esns && esns.length > 0) {
+      const placeholders = esns.map(() => "?").join(", ");
+      const res = await db
+        .prepare(`SELECT * FROM v2track_latest WHERE esn IN (${placeholders})`)
+        .bind(...esns)
+        .all<LatestAircraftRow>();
+      rows = res.results || [];
+    } else {
+      const res = await db
+        .prepare("SELECT * FROM v2track_latest")
+        .all<LatestAircraftRow>();
+      rows = res.results || [];
+    }
+  }
+
+  if (rows.length === 0) return;
+
+  const updates: D1PreparedStatement[] = [];
+  const nowIso = new Date().toISOString();
+
+  for (const row of rows) {
+    // Uses idx_v2track_unit_time (esn, pos_time DESC) — 1 tiny indexed lookup per aircraft.
+    const latestPilot = await db
+      .prepare(
+        `SELECT v2_trip_id, v2_pilot_name
+         FROM v2track_positions
+         WHERE esn = ? AND v2_pilot_name IS NOT NULL AND v2_pilot_name != ''
+         ORDER BY pos_time DESC, data_ctr_time DESC, v2_sequence DESC
+         LIMIT 1`
+      )
+      .bind(row.esn)
+      .first<{ v2_trip_id: number; v2_pilot_name: string }>();
+
+    const nextLastPilot = cleanPilotName(latestPilot?.v2_pilot_name);
+    const nextLastTripId = latestPilot ? latestPilot.v2_trip_id : null;
+    const nextCurrentPilot =
+      nextLastPilot && nextLastTripId === row.v2_trip_id ? nextLastPilot : null;
+
+    if (
+      row.v2_pilot_name !== nextCurrentPilot ||
+      row.last_pilot_name !== nextLastPilot ||
+      row.last_pilot_trip_id !== nextLastTripId
+    ) {
+      row.v2_pilot_name = nextCurrentPilot;
+      row.last_pilot_name = nextLastPilot;
+      row.last_pilot_trip_id = nextLastTripId;
+      updates.push(
+        db
+          .prepare(
+            `UPDATE v2track_latest
+             SET v2_pilot_name = ?, last_pilot_name = ?, last_pilot_trip_id = ?, updated_at = ?
+             WHERE esn = ?`
+          )
+          .bind(nextCurrentPilot, nextLastPilot, nextLastTripId, nowIso, row.esn)
+      );
+    }
+  }
+
+  if (updates.length > 0) {
+    await db.batch(updates);
+  }
+}
+
 /**
  * Returns the latest known position per ESN from the tiny v2track_latest table,
- * seeding it once via indexed per-ESN lookups if empty (avoiding full-table scans).
+ * reconciling each aircraft's pilot from v2track_positions so stale/overwritten
+ * pilot names never linger (even on parked aircraft).
  */
 export async function getLatestAircraftPositions(
   db: D1Database
@@ -1915,6 +2008,7 @@ export async function getLatestAircraftPositions(
     .all<LatestAircraftRow>();
 
   if (cached && cached.length > 0) {
+    await reconcileLatestPilots(db, undefined, cached);
     return cached;
   }
 

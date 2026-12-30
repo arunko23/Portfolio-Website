@@ -10,7 +10,7 @@
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="MapLocate.css?v=41" />
+<link rel="stylesheet" href="MapLocate.css?v=42" />
 </head>
 <body>
 
@@ -94,6 +94,52 @@
       <button type="button" class="gm-chip route-chip" id="routePlanBtn" title="Pre-flight route &amp; corridor hazard briefing"><span class="ht-bolt">🧭</span>Route check</button>
       <button type="button" class="gm-chip helipad-chip" id="helipadToggleBtn" title="Show Nepal helipads &amp; coordinates"><span class="helipad-chip-dot"></span>Helipads</button>
       <button type="button" class="gm-chip weather-chip" id="weatherToggleBtn" title="Aviation weather, winds aloft &amp; forecast (Windy)"><span class="ht-bolt">⛅</span>Weather</button>
+      <button type="button" class="gm-chip liveviews-chip" id="liveViewsToggleBtn" title="Recent public photos (&le;7h), Windy webcams, YouTube live cams &amp; Himawari-9 satellite"><span class="ht-bolt">📷</span>Live views</button>
+    </div>
+
+    <!-- Floating Live Views & Recent Photos Panel (Windy Webcams, YouTube Live, Flickr, Wikimedia, Himawari-9) -->
+    <div class="liveviews-floating-bar" id="liveViewsFloatingBar" style="display:none;" role="region" aria-label="Nearby live views and recent photos">
+      <div class="route-bar-top">
+        <div class="route-bar-title-wrap" id="liveViewsBarTitleWrap" title="Tap to minimize or expand">
+          <span class="route-bar-title">📷 Live Views &amp; Recent Photos</span>
+          <span class="route-bar-sub" id="liveViewsBarSub">Pick a point or use map center</span>
+        </div>
+        <div class="birds-bar-actions">
+          <button type="button" class="ht-bar-btn" id="liveViewsRefreshBtn" title="Refresh live views">↻</button>
+          <button type="button" class="ht-bar-btn" id="liveViewsBarMinBtn" title="Minimize" aria-label="Minimize live views panel">−</button>
+          <button type="button" class="ht-bar-btn danger" id="liveViewsBarCloseBtn" title="Hide live views panel" aria-label="Hide live views panel">✕</button>
+        </div>
+      </div>
+      <div class="liveviews-bar-body" id="liveViewsBarBody">
+        <div class="weather-actions-row">
+          <button type="button" class="ht-mini-btn" id="liveViewsPickMapBtn">📍 Pick point on map</button>
+          <button type="button" class="ht-mini-btn" id="liveViewsCenterBtn">◎ Map center</button>
+        </div>
+        <div class="liveviews-controls-row">
+          <label class="liveviews-select-lbl">Radius
+            <select id="liveViewsRadiusSelect" class="liveviews-select">
+              <option value="15">15 km</option>
+              <option value="35" selected>35 km</option>
+              <option value="60">60 km</option>
+              <option value="100">100 km</option>
+            </select>
+          </label>
+          <label class="liveviews-select-lbl">Max age
+            <select id="liveViewsAgeSelect" class="liveviews-select">
+              <option value="7" selected>&le; 7h</option>
+              <option value="24">&le; 24h</option>
+            </select>
+          </label>
+          <label class="liveviews-check-lbl" title="Show older Wikimedia / webcam reference photos if available">
+            <input type="checkbox" id="liveViewsOlderCheck" /> Older ref
+          </label>
+        </div>
+        <div id="liveViewsSourceStatus" class="liveviews-source-status"></div>
+        <div id="liveViewsContent" class="liveviews-content">
+          <span class="route-empty-note">Pick any coordinate on the map or tap Map center to search recent public views.</span>
+        </div>
+        <div id="liveViewsSatLinks" class="liveviews-sat-links"></div>
+      </div>
     </div>
 
     <!-- Floating Aviation Weather & Winds Aloft Panel (Windy / Open-Meteo) -->
@@ -744,6 +790,6 @@
 </div>
 
 <script src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
-<script src="MapLocate.js?v=53"></script>
+<script src="MapLocate.js?v=54"></script>
 </body>
 </html>

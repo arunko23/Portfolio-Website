@@ -42,12 +42,14 @@ const OPENSKY_CACHE_TTL_SECONDS = 90; // 3 credits/call -> ~2,880 credits/day ma
 const OPENSKY_FAIL_COOLDOWN_SECONDS = 45; // Avoid waiting on OpenSky every poll if Cloudflare POP IP is temporarily dropped
 const OPENSKY_FORCE_MIN_AGE_MS = 30_000;
 const FETCH_TIMEOUT_MS = 4_000;
-const OPENSKY_TIMEOUT_MS = 12_000;
+const OPENSKY_TIMEOUT_MS = 5_000;
+const OPENSKY_PROXY_TIMEOUT_MS = 12_000;
 const OPENSKY_TOKEN_URL =
   "https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token";
 
 interface OpenSkyDiag {
-  step: "cache" | "cooldown" | "auth" | "states" | "done";
+  via: "proxy" | "direct";
+  step: "cache" | "cooldown" | "auth" | "states" | "proxy" | "done";
   tokenCached: boolean;
   authMs?: number;
   authStatus?: number;
@@ -60,8 +62,13 @@ interface TrafficEnv {
   // OpenSky OAuth2 client credentials — stored as Cloudflare Pages encrypted secrets:
   //   wrangler pages secret put OPENSKY_CLIENT_ID
   //   wrangler pages secret put OPENSKY_CLIENT_SECRET
+  // Optional Google Apps Script relay (recommended on Cloudflare Workers to bypass CF IP timeouts):
+  //   wrangler pages secret put OPENSKY_PROXY_URL
+  //   wrangler pages secret put OPENSKY_PROXY_KEY
   OPENSKY_CLIENT_ID?: string;
   OPENSKY_CLIENT_SECRET?: string;
+  OPENSKY_PROXY_URL?: string;
+  OPENSKY_PROXY_KEY?: string;
 }
 
 let cachedOpenSkyToken: { clientId: string; token: string; expiresAtMs: number } | null = null;
@@ -459,11 +466,74 @@ async function getOpenSkyAccessToken(
   return openSkyTokenInFlight;
 }
 
+async function fetchOpenSkyViaProxy(
+  proxyUrl: string,
+  proxyKey?: string
+): Promise<{ ok: boolean; items: TrafficAircraft[]; error?: string; diag: OpenSkyDiag }> {
+  const diag: OpenSkyDiag = { via: "proxy", step: "proxy", tokenCached: false };
+  const target = new URL(proxyUrl);
+  target.searchParams.set("lamin", String(BOUNDS.lamin));
+  target.searchParams.set("lomin", String(BOUNDS.lomin));
+  target.searchParams.set("lamax", String(BOUNDS.lamax));
+  target.searchParams.set("lomax", String(BOUNDS.lomax));
+  target.searchParams.set("extended", "1");
+  if (proxyKey) {
+    target.searchParams.set("key", proxyKey);
+  }
+
+  const start = Date.now();
+  try {
+    const { status, data } = await fetchJsonWithTimeout(target.toString(), {
+      timeoutMs: OPENSKY_PROXY_TIMEOUT_MS,
+    });
+    diag.statesStatus = status;
+    diag.statesMs = Date.now() - start;
+
+    const payload = data as {
+      ok?: boolean;
+      error?: string;
+      step?: string;
+      tokenCached?: boolean;
+      time?: number;
+      states?: unknown[][];
+    };
+
+    if (typeof payload?.tokenCached === "boolean") {
+      diag.tokenCached = payload.tokenCached;
+    }
+
+    if (payload?.ok === false) {
+      const message = payload.error || `OpenSky proxy failed (${payload.step || "unknown"})`;
+      diag.error = message;
+      return { ok: false, items: [], error: message, diag };
+    }
+
+    const nowEpochSec =
+      typeof payload?.time === "number" ? payload.time : Math.floor(Date.now() / 1000);
+    const items: TrafficAircraft[] = [];
+    if (Array.isArray(payload?.states)) {
+      for (const row of payload.states) {
+        const norm = normalizeOpenSkyState(row, nowEpochSec);
+        if (norm) items.push(norm);
+      }
+    }
+    diag.step = "done";
+    return { ok: true, items, diag };
+  } catch (err) {
+    diag.statesMs = Date.now() - start;
+    const st = (err as { status?: number })?.status;
+    if (st) diag.statesStatus = st;
+    const message = err instanceof Error ? err.message : String(err);
+    diag.error = message;
+    return { ok: false, items: [], error: message, diag };
+  }
+}
+
 async function fetchOpenSky(
   credentials?: { clientId: string; clientSecret: string }
 ): Promise<{ ok: boolean; items: TrafficAircraft[]; error?: string; diag: OpenSkyDiag }> {
   const url = `https://opensky-network.org/api/states/all?lamin=${BOUNDS.lamin}&lomin=${BOUNDS.lomin}&lamax=${BOUNDS.lamax}&lomax=${BOUNDS.lomax}&extended=1`;
-  const diag: OpenSkyDiag = { step: "states", tokenCached: false };
+  const diag: OpenSkyDiag = { via: "direct", step: "states", tokenCached: false };
 
   const requestOnce = async (retryOn401: boolean): Promise<{ data: unknown }> => {
     const headers: Record<string, string> = {};
@@ -522,15 +592,16 @@ async function fetchOpenSkyCached(
   requestUrl: string,
   cache: Cache | undefined,
   waitUntil: (promise: Promise<unknown>) => void,
-  credentials: { clientId: string; clientSecret: string },
+  fetcher: () => Promise<{ ok: boolean; items: TrafficAircraft[]; error?: string; diag: OpenSkyDiag }>,
+  via: "proxy" | "direct",
   forceRefresh: boolean
 ): Promise<{ ok: boolean; items: TrafficAircraft[]; error?: string; diag: OpenSkyDiag }> {
   const osCacheUrl = new URL(requestUrl);
-  osCacheUrl.search = "?v=opensky-v3";
+  osCacheUrl.search = `?v=opensky-v4-${via}`;
   const osCacheKey = new Request(osCacheUrl.toString(), { method: "GET" });
 
   const osFailUrl = new URL(requestUrl);
-  osFailUrl.search = "?v=opensky-fail-v1";
+  osFailUrl.search = `?v=opensky-fail-v2-${via}`;
   const osFailKey = new Request(osFailUrl.toString(), { method: "GET" });
 
   if (cache) {
@@ -547,7 +618,7 @@ async function fetchOpenSkyCached(
             return {
               ok: true,
               items: body.items,
-              diag: { step: "cache", tokenCached: false },
+              diag: { via, step: "cache", tokenCached: false },
             };
           }
         }
@@ -566,8 +637,8 @@ async function fetchOpenSkyCached(
             items: [],
             error: body?.error || "OpenSky cooldown active",
             diag: body?.diag
-              ? { ...body.diag, step: "cooldown" }
-              : { step: "cooldown", tokenCached: false, error: body?.error },
+              ? { ...body.diag, via, step: "cooldown" }
+              : { via, step: "cooldown", tokenCached: false, error: body?.error },
           };
         } catch {
           // Ignore malformed cooldown entry.
@@ -576,7 +647,7 @@ async function fetchOpenSkyCached(
     }
   }
 
-  const liveRes = await fetchOpenSky(credentials);
+  const liveRes = await fetcher();
   if (liveRes.ok && liveRes.items.length > 0) {
     if (cache) {
       const cacheRes = jsonResponse(
@@ -610,7 +681,7 @@ export const onRequestGet: PagesFunction<TrafficEnv> = async (context) => {
 
     // Edge cache for 20s to keep live updates crisp while avoiding upstream rate limits.
     const cacheUrl = new URL(request.url);
-    cacheUrl.search = "?v=6";
+    cacheUrl.search = "?v=7";
     const cacheKey = new Request(cacheUrl.toString(), { method: "GET" });
     const cache = (caches as unknown as { default?: Cache }).default;
 
@@ -619,6 +690,8 @@ export const onRequestGet: PagesFunction<TrafficEnv> = async (context) => {
       return cached;
     }
 
+    const openSkyProxyUrl = env.OPENSKY_PROXY_URL?.trim();
+    const openSkyProxyKey = env.OPENSKY_PROXY_KEY?.trim();
     const openSkyClientId = env.OPENSKY_CLIENT_ID?.trim();
     const openSkyClientSecret = env.OPENSKY_CLIENT_SECRET?.trim();
     const openSkyCreds =
@@ -631,15 +704,26 @@ export const onRequestGet: PagesFunction<TrafficEnv> = async (context) => {
     const feedErrors: Record<string, string> = {};
 
     // Priority #1: OpenSky Network (external traffic only; v2track fleet stays in /aircraft).
-    const osRes = openSkyCreds
+    // Uses Google Apps Script relay when OPENSKY_PROXY_URL is set to avoid Cloudflare IP timeouts.
+    const osRes = openSkyProxyUrl
       ? await fetchOpenSkyCached(
           request.url,
           cache,
           (p) => context.waitUntil(p),
-          openSkyCreds,
+          () => fetchOpenSkyViaProxy(openSkyProxyUrl, openSkyProxyKey),
+          "proxy",
           forceRefresh
         )
-      : await fetchOpenSky();
+      : openSkyCreds
+        ? await fetchOpenSkyCached(
+            request.url,
+            cache,
+            (p) => context.waitUntil(p),
+            () => fetchOpenSky(openSkyCreds),
+            "direct",
+            forceRefresh
+          )
+        : await fetchOpenSky();
 
     if (osRes.ok && osRes.items.length > 0) {
       activeSources.push("opensky");
@@ -679,7 +763,7 @@ export const onRequestGet: PagesFunction<TrafficEnv> = async (context) => {
         "Live ADS-B aircraft feeds are temporarily unavailable. Please try again in a moment.",
         503,
         {
-          openSkyConfigured: Boolean(openSkyCreds),
+          openSkyConfigured: Boolean(openSkyProxyUrl || openSkyCreds),
           openskyDiag: osRes.diag,
           feedErrors,
         }
@@ -700,7 +784,7 @@ export const onRequestGet: PagesFunction<TrafficEnv> = async (context) => {
         updatedAt: new Date().toISOString(),
         bounds: BOUNDS,
         sources: activeSources,
-        openSkyConfigured: Boolean(openSkyCreds),
+        openSkyConfigured: Boolean(openSkyProxyUrl || openSkyCreds),
         openskyDiag: osRes.diag,
         feedErrors: Object.keys(feedErrors).length ? feedErrors : undefined,
         totalCount: aircraft.length,

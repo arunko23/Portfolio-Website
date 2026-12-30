@@ -23,3 +23,5 @@ binding = "AI"
 #   wrangler pages secret put WINDY_MAP_API_KEY
 #   wrangler pages secret put OPENSKY_CLIENT_ID
 #   wrangler pages secret put OPENSKY_CLIENT_SECRET
+#   wrangler pages secret put OPENSKY_PROXY_URL
+#   wrangler pages secret put OPENSKY_PROXY_KEY

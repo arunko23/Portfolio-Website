@@ -773,13 +773,67 @@
 
         <div class="cam-modal-footer">
           <span class="pop-coords-inline" style="margin:0;">${coords}</span>
-          <a href="${escapeHtml(cam.youtube_url)}" target="_blank" rel="noopener noreferrer" class="cam-ext-link" title="Open directly on YouTube">
-            YouTube ↗
-          </a>
+          <div class="cam-footer-actions">
+            <button type="button" class="cam-edit-btn" onclick="toggleCameraUrlEdit(${cam.id})" title="Edit YouTube link">✏️ Edit</button>
+            <a href="${escapeHtml(cam.youtube_url)}" target="_blank" rel="noopener noreferrer" class="cam-ext-link" title="Open directly on YouTube">
+              YouTube ↗
+            </a>
+          </div>
+        </div>
+        <div class="cam-edit-box" id="cam-edit-${cam.id}">
+          <input type="url" class="cam-edit-input" id="cam-edit-url-${cam.id}" value="${escapeHtml(cam.youtube_url)}" placeholder="https://www.youtube.com/watch?v=..." />
+          <div class="cam-edit-msg" id="cam-edit-msg-${cam.id}"></div>
+          <div class="cam-edit-actions">
+            <button type="button" class="cam-edit-btn" onclick="toggleCameraUrlEdit(${cam.id})">Cancel</button>
+            <button type="button" class="cam-edit-btn" style="background:#1B3A4B;color:#fff;border-color:#1B3A4B;" onclick="saveCameraUrlEdit(${cam.id})">Save URL</button>
+          </div>
         </div>
       </div>
     `;
   }
+
+  const cameraRegistry = {}; // id -> { cam, popup }
+
+  window.toggleCameraUrlEdit = function (id) {
+    const box = document.getElementById(`cam-edit-${id}`);
+    if (!box) return;
+    box.classList.toggle('open');
+    const msg = document.getElementById(`cam-edit-msg-${id}`);
+    if (msg) msg.textContent = '';
+    if (box.classList.contains('open')) {
+      const inp = document.getElementById(`cam-edit-url-${id}`);
+      if (inp) inp.focus();
+    }
+  };
+
+  window.saveCameraUrlEdit = async function (id) {
+    const inp = document.getElementById(`cam-edit-url-${id}`);
+    const msg = document.getElementById(`cam-edit-msg-${id}`);
+    const rec = cameraRegistry[id];
+    const newUrl = inp ? inp.value.trim() : '';
+    if (!newUrl || !/^https?:\/\//i.test(newUrl)) {
+      if (msg) msg.textContent = 'Please enter a valid http/https YouTube URL.';
+      return;
+    }
+    if (msg) msg.textContent = 'Saving…';
+    try {
+      const res = await fetch('/toggle-camera', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, youtube_url: newUrl }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Update failed');
+      if (rec) {
+        rec.cam.youtube_url = newUrl;
+        if (rec.popup.isOpen()) {
+          rec.popup.setHTML(cameraPopupHtml(rec.cam));
+        }
+      }
+    } catch (err) {
+      if (msg) msg.textContent = '✗ ' + (err.message || 'Could not update URL');
+    }
+  };
 
   function addCameraMarker(cam) {
     const el = document.createElement('div');
@@ -803,6 +857,8 @@
       closeButton: false
     })
       .setLngLat([cam.lng, cam.lat]);
+
+    cameraRegistry[cam.id] = { cam, popup };
 
     new maplibregl.Marker({ element: el, anchor: 'center' })
       .setLngLat([cam.lng, cam.lat])
@@ -949,9 +1005,6 @@
 
   map.on('click', function(e){
     if (typeof handleHelipadMapPick === 'function' && handleHelipadMapPick(e.lngLat)) {
-      return;
-    }
-    if (typeof handleLiveViewsMapPick === 'function' && handleLiveViewsMapPick(e.lngLat)) {
       return;
     }
     if (typeof handleWeatherMapPick === 'function' && handleWeatherMapPick(e.lngLat)) {
@@ -7450,232 +7503,5 @@
         ensureTrafficLayers();
         updateTrafficLayerData();
       }, 60);
-    }
-  });
-
-  // ── Live Views & Recent Photos (Windy Webcams, YouTube Live, Flickr, Wikimedia, Himawari-9) ──
-  const liveViewsToggleBtn = document.getElementById('liveViewsToggleBtn');
-  const liveViewsFloatingBar = document.getElementById('liveViewsFloatingBar');
-  const liveViewsBarTitleWrap = document.getElementById('liveViewsBarTitleWrap');
-  const liveViewsBarSub = document.getElementById('liveViewsBarSub');
-  const liveViewsRefreshBtn = document.getElementById('liveViewsRefreshBtn');
-  const liveViewsBarMinBtn = document.getElementById('liveViewsBarMinBtn');
-  const liveViewsBarCloseBtn = document.getElementById('liveViewsBarCloseBtn');
-  const liveViewsPickMapBtn = document.getElementById('liveViewsPickMapBtn');
-  const liveViewsCenterBtn = document.getElementById('liveViewsCenterBtn');
-  const liveViewsRadiusSelect = document.getElementById('liveViewsRadiusSelect');
-  const liveViewsAgeSelect = document.getElementById('liveViewsAgeSelect');
-  const liveViewsOlderCheck = document.getElementById('liveViewsOlderCheck');
-  const liveViewsSourceStatus = document.getElementById('liveViewsSourceStatus');
-  const liveViewsContent = document.getElementById('liveViewsContent');
-  const liveViewsSatLinks = document.getElementById('liveViewsSatLinks');
-
-  let liveViewsVisible = false;
-  let liveViewsMinimized = false;
-  let liveViewsPickMode = false;
-  let liveViewsCoords = null; // { lat, lng }
-  let liveViewsMarker = null;
-
-  function formatMediaAge(item) {
-    if (item.isLive && item.source === 'youtube') return 'LIVE stream';
-    if (item.ageHours == null) return item.timestampIso ? new Date(item.timestampIso).toLocaleDateString() : 'Unknown time';
-    if (item.ageHours < 1) {
-      const m = Math.max(1, Math.round(item.ageHours * 60));
-      return `${m}m ago`;
-    }
-    if (item.ageHours < 48) return `${item.ageHours.toFixed(item.ageHours < 10 ? 1 : 0)}h ago`;
-    const days = Math.round(item.ageHours / 24);
-    return `${days}d ago`;
-  }
-
-  function mediaSourceBadge(item) {
-    if (item.source === 'youtube') return { cls: 'live', label: 'YouTube Live' };
-    if (item.source === 'windy_webcam') return { cls: 'windy', label: 'Windy Cam' };
-    if (item.source === 'flickr') return { cls: 'flickr', label: 'Flickr' };
-    return { cls: 'wiki', label: 'Wikimedia' };
-  }
-
-  function renderMediaCardHtml(item) {
-    const badge = mediaSourceBadge(item);
-    const ageText = formatMediaAge(item);
-    const imgHtml = item.imageUrl
-      ? `<img class="liveviews-thumb" src="${escapeHtml(item.imageUrl)}" alt="${escapeHtml(item.title)}" loading="lazy" referrerpolicy="no-referrer" />`
-      : `<div class="liveviews-thumb"></div>`;
-    return `
-      <a class="liveviews-card" href="${escapeHtml(item.linkUrl)}" target="_blank" rel="noopener noreferrer">
-        ${imgHtml}
-        <div class="liveviews-card-body">
-          <div class="liveviews-card-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</div>
-          <div class="liveviews-card-meta">
-            <span class="liveviews-badge ${badge.cls}">${escapeHtml(badge.label)}</span>
-            <span>${escapeHtml(ageText)}</span>
-            <span>· ${escapeHtml(String(item.distanceKm))} km</span>
-          </div>
-          ${item.attribution ? `<div class="liveviews-card-meta">${escapeHtml(item.attribution)}</div>` : ''}
-        </div>
-      </a>
-    `;
-  }
-
-  function setLiveViewsPin(lat, lng) {
-    liveViewsCoords = { lat, lng };
-    if (liveViewsMarker) {
-      liveViewsMarker.setLngLat([lng, lat]);
-    } else {
-      const el = document.createElement('div');
-      el.style.cssText = 'width:16px;height:16px;border-radius:50%;background:#6366F1;border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35);';
-      liveViewsMarker = new maplibregl.Marker({ element: el }).setLngLat([lng, lat]).addTo(map);
-    }
-  }
-
-  async function loadNearbyMedia(lat, lng) {
-    if (!liveViewsContent) return;
-    setLiveViewsPin(lat, lng);
-    const radius = Number(liveViewsRadiusSelect?.value || 35);
-    const maxHours = Number(liveViewsAgeSelect?.value || 7);
-    const includeOlder = liveViewsOlderCheck?.checked ? '1' : '0';
-
-    if (liveViewsBarSub) {
-      liveViewsBarSub.textContent = `${lat.toFixed(4)}, ${lng.toFixed(4)} · within ${radius} km · ≤${maxHours}h`;
-    }
-    liveViewsContent.innerHTML = '<span class="route-empty-note">Searching live cams &amp; recent public photos…</span>';
-    if (liveViewsSourceStatus) liveViewsSourceStatus.textContent = '';
-
-    try {
-      const res = await fetch(
-        `/nearby-media?lat=${encodeURIComponent(lat.toFixed(5))}&lng=${encodeURIComponent(lng.toFixed(5))}&radius=${radius}&maxHours=${maxHours}&includeOlder=${includeOlder}`
-      );
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || `HTTP ${res.status}`);
-      }
-
-      const notes = [];
-      const windy = data.sources?.windyWebcams;
-      if (windy?.status === 'ok') {
-        notes.push(`Windy: ${windy.recentCount} recent${windy.olderCount ? ` (${windy.olderCount} older)` : ''}`);
-      } else if (windy?.status === 'unauthorized') {
-        notes.push('Windy Webcams key needed (add WINDY_WEBCAMS_API_KEY)');
-      } else if (windy?.status === 'missing_key') {
-        notes.push('Windy Webcams off (no key)');
-      }
-      notes.push(`YouTube: ${data.sources?.youtube?.count ?? 0}`);
-      if (data.sources?.flickr?.status === 'ok') {
-        notes.push(`Flickr: ${data.sources.flickr.count}`);
-      }
-      if (data.sources?.wikimedia?.status === 'ok') {
-        notes.push(`Wiki ref: ${data.sources.wikimedia.referenceCount}`);
-      }
-      if (liveViewsSourceStatus) {
-        liveViewsSourceStatus.textContent = notes.join(' · ');
-      }
-
-      const recentItems = Array.isArray(data.recentItems) ? data.recentItems : [];
-      const refItems = Array.isArray(data.referenceItems) ? data.referenceItems : [];
-      const parts = [];
-
-      if (recentItems.length > 0) {
-        parts.push(`<div class="liveviews-section-title">Live &amp; Recent (≤${maxHours}h)</div>`);
-        for (const item of recentItems) parts.push(renderMediaCardHtml(item));
-      } else {
-        const refHint = data.referenceAvailableCount > 0 && !liveViewsOlderCheck?.checked
-          ? ` Tick "Older ref" to view ${data.referenceAvailableCount} older reference photo(s).`
-          : '';
-        parts.push(
-          `<span class="route-empty-note">No public ground photos or webcams updated within the last ${maxHours}h in ${radius} km.${refHint} Use Himawari-9 / Windy Satellite links below for live cloud cover.</span>`
-        );
-      }
-
-      if (refItems.length > 0) {
-        parts.push('<div class="liveviews-section-title">Older Reference Photos</div>');
-        for (const item of refItems) parts.push(renderMediaCardHtml(item));
-      }
-
-      liveViewsContent.innerHTML = parts.join('');
-
-      if (liveViewsSatLinks) {
-        const links = Array.isArray(data.satelliteLinks) ? data.satelliteLinks : [];
-        liveViewsSatLinks.innerHTML = links
-          .map(l => `<a class="liveviews-sat-pill" href="${escapeHtml(l.url)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(l.note || '')}">${escapeHtml(l.label)} ↗</a>`)
-          .join('');
-      }
-    } catch (err) {
-      liveViewsContent.innerHTML = `<span class="route-empty-note">Failed to load nearby views: ${escapeHtml(err.message || String(err))}</span>`;
-    }
-  }
-
-  function setLiveViewsMinimized(min) {
-    liveViewsMinimized = Boolean(min);
-    if (liveViewsFloatingBar) liveViewsFloatingBar.classList.toggle('is-minimized', liveViewsMinimized);
-    if (liveViewsBarMinBtn) liveViewsBarMinBtn.textContent = liveViewsMinimized ? '+' : '−';
-  }
-
-  function setLiveViewsVisible(show) {
-    liveViewsVisible = Boolean(show);
-    if (liveViewsFloatingBar) liveViewsFloatingBar.style.display = liveViewsVisible ? 'flex' : 'none';
-    if (liveViewsToggleBtn) liveViewsToggleBtn.classList.toggle('active', liveViewsVisible);
-    if (!liveViewsVisible) {
-      liveViewsPickMode = false;
-      if (liveViewsPickMapBtn) liveViewsPickMapBtn.classList.remove('picking');
-      if (liveViewsMarker) {
-        liveViewsMarker.remove();
-        liveViewsMarker = null;
-      }
-    } else if (!liveViewsCoords) {
-      const c = map.getCenter();
-      loadNearbyMedia(c.lat, c.lng);
-    }
-  }
-
-  window.handleLiveViewsMapPick = function (lngLat) {
-    if (!liveViewsVisible || !liveViewsPickMode) return false;
-    liveViewsPickMode = false;
-    if (liveViewsPickMapBtn) liveViewsPickMapBtn.classList.remove('picking');
-    loadNearbyMedia(lngLat.lat, lngLat.lng);
-    return true;
-  };
-
-  if (liveViewsToggleBtn) {
-    liveViewsToggleBtn.addEventListener('click', () => {
-      if (liveViewsVisible) {
-        setLiveViewsVisible(false);
-      } else {
-        setLiveViewsMinimized(false);
-        setLiveViewsVisible(true);
-      }
-    });
-  }
-  if (liveViewsBarTitleWrap) {
-    liveViewsBarTitleWrap.addEventListener('click', () => setLiveViewsMinimized(!liveViewsMinimized));
-  }
-  if (liveViewsBarMinBtn) {
-    liveViewsBarMinBtn.addEventListener('click', () => setLiveViewsMinimized(!liveViewsMinimized));
-  }
-  if (liveViewsBarCloseBtn) {
-    liveViewsBarCloseBtn.addEventListener('click', () => setLiveViewsVisible(false));
-  }
-  if (liveViewsRefreshBtn) {
-    liveViewsRefreshBtn.addEventListener('click', () => {
-      const target = liveViewsCoords || map.getCenter();
-      loadNearbyMedia(target.lat, target.lng);
-    });
-  }
-  if (liveViewsPickMapBtn) {
-    liveViewsPickMapBtn.addEventListener('click', () => {
-      liveViewsPickMode = !liveViewsPickMode;
-      liveViewsPickMapBtn.classList.toggle('picking', liveViewsPickMode);
-    });
-  }
-  if (liveViewsCenterBtn) {
-    liveViewsCenterBtn.addEventListener('click', () => {
-      const c = map.getCenter();
-      loadNearbyMedia(c.lat, c.lng);
-    });
-  }
-  [liveViewsRadiusSelect, liveViewsAgeSelect, liveViewsOlderCheck].forEach(el => {
-    if (el) {
-      el.addEventListener('change', () => {
-        if (liveViewsCoords) loadNearbyMedia(liveViewsCoords.lat, liveViewsCoords.lng);
-      });
     }
   });

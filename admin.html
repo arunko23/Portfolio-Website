@@ -134,9 +134,9 @@
 
 <main>
 
-  <!-- Add Camera Form -->
+  <!-- Add / Edit Camera Form -->
   <div class="card">
-    <p class="card-title">Add New Camera</p>
+    <p class="card-title" id="formTitle">Add New Camera</p>
 
     <form id="addForm" autocomplete="off">
       <div class="form-grid">
@@ -175,9 +175,14 @@
 
       <div class="submit-row">
         <div id="formFeedback" class="form-feedback"></div>
-        <button type="submit" class="btn-submit" id="submitBtn">
-          ➕ Add Camera
-        </button>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button type="button" class="act-btn" id="cancelEditBtn" style="display:none;padding:10px 16px;font-size:13px;" onclick="cancelEdit()">
+            Cancel
+          </button>
+          <button type="submit" class="btn-submit" id="submitBtn">
+            ➕ Add Camera
+          </button>
+        </div>
       </div>
     </form>
   </div>
@@ -207,16 +212,21 @@
 </main>
 
 <script>
+  const formTitle = document.getElementById('formTitle');
   const formFeedback = document.getElementById('formFeedback');
   const submitBtn = document.getElementById('submitBtn');
+  const cancelEditBtn = document.getElementById('cancelEditBtn');
   const camBody = document.getElementById('camBody');
+  let editingId = null;
+  let allCameras = [];
 
   // ── Load all cameras (including inactive) ──
   async function loadCameras() {
     try {
       const res = await fetch('/cameras?all=1');
       const cameras = await res.json();
-      renderTable(cameras);
+      allCameras = Array.isArray(cameras) ? cameras : [];
+      renderTable(allCameras);
     } catch (e) {
       camBody.innerHTML = `<tr><td colspan="5" style="text-align:center;color:#B23A2E;padding:20px">Failed to load cameras.</td></tr>`;
     }
@@ -243,6 +253,9 @@
         </td>
         <td>
           <div class="action-btns">
+            <button class="act-btn" onclick="startEdit(${cam.id})">
+              ✏️ Edit
+            </button>
             <button class="act-btn" onclick="toggleCamera(${cam.id}, ${cam.is_active ? 0 : 1})">
               ${cam.is_active ? '⏸ Disable' : '▶ Enable'}
             </button>
@@ -288,7 +301,34 @@
     }
   }
 
-  // ── Add camera form ──
+  // ── Edit camera helpers ──
+  function startEdit(id) {
+    const cam = allCameras.find(c => c.id === id);
+    if (!cam) return;
+    editingId = id;
+    document.getElementById('fName').value = cam.name || '';
+    document.getElementById('fDesc').value = cam.description || '';
+    document.getElementById('fLat').value = cam.lat;
+    document.getElementById('fLng').value = cam.lng;
+    document.getElementById('fYt').value = cam.youtube_url || '';
+    formTitle.textContent = `Edit Camera: ${cam.name}`;
+    submitBtn.textContent = '💾 Save Changes';
+    cancelEditBtn.style.display = 'inline-flex';
+    formFeedback.className = 'form-feedback';
+    formFeedback.style.display = 'none';
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    document.getElementById('fYt').focus();
+  }
+
+  function cancelEdit() {
+    editingId = null;
+    document.getElementById('addForm').reset();
+    formTitle.textContent = 'Add New Camera';
+    submitBtn.textContent = '➕ Add Camera';
+    cancelEditBtn.style.display = 'none';
+  }
+
+  // ── Add / Edit camera form ──
   document.getElementById('addForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     formFeedback.className = 'form-feedback';
@@ -296,33 +336,34 @@
     submitBtn.disabled = true;
     submitBtn.textContent = 'Saving…';
 
+    const isEditing = editingId !== null;
     const payload = {
       name:        document.getElementById('fName').value.trim(),
-      description: document.getElementById('fDesc').value.trim() || undefined,
+      description: document.getElementById('fDesc').value.trim() || null,
       lat:         parseFloat(document.getElementById('fLat').value),
       lng:         parseFloat(document.getElementById('fLng').value),
       youtube_url: document.getElementById('fYt').value.trim(),
     };
 
     try {
-      const res = await fetch('/add-camera', {
-        method: 'POST',
+      const res = await fetch(isEditing ? '/toggle-camera' : '/add-camera', {
+        method: isEditing ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(isEditing ? { id: editingId, ...payload } : payload),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Unknown error');
 
-      formFeedback.textContent = '✓ Camera added successfully!';
+      formFeedback.textContent = isEditing ? '✓ Camera updated successfully!' : '✓ Camera added successfully!';
       formFeedback.className = 'form-feedback ok';
-      document.getElementById('addForm').reset();
+      cancelEdit();
       await loadCameras();
     } catch (err) {
       formFeedback.textContent = '✗ ' + err.message;
       formFeedback.className = 'form-feedback err';
     } finally {
       submitBtn.disabled = false;
-      submitBtn.textContent = '➕ Add Camera';
+      submitBtn.textContent = editingId !== null ? '💾 Save Changes' : '➕ Add Camera';
     }
   });
 

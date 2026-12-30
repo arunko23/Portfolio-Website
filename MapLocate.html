@@ -10,7 +10,7 @@
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="MapLocate.css?v=43" />
+<link rel="stylesheet" href="MapLocate.css?v=44" />
 </head>
 <body>
 
@@ -94,6 +94,66 @@
       <button type="button" class="gm-chip route-chip" id="routePlanBtn" title="Pre-flight route &amp; corridor hazard briefing"><span class="ht-bolt">🧭</span>Route check</button>
       <button type="button" class="gm-chip helipad-chip" id="helipadToggleBtn" title="Show Nepal helipads &amp; coordinates"><span class="helipad-chip-dot"></span>Helipads</button>
       <button type="button" class="gm-chip weather-chip" id="weatherToggleBtn" title="Aviation weather, winds aloft &amp; forecast (Windy)"><span class="ht-bolt">⛅</span>Weather</button>
+      <button type="button" class="gm-chip bw-chip" id="bwToggleBtn" title="Landing zone Brownout &amp; Whiteout risk analyzer"><span class="ht-bolt">🌫️</span>Brownout / Whiteout</button>
+    </div>
+
+    <!-- Dedicated Landing Zone Brownout / Whiteout Analyzer Panel -->
+    <div class="bw-floating-bar" id="bwFloatingBar" style="display:none;" role="region" aria-label="Landing Zone Brownout and Whiteout Analyzer">
+      <div class="route-bar-top">
+        <div class="route-bar-title-wrap" id="bwBarTitleWrap" title="Tap to minimize or expand">
+          <span class="route-bar-title">🌫️ Brownout / Whiteout LZ</span>
+          <span class="route-bar-sub" id="bwBarSub">Pick a spot, search, or pull route destination</span>
+        </div>
+        <div class="birds-bar-actions">
+          <button type="button" class="ht-bar-btn" id="bwBarMinBtn" title="Minimize" aria-label="Minimize analyzer">−</button>
+          <button type="button" class="ht-bar-btn danger" id="bwBarCloseBtn" title="Close analyzer" aria-label="Close analyzer">✕</button>
+        </div>
+      </div>
+      <div class="bw-bar-body" id="bwBarBody">
+        <div class="bw-search-row">
+          <input type="search" id="bwSearchInput" class="route-input" placeholder="Search LZ / place (e.g. Lukla, EBC)…" autocomplete="off" />
+          <button type="button" class="ht-mini-btn" id="bwSearchBtn">Find</button>
+        </div>
+        <div class="bw-search-hits" id="bwSearchHits"></div>
+        <div class="bw-presets-row" id="bwPresets"></div>
+        <div class="bw-quick-actions">
+          <button type="button" class="ht-mini-btn" id="bwPickMapBtn">📍 Pick on map</button>
+          <button type="button" class="ht-mini-btn bw-dest-btn" id="bwUseRouteDestBtn">🎯 Use Route Dest</button>
+        </div>
+        <div class="bw-coords-grid">
+          <label class="bw-field">Lat<input type="number" step="any" id="bwLatInput" class="route-input" value="27.9881" /></label>
+          <label class="bw-field">Lon<input type="number" step="any" id="bwLngInput" class="route-input" value="86.8250" /></label>
+        </div>
+        <div class="bw-coords-grid">
+          <label class="bw-field">Ground surface
+            <select id="bwSurfSelect" class="route-input">
+              <option value="auto">Auto detect (map + satellite)</option>
+              <option value="dirt">Loose dirt / unknown</option>
+              <option value="sand">Fine sand / dust</option>
+              <option value="gravel">Gravel / rocky</option>
+              <option value="grass">Grass / vegetation</option>
+              <option value="paved">Paved / prepared pad</option>
+              <option value="snow">Snow seen on site</option>
+            </select>
+          </label>
+          <label class="bw-field">Aircraft class
+            <select id="bwAircraftSelect" class="route-input">
+              <option value="light">Light Single (AS350 / H125)</option>
+              <option value="medium">Medium Twin (B412 / H145)</option>
+              <option value="heavy">Heavy Lift (Mi-17 / Heavy)</option>
+              <option value="fixed">Fixed-Wing / Ambient</option>
+            </select>
+          </label>
+        </div>
+        <label class="bw-slider-field">
+          <span>Forecast offset: <strong id="bwHourVal">Now</strong></span>
+          <input type="range" id="bwHourRange" min="0" max="47" value="0" />
+        </label>
+        <button type="button" class="bw-analyze-btn" id="bwAnalyzeBtn">Analyze LZ</button>
+        <div class="bw-results" id="bwResults">
+          <div class="bw-note">Tap a preset, search a place, pick on map, or pull your Route Check destination.</div>
+        </div>
+      </div>
     </div>
 
     <!-- Floating Aviation Weather & Winds Aloft Panel (Windy / Open-Meteo) -->
@@ -718,6 +778,26 @@
   </div>
 </div>
 
+<!-- Active Route Watch Mini Pill (stays visible when panel is minimized/closed) -->
+<button type="button" class="route-watch-mini-pill" id="routeWatchMiniPill" style="display:none;" title="Route Watch active — click to open Route Check">
+  <span class="rw-dot"></span>
+  <span id="routeWatchMiniText">Watching aircraft…</span>
+</button>
+
+<!-- Floating Route Watch Alert Toast Stack -->
+<div class="route-alert-stack" id="routeAlertStack" aria-live="assertive" aria-atomic="true"></div>
+
+<!-- Full-Screen Brownout / Whiteout LZ Report Modal -->
+<div class="overlay" id="bwModalOverlay">
+  <div class="brief-modal-box bw-modal-box" role="dialog" aria-modal="true" aria-label="Brownout and Whiteout Landing Zone Report">
+    <div class="brief-modal-hdr bw-modal-hdr">
+      <span id="bwModalTitle">🌫️ Brownout / Whiteout LZ Report</span>
+      <button type="button" class="modal-x-btn" id="bwModalCloseBtn" style="position:static;" title="Close">&times;</button>
+    </div>
+    <div class="brief-modal-body bw-modal-body" id="bwModalBody"></div>
+  </div>
+</div>
+
 <!-- Maximized Pre-Flight Brief Modal -->
 <div class="overlay" id="briefModalOverlay">
   <div class="brief-modal-box" role="dialog" aria-modal="true" aria-label="Pre-Flight Brief">
@@ -744,6 +824,8 @@
 </div>
 
 <script src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
-<script src="MapLocate.js?v=55"></script>
+<script src="MapLocate.js?v=56"></script>
+<script src="brownout.js?v=1"></script>
+<script src="route-watch.js?v=1"></script>
 </body>
 </html>

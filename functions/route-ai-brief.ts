@@ -117,6 +117,7 @@ function buildRuleBasedBrief(
   const cables = Array.isArray(payload.cables) ? payload.cables : [];
   const birdStrikes = Array.isArray(payload.birdStrikes) ? payload.birdStrikes : [];
   const ebird = payload.ebird || null;
+  const bw = payload.brownoutWhiteout || null;
 
   const crossings = [
     ...htLines.filter((h: any) => h.crossesRoute),
@@ -148,6 +149,10 @@ function buildRuleBasedBrief(
   if (maxWind >= 20 || max700 >= 30) {
     topThreats.push(`Strong winds forecast along route (surface gusts up to ${maxWind} kt, 700hPa ridge up to ${max700} kt).`);
   }
+  if (bw && Number(bw.score) >= 35) {
+    const dom = bw.dominant === "whiteout" ? "Whiteout" : "Brownout";
+    topThreats.push(`Destination LZ ${dom} risk: ${bw.level} (${bw.score}/100, surface: ${bw.surfaceLabel}, DA ${bw.daFt} ft)${bw.flatLight ? " + Flat-light hazard" : ""}.`);
+  }
   if (topThreats.length === 0 && (hazards.length > 0 || htLines.length > 0 || cables.length > 0)) {
     topThreats.push(`${hazards.length} hazard log(s) and ${(htLines.length + cables.length)} wire/cable line(s) within ±${payload.corridorKm || 5.5} km.`);
   }
@@ -156,9 +161,9 @@ function buildRuleBasedBrief(
   }
 
   let verdict: "HIGH RISK" | "CAUTION" | "CLEAR" = "CLEAR";
-  if (crossings.length > 0 || highHazards.length > 0 || birdStrikes.length > 0 || (ebird && ebird.criticalCount > 0) || maxWind >= 25 || max700 >= 35) {
+  if (crossings.length > 0 || highHazards.length > 0 || birdStrikes.length > 0 || (ebird && ebird.criticalCount > 0) || maxWind >= 25 || max700 >= 35 || (bw && Number(bw.score) >= 65)) {
     verdict = "HIGH RISK";
-  } else if (hazards.length > 0 || htLines.length > 0 || cables.length > 0 || (ebird && ebird.totalBirds >= 20) || maxWind >= 15 || maxLowCloud >= 60 || maxPrecip > 0) {
+  } else if (hazards.length > 0 || htLines.length > 0 || cables.length > 0 || (ebird && ebird.totalBirds >= 20) || maxWind >= 15 || maxLowCloud >= 60 || maxPrecip > 0 || (bw && Number(bw.score) >= 35)) {
     verdict = "CAUTION";
   }
 
@@ -178,6 +183,11 @@ function buildRuleBasedBrief(
     birdStrikes.length > 0 || (ebird && ebird.criticalCount > 0) ? "Heightened bird/vulture lookout — consider higher transit altitude through hotspots." : "Monitor thermals and valley ridges for soaring birds.",
     maxLowCloud >= 50 || maxPrecip > 0 ? "Check valley visibility & alternate LZ before committing over high passes." : "Confirm DHM/CAAN MET and local wind sock/weather reports prior to departure.",
   ];
+  if (bw && Number(bw.score) >= 35) {
+    const dom = bw.dominant === "whiteout" ? "whiteout" : "brownout";
+    const wd = bw.conditions?.windDirDeg ?? 0;
+    checklist.push(`Destination ${dom} (${bw.score}/100): brief shallow into-wind (~${wd}°) approach, pick fixed ground cue, and set go-around point.`);
+  }
 
   return { verdict, summary, topThreats: topThreats.slice(0, 5), weatherSummary, checklist };
 }
@@ -290,6 +300,7 @@ export const onRequestPost: PagesFunction<RouteAiEnv> = async (context) => {
           }
         : null,
       liveWeather: weather,
+      destinationBrownoutWhiteout: payload.brownoutWhiteout || null,
     };
 
     let brief: StructuredBrief = fallbackBrief;
@@ -301,7 +312,8 @@ export const onRequestPost: PagesFunction<RouteAiEnv> = async (context) => {
       const systemPrompt =
         "You are a concise helicopter pre-flight risk briefing assistant for Nepal mountain operations. " +
         "ONLY use facts from the JSON dossier provided. NEVER invent coordinates, hazards, wires, or weather values. " +
-        "Cite exact numbers (km along route, wind kt, bird counts, remarks) when relevant. " +
+        "Cite exact numbers (km along route, wind kt, bird counts, brownout/whiteout scores, density altitude, remarks) when relevant. " +
+        "If destinationBrownoutWhiteout is present with score >= 35, include it in topThreats and add a landing-technique reminder in checklist. " +
         "Respond strictly with valid JSON matching this schema and no extra text:\n" +
         '{"verdict":"HIGH RISK|CAUTION|CLEAR","summary":"2 concise sentences","topThreats":["up to 5 concise bullets"],"weatherSummary":"1-2 sentences covering wind, gusts, low cloud, and 700hPa ridge winds","checklist":["3-4 concrete pre-flight reminders"]}';
 

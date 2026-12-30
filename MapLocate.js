@@ -1004,6 +1004,9 @@
   };
 
   map.on('click', function(e){
+    if (window.BrownoutAnalyzer && typeof window.BrownoutAnalyzer.handleMapPick === 'function' && window.BrownoutAnalyzer.handleMapPick(e.lngLat)) {
+      return;
+    }
     if (typeof handleHelipadMapPick === 'function' && handleHelipadMapPick(e.lngLat)) {
       return;
     }
@@ -2655,6 +2658,10 @@
       }
 
       renderFleetList(payload);
+      if (window.RouteWatch) {
+        if (typeof window.RouteWatch.refreshDropdown === 'function') window.RouteWatch.refreshDropdown();
+        if (typeof window.RouteWatch.evaluate === 'function') window.RouteWatch.evaluate();
+      }
     } catch (err) {
       console.error('Failed to load live fleet:', err);
       if (fleetCountEl) fleetCountEl.textContent = 'Fleet offline';
@@ -5100,6 +5107,8 @@
 
   function renderRouteResults(data, ebirdSummary) {
     if (!routeResultsEl) return;
+    window.routeLastAnalysisRef = data;
+    window.routeLastDestBw = null;
     const sum = data.summary || {};
     const c = sum.counts || {};
     const ebirdCritical = ebirdSummary ? (ebirdSummary.criticalCount + ebirdSummary.highCount + ebirdSummary.largeFlocks) : 0;
@@ -5160,6 +5169,8 @@
       </div>
       <button type="button" class="route-ai-trigger-btn" id="routeAiBriefBtn">Pre-Flight Brief</button>
       <div id="routeAiCardSlot"></div>
+      <div id="routeWatchSlot"></div>
+      <div id="routeDestBwSlot"><div class="bw-loading" style="font-size:11px;">Analyzing destination brownout / whiteout…</div></div>
     `;
 
     // Section: High Tension & Cable Lines
@@ -5270,7 +5281,44 @@
     routeResultsEl.innerHTML = html;
     routeResultsEl.style.display = 'flex';
 
-    // Wire AI Pre-Flight Brief button (Cloudflare Workers AI + live Open-Meteo weather)
+    // Render Route Watch (Corridor deviation + Zero-speed live alert monitor)
+    const rwSlot = document.getElementById('routeWatchSlot');
+    if (rwSlot && window.RouteWatch && typeof window.RouteWatch.renderCard === 'function') {
+      window.RouteWatch.renderCard(rwSlot, data);
+    }
+
+    // Auto-analyze Destination Brownout / Whiteout in background (non-blocking)
+    const bwSlot = document.getElementById('routeDestBwSlot');
+    const destStop = Array.isArray(data.stops) && data.stops.length >= 2
+      ? data.stops[data.stops.length - 1]
+      : null;
+    const destBwPromise = (destStop && Number.isFinite(Number(destStop.lat)) && Number.isFinite(Number(destStop.lng)) && window.BrownoutAnalyzer)
+      ? window.BrownoutAnalyzer.analyzePoint(destStop.lat, destStop.lng, { label: destStop.name || 'Destination' })
+          .then(({ result }) => {
+            if (window.routeLastAnalysisRef !== data) return null;
+            window.routeLastDestBw = result;
+            if (bwSlot) {
+              bwSlot.innerHTML = window.BrownoutAnalyzer.renderCompactSummaryCard(result);
+              bwSlot.querySelector('[data-bw-open-lat]')?.addEventListener('click', (ev) => {
+                const btn = ev.currentTarget;
+                window.BrownoutAnalyzer.openAt(
+                  Number(btn.getAttribute('data-bw-open-lat')),
+                  Number(btn.getAttribute('data-bw-open-lng')),
+                  btn.getAttribute('data-bw-open-lbl') || 'Destination'
+                );
+              });
+            }
+            return result;
+          })
+          .catch(() => {
+            if (bwSlot && window.routeLastAnalysisRef === data) {
+              bwSlot.innerHTML = `<div class="bw-note">Destination brownout/whiteout unavailable right now.</div>`;
+            }
+            return null;
+          })
+      : Promise.resolve(null);
+
+    // Wire AI Pre-Flight Brief button (Cloudflare Workers AI + live Open-Meteo weather + Destination LZ)
     const aiBtn = document.getElementById('routeAiBriefBtn');
     const aiSlot = document.getElementById('routeAiCardSlot');
     if (aiBtn && aiSlot) {
@@ -5278,6 +5326,10 @@
         aiBtn.disabled = true;
         aiBtn.textContent = 'Preparing Pre-Flight Brief…';
         try {
+          const destBw = window.routeLastDestBw || await destBwPromise;
+          const bwPayload = (destBw && window.BrownoutAnalyzer)
+            ? window.BrownoutAnalyzer.buildBriefPayload(destBw)
+            : null;
           const res = await fetch('/route-ai-brief', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -5291,6 +5343,7 @@
               cables: data.cables || [],
               birdStrikes: data.birdStrikes || [],
               ebird: ebirdSummary || null,
+              brownoutWhiteout: bwPayload,
             }),
           });
           const out = await res.json().catch(() => ({}));
@@ -5320,6 +5373,7 @@
                 </div>
               </div>
               <p class="route-ai-summary">${escapeHtml(b.summary || '')}</p>
+              ${destBw && window.BrownoutAnalyzer ? window.BrownoutAnalyzer.renderBriefSectionHtml(destBw) : ''}
               ${wxCards ? `<div class="route-ai-subhead">Route Weather (Dep / Mid / Dest)</div><div class="route-ai-wx-grid">${wxCards}</div>` : ''}
               ${b.weatherSummary ? `<p class="route-ai-summary">${escapeHtml(b.weatherSummary)}</p>` : ''}
               ${threatsHtml ? `<div class="route-ai-subhead">Top Threats</div><ul class="route-ai-list">${threatsHtml}</ul>` : ''}
@@ -5570,6 +5624,45 @@
   }
 
   if (routePlanBtn) routePlanBtn.addEventListener('click', () => setRoutePanelOpen(!routePanelOpen));
+
+  window.openRoutePanelForWatch = () => {
+    setRoutePanelOpen(true);
+    setRoutePanelMinimized(false);
+    const rw = document.getElementById('rwCard');
+    if (rw) rw.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  };
+
+  window.getTrackedAircraftForWatch = () => {
+    const out = [];
+    for (const esn of Object.keys(aircraftMarkers)) {
+      const ac = aircraftMarkers[esn] && aircraftMarkers[esn].data;
+      if (!ac || !Number.isFinite(Number(ac.lat)) || !Number.isFinite(Number(ac.lng))) continue;
+      out.push({
+        key: `fleet:${ac.esn}`,
+        source: 'fleet',
+        label: String(ac.unitId || ac.esn),
+        lat: Number(ac.lat),
+        lng: Number(ac.lng),
+        spdKt: ac.spd != null && Number.isFinite(Number(ac.spd)) ? Number(ac.spd) : 0,
+        altM: ac.alt != null && Number.isFinite(Number(ac.alt)) ? Number(ac.alt) : null,
+      });
+    }
+    if (trafficData && Array.isArray(trafficData.aircraft)) {
+      for (const ac of trafficData.aircraft) {
+        if (!ac || !ac.hex || !Number.isFinite(Number(ac.lat)) || !Number.isFinite(Number(ac.lng))) continue;
+        out.push({
+          key: `adsb:${ac.hex}`,
+          source: 'adsb',
+          label: String(ac.callsign || ac.hex.toUpperCase()),
+          lat: Number(ac.lat),
+          lng: Number(ac.lng),
+          spdKt: ac.speedKt != null && Number.isFinite(Number(ac.speedKt)) ? Number(ac.speedKt) : 0,
+          altM: ac.altFt != null && Number.isFinite(Number(ac.altFt)) ? Number(ac.altFt) * 0.3048 : null,
+        });
+      }
+    }
+    return out;
+  };
   if (routeBarMinBtn) routeBarMinBtn.addEventListener('click', () => setRoutePanelMinimized(!routePanelMinimized));
   if (routeBarTitleWrap) routeBarTitleWrap.addEventListener('click', () => setRoutePanelMinimized(!routePanelMinimized));
   if (routeBarCloseBtn) routeBarCloseBtn.addEventListener('click', () => setRoutePanelOpen(false));
@@ -7366,6 +7459,10 @@
       ingestTrafficMotion(Array.isArray(data.aircraft) ? data.aircraft : [], data.updatedAt);
       updateTrafficLayerData();
       renderTrafficBar();
+      if (window.RouteWatch) {
+        if (typeof window.RouteWatch.refreshDropdown === 'function') window.RouteWatch.refreshDropdown();
+        if (typeof window.RouteWatch.evaluate === 'function') window.RouteWatch.evaluate();
+      }
       if (trafficVisible && !document.hidden) startTrafficAnimation();
     } catch (err) {
       trafficFailStreak += 1;

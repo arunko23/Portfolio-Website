@@ -38,7 +38,23 @@ const NEPAL_POLYGON: ReadonlyArray<readonly [number, number]> = [
 ];
 
 const CACHE_TTL_SECONDS = 20;
+const OPENSKY_CACHE_TTL_SECONDS = 90; // 3 credits/call -> ~2,880 credits/day max (safely under 4,000/day free tier)
+const OPENSKY_FORCE_MIN_AGE_MS = 30_000;
 const FETCH_TIMEOUT_MS = 4_000;
+const OPENSKY_TIMEOUT_MS = 6_000;
+const OPENSKY_TOKEN_URL =
+  "https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token";
+
+interface TrafficEnv {
+  // OpenSky OAuth2 client credentials — stored as Cloudflare Pages encrypted secrets:
+  //   wrangler pages secret put OPENSKY_CLIENT_ID
+  //   wrangler pages secret put OPENSKY_CLIENT_SECRET
+  OPENSKY_CLIENT_ID?: string;
+  OPENSKY_CLIENT_SECRET?: string;
+}
+
+let cachedOpenSkyToken: { clientId: string; token: string; expiresAtMs: number } | null = null;
+let openSkyTokenInFlight: Promise<string> | null = null;
 
 interface ReadSbAircraft {
   hex?: string;
@@ -107,21 +123,29 @@ function inBounds(lat: number, lng: number): boolean {
   );
 }
 
-async function fetchJsonWithTimeout(url: string): Promise<unknown> {
+async function fetchJsonWithTimeout(
+  url: string,
+  options: { timeoutMs?: number; headers?: Record<string, string>; method?: string; body?: string } = {}
+): Promise<{ status: number; data: unknown }> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? FETCH_TIMEOUT_MS);
   try {
     const res = await fetch(url, {
+      method: options.method ?? "GET",
+      body: options.body,
       signal: controller.signal,
       headers: {
         Accept: "application/json",
         "User-Agent": "MapLocate-Nepal-LiveTraffic/1.0",
+        ...options.headers,
       },
     });
     if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
+      const err = new Error(`HTTP ${res.status}`) as Error & { status?: number };
+      err.status = res.status;
+      throw err;
     }
-    return await res.json();
+    return { status: res.status, data: await res.json() };
   } finally {
     clearTimeout(timer);
   }
@@ -227,17 +251,24 @@ function normalizeOpenSkyState(row: unknown[], nowEpochSec: number): TrafficAirc
 
   const callsign = typeof row[1] === "string" ? row[1].trim() : "";
   const originCountry = typeof row[2] === "string" && row[2].trim() ? row[2].trim() : null;
-  const lastPosSec = typeof row[3] === "number" && Number.isFinite(row[3]) ? row[3] : null;
+  const lastPosSec =
+    typeof row[3] === "number" && Number.isFinite(row[3])
+      ? row[3]
+      : typeof row[4] === "number" && Number.isFinite(row[4])
+        ? row[4]
+        : null;
   const seenSec = lastPosSec != null ? Math.max(0, Math.round(nowEpochSec - lastPosSec)) : null;
   const squawk = typeof row[14] === "string" && row[14].trim() ? row[14].trim() : null;
+  const rawCategory = row.length > 17 && typeof row[17] === "number" ? row[17] : null;
+  const isHelicopter = rawCategory === 8;
 
   return {
     hex,
     callsign: callsign || hex.toUpperCase(),
     registration: null,
     typeCode: null,
-    category: null,
-    isHelicopter: false,
+    category: isHelicopter ? "A7" : null,
+    isHelicopter,
     lat: Number(lat.toFixed(5)),
     lng: Number(lng.toFixed(5)),
     altFt,
@@ -310,7 +341,7 @@ async function fetchAdsbLol(): Promise<{ ok: boolean; items: TrafficAircraft[]; 
       continue;
     }
     ok = true;
-    const payload = res.value as { ac?: ReadSbAircraft[] };
+    const payload = res.value.data as { ac?: ReadSbAircraft[] };
     if (Array.isArray(payload?.ac)) {
       for (const ac of payload.ac) {
         const norm = normalizeReadSbItem(ac, "adsb.lol");
@@ -323,9 +354,10 @@ async function fetchAdsbLol(): Promise<{ ok: boolean; items: TrafficAircraft[]; 
 
 async function fetchAdsbFiCircle(lat: number, lon: number, dist: number): Promise<{ ok: boolean; items: TrafficAircraft[]; error?: string }> {
   try {
-    const payload = (await fetchJsonWithTimeout(
+    const { data } = await fetchJsonWithTimeout(
       `https://opendata.adsb.fi/api/v3/lat/${lat}/lon/${lon}/dist/${dist}`
-    )) as { ac?: ReadSbAircraft[] };
+    );
+    const payload = data as { ac?: ReadSbAircraft[] };
     const items: TrafficAircraft[] = [];
     if (Array.isArray(payload?.ac)) {
       for (const ac of payload.ac) {
@@ -339,10 +371,85 @@ async function fetchAdsbFiCircle(lat: number, lon: number, dist: number): Promis
   }
 }
 
-async function fetchOpenSky(): Promise<{ ok: boolean; items: TrafficAircraft[]; error?: string }> {
-  const url = `https://opensky-network.org/api/states/all?lamin=${BOUNDS.lamin}&lomin=${BOUNDS.lomin}&lamax=${BOUNDS.lamax}&lomax=${BOUNDS.lomax}`;
+async function getOpenSkyAccessToken(clientId: string, clientSecret: string): Promise<string> {
+  const now = Date.now();
+  if (
+    cachedOpenSkyToken &&
+    cachedOpenSkyToken.clientId === clientId &&
+    cachedOpenSkyToken.expiresAtMs - 60_000 > now
+  ) {
+    return cachedOpenSkyToken.token;
+  }
+
+  if (openSkyTokenInFlight) {
+    return openSkyTokenInFlight;
+  }
+
+  openSkyTokenInFlight = (async () => {
+    const body = new URLSearchParams({
+      grant_type: "client_credentials",
+      client_id: clientId,
+      client_secret: clientSecret,
+    }).toString();
+
+    const { data } = await fetchJsonWithTimeout(OPENSKY_TOKEN_URL, {
+      method: "POST",
+      timeoutMs: OPENSKY_TIMEOUT_MS,
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body,
+    });
+
+    const tokenPayload = data as { access_token?: string; expires_in?: number };
+    if (!tokenPayload?.access_token) {
+      throw new Error("OpenSky token response missing access_token");
+    }
+
+    const ttlMs =
+      typeof tokenPayload.expires_in === "number" && tokenPayload.expires_in > 120
+        ? tokenPayload.expires_in * 1000
+        : 25 * 60 * 1000;
+
+    cachedOpenSkyToken = {
+      clientId,
+      token: tokenPayload.access_token,
+      expiresAtMs: Date.now() + ttlMs,
+    };
+
+    return tokenPayload.access_token;
+  })().finally(() => {
+    openSkyTokenInFlight = null;
+  });
+
+  return openSkyTokenInFlight;
+}
+
+async function fetchOpenSky(
+  credentials?: { clientId: string; clientSecret: string }
+): Promise<{ ok: boolean; items: TrafficAircraft[]; error?: string }> {
+  const url = `https://opensky-network.org/api/states/all?lamin=${BOUNDS.lamin}&lomin=${BOUNDS.lomin}&lamax=${BOUNDS.lamax}&lomax=${BOUNDS.lomax}&extended=1`;
+
+  const requestOnce = async (retryOn401: boolean): Promise<{ data: unknown }> => {
+    const headers: Record<string, string> = {};
+    if (credentials) {
+      const token = await getOpenSkyAccessToken(credentials.clientId, credentials.clientSecret);
+      headers.Authorization = `Bearer ${token}`;
+    }
+
+    try {
+      return await fetchJsonWithTimeout(url, { timeoutMs: OPENSKY_TIMEOUT_MS, headers });
+    } catch (err) {
+      const status = (err as { status?: number })?.status;
+      if (credentials && retryOn401 && status === 401) {
+        cachedOpenSkyToken = null;
+        return requestOnce(false);
+      }
+      throw err;
+    }
+  };
+
   try {
-    const payload = (await fetchJsonWithTimeout(url)) as {
+    const { data } = await requestOnce(true);
+    const payload = data as {
       time?: number;
       states?: unknown[][];
     };
@@ -361,16 +468,65 @@ async function fetchOpenSky(): Promise<{ ok: boolean; items: TrafficAircraft[]; 
   }
 }
 
-export const onRequestGet: PagesFunction = async (context) => {
-  const { request } = context;
+async function fetchOpenSkyCached(
+  requestUrl: string,
+  cache: Cache | undefined,
+  waitUntil: (promise: Promise<unknown>) => void,
+  credentials: { clientId: string; clientSecret: string },
+  forceRefresh: boolean
+): Promise<{ ok: boolean; items: TrafficAircraft[]; error?: string }> {
+  const osCacheUrl = new URL(requestUrl);
+  osCacheUrl.search = "?v=opensky-v1";
+  const osCacheKey = new Request(osCacheUrl.toString(), { method: "GET" });
+
+  let staleItems: TrafficAircraft[] | null = null;
+  if (cache) {
+    const cachedRes = await cache.match(osCacheKey);
+    if (cachedRes) {
+      try {
+        const body = (await cachedRes.json()) as { cachedAt?: number; items?: TrafficAircraft[] };
+        if (Array.isArray(body?.items)) {
+          staleItems = body.items;
+          const ageMs = typeof body.cachedAt === "number" ? Date.now() - body.cachedAt : Infinity;
+          if ((!forceRefresh && ageMs < OPENSKY_CACHE_TTL_SECONDS * 1000) || (forceRefresh && ageMs < OPENSKY_FORCE_MIN_AGE_MS)) {
+            return { ok: true, items: body.items };
+          }
+        }
+      } catch {
+        // Ignore malformed cache entry and refetch.
+      }
+    }
+  }
+
+  const liveRes = await fetchOpenSky(credentials);
+  if (liveRes.ok) {
+    if (cache) {
+      const cacheRes = jsonResponse(
+        { cachedAt: Date.now(), items: liveRes.items },
+        200,
+        { "Cache-Control": `public, max-age=${OPENSKY_CACHE_TTL_SECONDS}, s-maxage=${OPENSKY_CACHE_TTL_SECONDS}` }
+      );
+      waitUntil(cache.put(osCacheKey, cacheRes));
+    }
+    return liveRes;
+  }
+
+  if (staleItems) {
+    return { ok: true, items: staleItems, error: liveRes.error };
+  }
+  return liveRes;
+}
+
+export const onRequestGet: PagesFunction<TrafficEnv> = async (context) => {
+  const { request, env } = context;
 
   try {
     const url = new URL(request.url);
     const forceRefresh = url.searchParams.get("refresh") === "1";
 
-    // Edge cache for 15s to keep live updates crisp while avoiding upstream rate limits.
+    // Edge cache for 20s to keep live updates crisp while avoiding upstream rate limits.
     const cacheUrl = new URL(request.url);
-    cacheUrl.search = "?v=3";
+    cacheUrl.search = "?v=4";
     const cacheKey = new Request(cacheUrl.toString(), { method: "GET" });
     const cache = (caches as unknown as { default?: Cache }).default;
 
@@ -379,10 +535,21 @@ export const onRequestGet: PagesFunction = async (context) => {
       return cached;
     }
 
-    // Primary fast feed: adsb.lol (4 parallel calls, safely under Cloudflare's 6-connection limit).
-    // adsb.fi returns HTTP 403 and OpenSky times out on Cloudflare Worker IPs, so calling them on
-    // every request only caused 4-8s stalls and intermittent 502s.
-    const lolRes = await fetchAdsbLol();
+    const openSkyClientId = env.OPENSKY_CLIENT_ID?.trim();
+    const openSkyClientSecret = env.OPENSKY_CLIENT_SECRET?.trim();
+    const openSkyCreds =
+      openSkyClientId && openSkyClientSecret
+        ? { clientId: openSkyClientId, clientSecret: openSkyClientSecret }
+        : undefined;
+
+    // Fetch adsb.lol (4 parallel calls) and, when OAuth2 credentials are configured,
+    // authenticated OpenSky (1 cached call = max 5 concurrent fetches, under Cloudflare's 6 limit).
+    const [lolRes, osPrimaryRes] = await Promise.all([
+      fetchAdsbLol(),
+      openSkyCreds
+        ? fetchOpenSkyCached(request.url, cache, (p) => context.waitUntil(p), openSkyCreds, forceRefresh)
+        : Promise.resolve(null),
+    ]);
 
     const merged = new Map<string, TrafficAircraft>();
     const activeSources: string[] = [];
@@ -395,11 +562,21 @@ export const onRequestGet: PagesFunction = async (context) => {
       feedErrors["adsb.lol"] = lolRes.error;
     }
 
-    // Fallback to adsb.fi / OpenSky only if adsb.lol failed completely.
-    if (!lolRes.ok) {
-      const [fiCenter, osRes] = await Promise.all([
+    if (osPrimaryRes) {
+      if (osPrimaryRes.ok) {
+        activeSources.push("opensky");
+        for (const ac of osPrimaryRes.items) mergeAircraft(merged, ac);
+      }
+      if (osPrimaryRes.error) {
+        feedErrors["opensky"] = osPrimaryRes.error;
+      }
+    }
+
+    // Fallback to adsb.fi (and anonymous OpenSky only if credentials weren't set) if primary feeds failed.
+    if (activeSources.length === 0) {
+      const [fiCenter, osFallbackRes] = await Promise.all([
         fetchAdsbFiCircle(27.9, 84.3, 250),
-        fetchOpenSky(),
+        openSkyCreds ? Promise.resolve(null) : fetchOpenSky(),
       ]);
       if (fiCenter.ok) {
         activeSources.push("adsb.fi");
@@ -407,11 +584,13 @@ export const onRequestGet: PagesFunction = async (context) => {
       } else if (fiCenter.error) {
         feedErrors["adsb.fi"] = fiCenter.error;
       }
-      if (osRes.ok) {
-        activeSources.push("opensky");
-        for (const ac of osRes.items) mergeAircraft(merged, ac);
-      } else if (osRes.error) {
-        feedErrors["opensky"] = osRes.error;
+      if (osFallbackRes) {
+        if (osFallbackRes.ok) {
+          activeSources.push("opensky");
+          for (const ac of osFallbackRes.items) mergeAircraft(merged, ac);
+        } else if (osFallbackRes.error) {
+          feedErrors["opensky"] = osFallbackRes.error;
+        }
       }
     }
 

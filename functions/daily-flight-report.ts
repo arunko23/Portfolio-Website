@@ -28,6 +28,7 @@ import {
   pollAndSyncV2Track,
   pruneExpiredTelemetry,
   RangeFlightReportData,
+  savePilotOverride,
   shiftNptDate,
   TARGET_AIRCRAFT,
 } from "./_shared/v2track";
@@ -640,6 +641,7 @@ export const onRequestPost: PagesFunction<ReportEnv> = async (context) => {
         | "archive-drive"
         | "list-archives"
         | "check-ground-run"
+        | "set-pilot-override"
         | "send"
         | "send-till-now"
         | "send-weekly"
@@ -655,6 +657,10 @@ export const onRequestPost: PagesFunction<ReportEnv> = async (context) => {
       force?: boolean;
       manual?: boolean;
       testEmail?: string;
+      esn?: string;
+      tripId?: number;
+      aircraft?: string;
+      pilotName?: string;
     } = {};
     try {
       body = (await request.json()) as typeof body;
@@ -667,6 +673,28 @@ export const onRequestPost: PagesFunction<ReportEnv> = async (context) => {
     const force = Boolean(body.force);
     const v2User = env.V2TRACK_USER?.trim();
     const v2Pw = env.V2TRACK_PW?.trim();
+
+    if (action === "set-pilot-override") {
+      const esn = String(body.esn || "").trim();
+      const tripId = Number(body.tripId);
+      if (!esn || !Number.isInteger(tripId) || tripId <= 0) {
+        return errorResponse("Valid ESN and positive trip ID are required", 400);
+      }
+      const saved = await savePilotOverride(env.DB, {
+        esn,
+        tripId,
+        aircraft: body.aircraft || null,
+        pilotName: body.pilotName ?? null,
+        updatedBy: authz.actorEmail || authz.actorName || null,
+      });
+      return jsonResponse({
+        success: true,
+        esn,
+        tripId,
+        cleared: saved.cleared,
+        pilotName: saved.pilotName,
+      });
+    }
 
     if (action === "list-archives") {
       const list = await listDriveArchives(env);

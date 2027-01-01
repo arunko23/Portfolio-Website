@@ -13,6 +13,8 @@ import {
   getNptDayUtcBounds,
   getTodayNptDate,
   inspectV2TrackApiSchema,
+  loadPilotOverrides,
+  pilotOverrideKey,
   pollAndSyncV2Track,
   PositionRow,
   shiftNptDate,
@@ -253,6 +255,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       .all<PositionRow>();
 
     const allDbRows = rawRows || [];
+    const pilotOverrides = await loadPilotOverrides(env.DB);
 
     // Resolve pilot name strictly within the same (esn, nptDate) — exact match to /fleet computeDailyFlightSummary:
     //   1. v2_pilot_name on the exact row
@@ -273,7 +276,11 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
         continue;
       }
       fleetRows.push(r);
-      const pn = normalizePilotName(r.v2_pilot_name);
+      const overridePn =
+        r.v2_trip_id > 0
+          ? pilotOverrides.get(pilotOverrideKey(r.esn, r.v2_trip_id)) || null
+          : null;
+      const pn = overridePn || normalizePilotName(r.v2_pilot_name);
       const ms = Date.parse(r.pos_time);
       const dateNpt = Number.isFinite(ms) ? formatNptFull(ms).dateNpt : "";
       if (pn) {
@@ -314,13 +321,18 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       if (!Number.isFinite(ms)) continue;
       const npt = formatNptFull(ms);
       const rowPilot = normalizePilotName(r.v2_pilot_name);
+      const overridePn =
+        r.v2_trip_id > 0
+          ? pilotOverrides.get(pilotOverrideKey(r.esn, r.v2_trip_id)) || null
+          : null;
+      const effectiveRowPilot = overridePn || rowPilot;
       const dayKey = `${r.esn}|${npt.dateNpt}`;
-      if (rowPilot) {
-        lastPilotByEsnDay.set(dayKey, rowPilot);
+      if (effectiveRowPilot) {
+        lastPilotByEsnDay.set(dayKey, effectiveRowPilot);
       }
       const tripKey = `${r.esn}|${r.v2_trip_id}|${npt.dateNpt}`;
       const pilot =
-        rowPilot ||
+        effectiveRowPilot ||
         (r.v2_trip_id ? tripPilotMap.get(tripKey) : null) ||
         lastPilotByEsnDay.get(dayKey) ||
         "Unassigned";

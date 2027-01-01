@@ -258,6 +258,17 @@ export async function ensureV2TrackTables(db: D1Database): Promise<void> {
         updated_at  TEXT NOT NULL
       )
     `),
+    db.prepare(`
+      CREATE TABLE IF NOT EXISTS v2track_pilot_overrides (
+        override_key TEXT PRIMARY KEY,
+        esn          TEXT NOT NULL,
+        v2_trip_id   INTEGER NOT NULL,
+        aircraft     TEXT,
+        pilot_name   TEXT NOT NULL,
+        updated_by   TEXT,
+        updated_at   TEXT NOT NULL
+      )
+    `),
     ...V2TRACK_SERVERS.map((host) =>
       db.prepare(`INSERT OR IGNORE INTO v2track_cursors (server_host) VALUES (?)`).bind(host)
     ),
@@ -571,6 +582,7 @@ async function storeDeduplicatedFeatures(
       pitch, roll, yaw, extra_json
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(esn, v2_trip_id, v2_sequence, pos_time) DO UPDATE SET
+      data_ctr_time = CASE WHEN excluded.data_ctr_time > v2track_positions.data_ctr_time THEN excluded.data_ctr_time ELSE v2track_positions.data_ctr_time END,
       v2_pilot_name = COALESCE(NULLIF(excluded.v2_pilot_name, ''), v2track_positions.v2_pilot_name),
       v2_event_code = COALESCE(excluded.v2_event_code, v2track_positions.v2_event_code),
       roc = COALESCE(excluded.roc, v2track_positions.roc),
@@ -1197,12 +1209,106 @@ export function cleanPilotName(raw: string | null | undefined): string | null {
   return cleaned;
 }
 
+export function pilotOverrideKey(esn: string, tripId: number): string {
+  return `${esn}|${tripId}`;
+}
+
+export async function loadPilotOverrides(
+  db: D1Database,
+  esns?: string[]
+): Promise<Map<string, string>> {
+  await ensureV2TrackTables(db);
+  const map = new Map<string, string>();
+  try {
+    let results: Array<{ esn: string; v2_trip_id: number; pilot_name: string }> = [];
+    if (esns && esns.length > 0) {
+      const uniqueEsns = Array.from(new Set(esns.filter(Boolean)));
+      if (uniqueEsns.length === 0) return map;
+      const placeholders = uniqueEsns.map(() => "?").join(", ");
+      const res = await db
+        .prepare(
+          `SELECT esn, v2_trip_id, pilot_name
+           FROM v2track_pilot_overrides
+           WHERE esn IN (${placeholders})`
+        )
+        .bind(...uniqueEsns)
+        .all<{ esn: string; v2_trip_id: number; pilot_name: string }>();
+      results = res.results || [];
+    } else {
+      const res = await db
+        .prepare("SELECT esn, v2_trip_id, pilot_name FROM v2track_pilot_overrides")
+        .all<{ esn: string; v2_trip_id: number; pilot_name: string }>();
+      results = res.results || [];
+    }
+    for (const r of results) {
+      const name = cleanPilotName(r.pilot_name);
+      if (name && r.esn && Number.isFinite(Number(r.v2_trip_id))) {
+        map.set(pilotOverrideKey(r.esn, Number(r.v2_trip_id)), name);
+      }
+    }
+  } catch {
+    // Non-fatal if table is unavailable
+  }
+  return map;
+}
+
+export async function savePilotOverride(
+  db: D1Database,
+  params: {
+    esn: string;
+    tripId: number;
+    aircraft?: string | null;
+    pilotName: string | null;
+    updatedBy?: string | null;
+  }
+): Promise<{ cleared: boolean; pilotName: string | null }> {
+  await ensureV2TrackTables(db);
+  const esn = String(params.esn || "").trim();
+  const tripId = Number(params.tripId);
+  if (!esn || !Number.isInteger(tripId) || tripId <= 0) {
+    throw new Error("Valid ESN and positive trip ID are required");
+  }
+  const key = pilotOverrideKey(esn, tripId);
+  const cleaned = cleanPilotName(params.pilotName);
+  if (!cleaned) {
+    await db
+      .prepare("DELETE FROM v2track_pilot_overrides WHERE override_key = ?")
+      .bind(key)
+      .run();
+    return { cleared: true, pilotName: null };
+  }
+  const nowIso = new Date().toISOString();
+  await db
+    .prepare(
+      `INSERT INTO v2track_pilot_overrides (
+         override_key, esn, v2_trip_id, aircraft, pilot_name, updated_by, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(override_key) DO UPDATE SET
+         aircraft = COALESCE(excluded.aircraft, v2track_pilot_overrides.aircraft),
+         pilot_name = excluded.pilot_name,
+         updated_by = excluded.updated_by,
+         updated_at = excluded.updated_at`
+    )
+    .bind(
+      key,
+      esn,
+      tripId,
+      params.aircraft ? String(params.aircraft).trim() : null,
+      cleaned,
+      params.updatedBy || null,
+      nowIso
+    )
+    .run();
+  return { cleared: false, pilotName: cleaned };
+}
+
 export interface FlightLegSummary {
   nptDate: string;
   aircraft: TargetAircraftReg;
   esn: string;
   tripId: number;
   pilot: string;
+  pilotOverridden?: boolean;
   takeoffMs: number;
   landingMs: number;
   takeoffNpt: string;
@@ -1304,7 +1410,8 @@ function buildPilotSummaries(
  */
 export function computeDailyFlightSummary(
   rows: PositionRow[],
-  nptDate: string
+  nptDate: string,
+  pilotOverrides?: Map<string, string>
 ): DailyFlightReportData {
   const bounds = getNptDayUtcBounds(nptDate);
 
@@ -1407,8 +1514,16 @@ export function computeDailyFlightSummary(
         if (!inAir) return;
         const durationMs = endMs - legStartMs;
         if (durationMs >= MIN_LEG_DURATION_MS) {
+          const overridePilot =
+            legTripId > 0 && pilotOverrides
+              ? pilotOverrides.get(pilotOverrideKey(esn, legTripId)) || null
+              : null;
           const resolvedPilot =
-            legPilot || (legTripId ? tripPilotMap.get(legTripId) : null) || lastKnownPilot || "Unassigned";
+            overridePilot ||
+            legPilot ||
+            (legTripId ? tripPilotMap.get(legTripId) : null) ||
+            lastKnownPilot ||
+            "Unassigned";
           const fmt = formatDurationParts(durationMs);
           acLegs.push({
             nptDate: bounds.nptDate,
@@ -1416,6 +1531,7 @@ export function computeDailyFlightSummary(
             esn,
             tripId: legTripId,
             pilot: resolvedPilot,
+            ...(overridePilot ? { pilotOverridden: true } : {}),
             takeoffMs: legStartMs,
             landingMs: endMs,
             takeoffNpt: formatNptTime(legStartMs),
@@ -1461,7 +1577,7 @@ export function computeDailyFlightSummary(
             inAir &&
             (kind === "landing" || kind === "engine_stop" || kind === "engine_start")
           ) {
-            if (pointPilot && !legPilot) legPilot = pointPilot;
+            if (pointPilot && kind !== "engine_start") legPilot = pointPilot;
             // Engine start shouldn't happen while airborne unless landing was missed
             closeLeg(kind === "engine_start" ? lastAirPointMs || prevPointMs : tMs);
           } else if (inAir) {
@@ -1733,6 +1849,8 @@ export async function loadFlightSummaryForRange(
     return loaded;
   };
 
+  const pilotOverrides = await loadPilotOverrides(db);
+
   for (const d of dates) {
     const ym = d.slice(0, 7);
     let dayRows: PositionRow[] = [];
@@ -1752,7 +1870,7 @@ export async function loadFlightSummaryForRange(
       dayRows = results || [];
     }
 
-    let dayReport = computeDailyFlightSummary(dayRows, d);
+    let dayReport = computeDailyFlightSummary(dayRows, d, pilotOverrides);
     let source: "telemetry" | "google_drive" | "cached_summary" = "telemetry";
 
     if (dayRows.length === 0) {

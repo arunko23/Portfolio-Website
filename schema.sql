@@ -182,6 +182,16 @@ CREATE TABLE IF NOT EXISTS v2track_trails (
     updated_at  TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS v2track_pilot_overrides (
+    override_key TEXT PRIMARY KEY,
+    esn          TEXT NOT NULL,
+    v2_trip_id   INTEGER NOT NULL,
+    aircraft     TEXT,
+    pilot_name   TEXT NOT NULL,
+    updated_by   TEXT,
+    updated_at   TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS helipads (
     id                 INTEGER PRIMARY KEY AUTOINCREMENT,
     name               TEXT NOT NULL,

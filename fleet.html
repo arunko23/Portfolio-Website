@@ -1161,11 +1161,17 @@
           <td><strong>${esc(leg.aircraft)}</strong></td>
           <td>${leg.tripId ? esc(String(leg.tripId)) : '&mdash;'}</td>
           <td>${esc(leg.takeoffNpt)} &rarr; ${esc(leg.landingNpt)}</td>
-          <td>${esc(leg.pilot)}</td>
+          <td>
+            ${esc(leg.pilot)}${leg.pilotOverridden ? ' <span class="pill approver" style="font-size:10px;padding:1px 6px;margin-left:4px;">edited</span>' : ''}
+            ${leg.tripId > 0 && leg.esn ? `<button type="button" class="btn" style="padding:2px 7px;font-size:11px;margin-left:6px;" data-edit-leg-pilot data-esn="${esc(leg.esn)}" data-trip-id="${esc(String(leg.tripId))}" data-aircraft="${esc(leg.aircraft)}" data-pilot="${esc(leg.pilot)}" data-overridden="${leg.pilotOverridden ? '1' : '0'}">Edit</button>` : ''}
+          </td>
           <td>${esc(leg.durationText)} (${esc(leg.decimalHours)}h)</td>
           <td>${leg.method === 'takeoff_landing_events' ? 'Events (2/5)' : 'Speed > 10 kt'}</td>
         </tr>
       `).join('');
+      reportLegsBody.querySelectorAll('[data-edit-leg-pilot]').forEach(btn => {
+        btn.addEventListener('click', () => editLegPilot(btn));
+      });
     }
 
     const events = report.eventsObserved || [];
@@ -1182,6 +1188,55 @@
           <td>${ev.minSpdKt !== null ? `${Math.round(ev.minSpdKt)} &ndash; ${Math.round(ev.maxSpdKt)} kt` : '&mdash;'}</td>
         </tr>
       `).join('');
+    }
+  }
+
+  async function editLegPilot(btn) {
+    const esn = btn.getAttribute('data-esn') || '';
+    const tripId = Number(btn.getAttribute('data-trip-id') || '0');
+    const aircraft = btn.getAttribute('data-aircraft') || '';
+    const currentPilot = btn.getAttribute('data-pilot') || '';
+    const isOverridden = btn.getAttribute('data-overridden') === '1';
+    if (!esn || !tripId) return;
+
+    const hint = isOverridden
+      ? 'Leave blank to revert to v2track.'
+      : 'This override is kept even after syncing v2track.';
+    const input = prompt(
+      `Correct pilot for ${aircraft} (Trip ${tripId}):\n${hint}`,
+      currentPilot === 'Unassigned' ? '' : currentPilot
+    );
+    if (input === null) return;
+    const nextPilot = input.trim();
+    if (!nextPilot && !isOverridden) return;
+
+    btn.disabled = true;
+    showReportMsg('', '');
+    try {
+      const res = await fetch('/daily-flight-report', {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          action: 'set-pilot-override',
+          esn,
+          tripId,
+          aircraft,
+          pilotName: nextPilot,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to update pilot');
+      await loadDailyReport(false);
+      loadPilotDuty();
+      if (data.cleared) {
+        showReportMsg('ok', `Cleared manual pilot override for ${aircraft} (Trip ${tripId}); reverted to v2track.`);
+      } else {
+        showReportMsg('ok', `Updated pilot for ${aircraft} (Trip ${tripId}) to ${data.pilotName}. Map, report, and duty tables now use this pilot.`);
+      }
+    } catch (err) {
+      showReportMsg('err', err.message);
+    } finally {
+      btn.disabled = false;
     }
   }
 

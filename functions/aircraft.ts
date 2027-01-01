@@ -5,6 +5,8 @@ import {
   ensureV2TrackTables,
   getLatestAircraftPositions,
   getRecentAircraftTrails,
+  loadPilotOverrides,
+  pilotOverrideKey,
   pollAndSyncV2Track,
 } from "./_shared/v2track";
 
@@ -87,6 +89,10 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
 
     // Fetch latest position + cached pilot per ESN from tiny v2track_latest table (no full-table scan)
     const latestRows = await getLatestAircraftPositions(env.DB);
+    const pilotOverrides = await loadPilotOverrides(
+      env.DB,
+      latestRows.map((r) => r.esn)
+    );
 
     // Fetch recent trails (last 6 hours) from compact v2track_trails snapshot table (no v2track_positions scan)
     const trails = await getRecentAircraftTrails(env.DB, now);
@@ -101,10 +107,16 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       if (seenEsn.has(r.esn)) continue;
       seenEsn.add(r.esn);
 
+      const overridePilot =
+        r.v2_trip_id > 0
+          ? pilotOverrides.get(pilotOverrideKey(r.esn, r.v2_trip_id)) || null
+          : null;
       const pilotName =
+        overridePilot ||
         cleanPilotName(r.v2_pilot_name) ||
-        (r.last_pilot_trip_id === r.v2_trip_id ? cleanPilotName(r.last_pilot_name) : null) ||
-        cleanPilotName(r.last_pilot_name) ||
+        (r.last_pilot_trip_id !== null && r.last_pilot_trip_id === r.v2_trip_id
+          ? cleanPilotName(r.last_pilot_name)
+          : null) ||
         null;
 
       const isHeartbeat =

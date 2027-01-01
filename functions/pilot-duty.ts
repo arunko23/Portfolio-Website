@@ -17,6 +17,8 @@ import {
   getNptDayUtcBounds,
   getTodayNptDate,
   loadFlightSummaryForRange,
+  loadPilotOverrides,
+  pilotOverrideKey,
   RangeFlightReportData,
   shiftNptDate,
 } from "./_shared/v2track";
@@ -292,6 +294,11 @@ export const onRequestGet: PagesFunction<PilotDutyEnv> = async (context) => {
       return act;
     };
 
+    const pilotOverrides = await loadPilotOverrides(env.DB);
+    for (const overrideName of pilotOverrides.values()) {
+      registerPilot(overrideName);
+    }
+
     // Seed pilot list from latest aircraft snapshots (tiny table, ~1 row per ESN)
     try {
       const { results: latestRows } = await env.DB.prepare(
@@ -390,21 +397,33 @@ export const onRequestGet: PagesFunction<PilotDutyEnv> = async (context) => {
         const d1DateSet = new Set(d1Dates);
         const { results: pilotDays } = await env.DB.prepare(
           `SELECT strftime('%Y-%m-%d', replace(substr(pos_time, 1, 19), 'T', ' '), '+345 minutes') AS npt_date,
+                  esn,
+                  v2_trip_id,
                   unit_id,
                   v2_pilot_name
            FROM v2track_positions
            WHERE pos_time >= ? AND pos_time < ?
              AND v2_pilot_name IS NOT NULL AND v2_pilot_name != ''
-           GROUP BY npt_date, unit_id, v2_pilot_name`
+           GROUP BY npt_date, esn, v2_trip_id, unit_id, v2_pilot_name`
         )
           .bind(lbStartIso, lbEndIso)
-          .all<{ npt_date: string | null; unit_id: string; v2_pilot_name: string }>();
+          .all<{
+            npt_date: string | null;
+            esn: string;
+            v2_trip_id: number;
+            unit_id: string;
+            v2_pilot_name: string;
+          }>();
 
         for (const row of pilotDays || []) {
           if (!classifyAircraftRegistration(row.unit_id)) continue;
           const ptDate = row.npt_date;
           if (!ptDate || !d1DateSet.has(ptDate)) continue;
-          const pKey = registerPilot(row.v2_pilot_name);
+          const overrideName =
+            row.v2_trip_id > 0
+              ? pilotOverrides.get(pilotOverrideKey(row.esn, row.v2_trip_id))
+              : undefined;
+          const pKey = registerPilot(overrideName || row.v2_pilot_name);
           if (!pKey) continue;
           const act = getActivity(ptDate, pKey);
           act.hasFlownSignal = true;

@@ -528,9 +528,16 @@ async function storeDeduplicatedFeatures(
     const tripId = Number.isFinite(Number(p.v2TripId)) ? Number(p.v2TripId) : 0;
     const seq = Number.isFinite(Number(p.v2Sequence)) ? Number(p.v2Sequence) : 0;
     const posTime = String(p.posTime);
+    const dataCtrTime = String(p.dataCtrTime);
     const dedupKey = `${esn}|${tripId}|${seq}|${posTime}`;
+    const incomingPilot = cleanPilotName(toStringOrNull(p.v2PilotName));
 
-    if (uniqueMap.has(dedupKey)) continue;
+    const existing = uniqueMap.get(dedupKey);
+    if (existing) {
+      const isNewer = dataCtrTime > existing.dataCtrTime;
+      const fillsMissingPilot = !existing.pilotName && Boolean(incomingPilot);
+      if (!isNewer && !fillsMissingPilot) continue;
+    }
 
     const pRec = p as Record<string, unknown>;
     uniqueMap.set(dedupKey, {
@@ -539,7 +546,7 @@ async function storeDeduplicatedFeatures(
       tripId,
       seq,
       posTime,
-      dataCtrTime: String(p.dataCtrTime),
+      dataCtrTime: existing && existing.dataCtrTime > dataCtrTime ? existing.dataCtrTime : dataCtrTime,
       lat,
       lng,
       alt: toNumberOrNull(p.alt ?? coords[2]),
@@ -554,7 +561,7 @@ async function storeDeduplicatedFeatures(
       nearDistance: toStringOrNull(p.v2NearDistance),
       nearBearing: toStringOrNull(p.v2NearBearing),
       distTravelled: toStringOrNull(p.v2DistTravelled),
-      pilotName: cleanPilotName(toStringOrNull(p.v2PilotName)),
+      pilotName: incomingPilot || existing?.pilotName || null,
       roc: pickNumericProp(pRec, ["roc", "v2Roc", "ROC", "vsi", "climbRate", "verticalSpeed", "v2ClimbRate"]),
       accelX: pickNumericProp(pRec, ["accelX", "v2AccelX", "AccelX", "ax", "aX", "accX", "slx", "v2AccX"]),
       accelY: pickNumericProp(pRec, ["accelY", "v2AccelY", "AccelY", "ay", "aY", "accY", "sly", "v2AccY"]),
@@ -1309,6 +1316,7 @@ export interface FlightLegSummary {
   tripId: number;
   pilot: string;
   pilotOverridden?: boolean;
+  rawPilots?: string[];
   takeoffMs: number;
   landingMs: number;
   takeoffNpt: string;
@@ -1481,10 +1489,17 @@ export function computeDailyFlightSummary(
 
       // Map pilot names by tripId — keep the latest non-null name per trip so mid-trip/takeoff pilot switches win
       const tripPilotMap = new Map<number, string>();
+      const tripRawPilotsMap = new Map<number, Set<string>>();
       for (const p of pts) {
         const name = cleanPilotName(p.v2_pilot_name);
         if (name && p.v2_trip_id) {
           tripPilotMap.set(p.v2_trip_id, name);
+          let set = tripRawPilotsMap.get(p.v2_trip_id);
+          if (!set) {
+            set = new Set<string>();
+            tripRawPilotsMap.set(p.v2_trip_id, set);
+          }
+          set.add(name);
         }
       }
 
@@ -1505,6 +1520,7 @@ export function computeDailyFlightSummary(
       let legStartMs = 0;
       let legTripId = 0;
       let legPilot: string | null = null;
+      let legRawPilots = new Set<string>();
       let lastKnownPilot: string | null = null;
       let lastAirPointMs = 0;
       let prevPointMs = 0;
@@ -1524,6 +1540,12 @@ export function computeDailyFlightSummary(
             (legTripId ? tripPilotMap.get(legTripId) : null) ||
             lastKnownPilot ||
             "Unassigned";
+          const rawSet = new Set<string>(legRawPilots);
+          const tripSet = legTripId ? tripRawPilotsMap.get(legTripId) : undefined;
+          if (tripSet) {
+            for (const n of tripSet) rawSet.add(n);
+          }
+          const rawPilots = Array.from(rawSet);
           const fmt = formatDurationParts(durationMs);
           acLegs.push({
             nptDate: bounds.nptDate,
@@ -1532,6 +1554,7 @@ export function computeDailyFlightSummary(
             tripId: legTripId,
             pilot: resolvedPilot,
             ...(overridePilot ? { pilotOverridden: true } : {}),
+            ...(rawPilots.length > 0 ? { rawPilots } : {}),
             takeoffMs: legStartMs,
             landingMs: endMs,
             takeoffNpt: formatNptTime(legStartMs),
@@ -1545,6 +1568,7 @@ export function computeDailyFlightSummary(
         inAir = false;
         legStartMs = 0;
         legPilot = null;
+        legRawPilots = new Set<string>();
       };
 
       const maxGap = useEvents ? MAX_EVENT_GAP_MS : MAX_SEGMENT_GAP_MS;
@@ -1572,32 +1596,49 @@ export function computeDailyFlightSummary(
             legStartMs = tMs;
             legTripId = p.v2_trip_id;
             legPilot = pointPilot;
+            legRawPilots = new Set<string>(pointPilot ? [pointPilot] : []);
             lastAirPointMs = tMs;
           } else if (
             inAir &&
             (kind === "landing" || kind === "engine_stop" || kind === "engine_start")
           ) {
-            if (pointPilot && kind !== "engine_start") legPilot = pointPilot;
+            if (pointPilot && kind !== "engine_start") {
+              legPilot = pointPilot;
+              legRawPilots.add(pointPilot);
+            }
             // Engine start shouldn't happen while airborne unless landing was missed
             closeLeg(kind === "engine_start" ? lastAirPointMs || prevPointMs : tMs);
           } else if (inAir) {
-            if (pointPilot) legPilot = pointPilot;
+            if (pointPilot) {
+              legPilot = pointPilot;
+              legRawPilots.add(pointPilot);
+            }
             lastAirPointMs = tMs;
           }
         } else {
           // Speed-threshold detection (explicitly ignores engine_start / ground idle)
           if (kind === "engine_stop") {
-            if (inAir) closeLeg(tMs);
+            if (inAir) {
+              if (pointPilot) {
+                legPilot = pointPilot;
+                legRawPilots.add(pointPilot);
+              }
+              closeLeg(tMs);
+            }
           } else if (!inAir) {
             if (spd !== null && spd > TAKEOFF_SPEED_KT && kind !== "engine_start" && kind !== "landing") {
               inAir = true;
               legStartMs = tMs;
               legTripId = p.v2_trip_id;
               legPilot = pointPilot;
+              legRawPilots = new Set<string>(pointPilot ? [pointPilot] : []);
               lastAirPointMs = tMs;
             }
           } else {
-            if (pointPilot) legPilot = pointPilot;
+            if (pointPilot) {
+              legPilot = pointPilot;
+              legRawPilots.add(pointPilot);
+            }
             if (kind === "landing" || (spd !== null && spd <= LANDING_SPEED_KT)) {
               closeLeg(tMs);
             } else {

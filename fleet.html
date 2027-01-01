@@ -697,6 +697,10 @@
           <tbody id="reportPilotsBody"></tbody>
         </table>
       </div>
+      <div style="font-size:12px;color:var(--ink-soft);margin:-6px 0 12px;">
+        If v2track Viewer shows a different pilot than the AFFJSON feed,
+        <button type="button" id="reportJumpEditPilotsBtn" style="background:none;border:none;padding:0;color:#1a73e8;font-weight:600;cursor:pointer;text-decoration:underline;font-size:12px;">expand Flight Legs Detail and click Edit</button>.
+      </div>
 
       <details class="diag-details" id="reportDailyBreakdownDetails" style="display:none;">
         <summary id="reportDailyBreakdownSummary">Daily Breakdown (0 days)</summary>
@@ -1164,6 +1168,7 @@
           <td>
             ${esc(leg.pilot)}${leg.pilotOverridden ? ' <span class="pill approver" style="font-size:10px;padding:1px 6px;margin-left:4px;">edited</span>' : ''}
             ${leg.tripId > 0 && leg.esn ? `<button type="button" class="btn" style="padding:2px 7px;font-size:11px;margin-left:6px;" data-edit-leg-pilot data-esn="${esc(leg.esn)}" data-trip-id="${esc(String(leg.tripId))}" data-aircraft="${esc(leg.aircraft)}" data-pilot="${esc(leg.pilot)}" data-overridden="${leg.pilotOverridden ? '1' : '0'}">Edit</button>` : ''}
+            ${Array.isArray(leg.rawPilots) && (leg.rawPilots.length > 1 || (leg.pilotOverridden && leg.rawPilots.length > 0)) ? `<div style="font-size:11px;color:var(--ink-soft);margin-top:2px;">v2track raw: ${esc(leg.rawPilots.join(', '))}</div>` : ''}
           </td>
           <td>${esc(leg.durationText)} (${esc(leg.decimalHours)}h)</td>
           <td>${leg.method === 'takeoff_landing_events' ? 'Events (2/5)' : 'Speed > 10 kt'}</td>
@@ -1341,6 +1346,13 @@
   });
   reportLoadBtn.addEventListener('click', () => loadDailyReport(false));
   reportSyncBtn.addEventListener('click', () => loadDailyReport(true));
+  const reportJumpEditPilotsBtn = document.getElementById('reportJumpEditPilotsBtn');
+  if (reportJumpEditPilotsBtn) {
+    reportJumpEditPilotsBtn.addEventListener('click', () => {
+      reportLegsDetails.open = true;
+      reportLegsDetails.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+  }
   reportTestBtn.addEventListener('click', () => sendDailyReport('send-test'));
   reportSendTillNowBtn.addEventListener('click', () => sendDailyReport('send-till-now'));
   reportSendAllBtn.addEventListener('click', () => sendDailyReport('send'));

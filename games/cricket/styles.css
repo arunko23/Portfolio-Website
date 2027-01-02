@@ -256,5 +256,5 @@ html, body {
   .commentary-bar { top: 116px; }
   .hud-bottom { flex-direction: column; align-items: stretch; }
   .telemetry-bar, .bottom-actions { justify-content: center; }
-  .bowl-picker { left: 50%; right: auto; transform: translateX(-50%); bottom: 118px; }
+  .bowl-picker { left: 50%; right: auto; transform: translateX(-50%); bottom: 162px; }
 }

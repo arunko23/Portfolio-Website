@@ -284,6 +284,7 @@ function applyLang(next) {
     el.textContent = el.getAttribute(lang === 'ne' ? 'data-ne' : 'data-en');
   });
   voiceLabelEl.textContent = voiceOn ? (lang === 'ne' ? '🎙 चालु' : '🎙 On') : (lang === 'ne' ? '🎙 बन्द' : '🎙 Off');
+  if (typeof updateHUD === 'function' && batterTagEl) updateHUD();
 }
 langEnBtn.addEventListener('click', () => { applyLang('en'); unlockSpeech(); sayCommentary('welcome'); });
 langNeBtn.addEventListener('click', () => { applyLang('ne'); unlockSpeech(); sayCommentary('welcome'); });
@@ -380,7 +381,7 @@ function createBannerTex() {
     ctx.fillStyle = '#f8fafc'; ctx.font = '800 28px Fredoka, Arial, sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(w, i * step + step / 2, 68);
   });
-  const t = new THREE.CanvasTexture(c); t.wrapS = THREE.RepeatWrapping; t.repeat.set(5, 1); t.colorSpace = THREE.SRGBColorSpace; return t;
+  const t = new THREE.CanvasTexture(c); t.wrapS = THREE.RepeatWrapping; t.repeat.set(-5, 1); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 const boundWall = new THREE.Mesh(
   new THREE.CylinderGeometry(28.6, 28.6, 1.8, 48, 1, true, Math.PI * 0.45, Math.PI * 1.1),

@@ -4,247 +4,106 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Night Market Blade — Phone Sword Fruit Slicer</title>
+  <title>Phone Motion Games — Arun Koirala</title>
   <link rel="icon" type="image/svg+xml" href="../favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20">
-
-  <script type="importmap">
-    {
-      "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
-      }
-    }
-  </script>
-  <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Noto+Sans+Devanagari:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css?v=30">
 </head>
 
 <body>
-  <div id="scene-container" aria-label="Night Market Blade 3D Festival Stall"></div>
+  <div class="bg-orb orb-1" aria-hidden="true"></div>
+  <div class="bg-orb orb-2" aria-hidden="true"></div>
+  <div class="bg-orb orb-3" aria-hidden="true"></div>
 
-  <!-- Screen Flash (firecracker hit / combo pulse) -->
-  <div id="fx-flash" class="fx-flash" aria-hidden="true"></div>
+  <header class="hub-top">
+    <a href="../index.html" class="top-chip">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M19 12H5"></path>
+        <path d="m12 19-7-7 7-7"></path>
+      </svg>
+      <span data-en="Portfolio" data-ne="पोर्टफोलियो">Portfolio</span>
+    </a>
 
-  <!-- Top HUD -->
-  <header class="hud-top">
-    <div class="hud-left">
-      <a href="../index.html" class="pill back-pill" title="Back to Portfolio">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M19 12H5"></path>
-          <path d="m12 19-7-7 7-7"></path>
-        </svg>
-        <span>Games</span>
-      </a>
-      <div class="pill status-pill" id="connection-pill" data-state="waiting">
-        <span class="status-dot"></span>
-        <span id="connection-text">Setting up…</span>
-      </div>
-    </div>
-
-    <!-- Score & Timer -->
-    <div class="score-hud" aria-live="polite">
-      <div class="score-group">
-        <span class="hud-lbl">SCORE</span>
-        <span class="hud-num" id="score-val">0</span>
-      </div>
-      <div class="score-divider"></div>
-      <div class="score-group" id="timer-group">
-        <span class="hud-lbl" id="mode-lbl">60S</span>
-        <span class="hud-num timer-num" id="timer-val">60</span>
-      </div>
-      <div class="score-divider"></div>
-      <div class="score-group">
-        <span class="hud-lbl">BEST</span>
-        <span class="hud-num best-num" id="best-val">0</span>
-      </div>
-    </div>
-
-    <!-- 3 Hanging Lantern Lives + Controls -->
-    <div class="hud-right">
-      <div class="lantern-lives" aria-label="Lives remaining">
-        <span class="lantern-icon lit" id="life-0" title="Life 1">
-          <svg viewBox="0 0 28 38" width="24" height="32">
-            <rect x="11" y="2" width="6" height="4" rx="1" fill="#FFF1D6"/>
-            <ellipse cx="14" cy="18" rx="11" ry="12" class="l-body"/>
-            <path d="M7 10 Q14 6 21 10 M5 18 Q14 15 23 18 M7 26 Q14 29 21 26" stroke="rgba(120,40,10,0.4)" stroke-width="1.4" fill="none"/>
-            <rect x="10" y="29" width="8" height="3" rx="1" fill="#FFF1D6"/>
-            <line x1="14" y1="32" x2="14" y2="37" stroke="#FF8A3D" stroke-width="2.2" stroke-linecap="round"/>
-          </svg>
-        </span>
-        <span class="lantern-icon lit" id="life-1" title="Life 2">
-          <svg viewBox="0 0 28 38" width="24" height="32">
-            <rect x="11" y="2" width="6" height="4" rx="1" fill="#FFF1D6"/>
-            <ellipse cx="14" cy="18" rx="11" ry="12" class="l-body"/>
-            <path d="M7 10 Q14 6 21 10 M5 18 Q14 15 23 18 M7 26 Q14 29 21 26" stroke="rgba(120,40,10,0.4)" stroke-width="1.4" fill="none"/>
-            <rect x="10" y="29" width="8" height="3" rx="1" fill="#FFF1D6"/>
-            <line x1="14" y1="32" x2="14" y2="37" stroke="#FF8A3D" stroke-width="2.2" stroke-linecap="round"/>
-          </svg>
-        </span>
-        <span class="lantern-icon lit" id="life-2" title="Life 3">
-          <svg viewBox="0 0 28 38" width="24" height="32">
-            <rect x="11" y="2" width="6" height="4" rx="1" fill="#FFF1D6"/>
-            <ellipse cx="14" cy="18" rx="11" ry="12" class="l-body"/>
-            <path d="M7 10 Q14 6 21 10 M5 18 Q14 15 23 18 M7 26 Q14 29 21 26" stroke="rgba(120,40,10,0.4)" stroke-width="1.4" fill="none"/>
-            <rect x="10" y="29" width="8" height="3" rx="1" fill="#FFF1D6"/>
-            <line x1="14" y1="32" x2="14" y2="37" stroke="#FF8A3D" stroke-width="2.2" stroke-linecap="round"/>
-          </svg>
-        </span>
-      </div>
-      <button id="btn-pair" class="pill hud-btn" type="button" title="Show Phone QR">QR</button>
-      <button id="btn-mute" class="pill hud-btn icon-btn" type="button" aria-label="Toggle Sound" title="Toggle Sound">
-        <svg id="icon-sound-on" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-          <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
-          <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
-        </svg>
-        <svg id="icon-sound-off" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" hidden>
-          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-          <line x1="23" y1="9" x2="17" y2="15"></line>
-          <line x1="17" y1="9" x2="23" y2="15"></line>
-        </svg>
-      </button>
+    <div class="lang-switch" role="group" aria-label="Language switch">
+      <button id="lang-en" class="lang-btn active" type="button">EN</button>
+      <button id="lang-ne" class="lang-btn" type="button">नेपाली</button>
     </div>
   </header>
 
-  <!-- Floating Combo / Event Pop -->
-  <div id="combo-pop" class="combo-pop" hidden></div>
-
-  <!-- Title / Mode Start Overlay -->
-  <section id="start-overlay" class="overlay-card">
-    <div class="overlay-inner">
-      <p class="eyebrow">FESTIVAL FRUIT SLICER</p>
-      <h1 class="hero-title">Night Market<br>Blade</h1>
-      <p class="hero-sub">Slice flying fruit with your phone sword — dodge the sparking firecrackers!</p>
-
-      <div class="mode-buttons">
-        <button id="btn-play-60" class="play-btn primary" type="button">
-          <span class="play-main">60-Second Rush</span>
-          <span class="play-sub" id="best-60-label">Best: 0</span>
-        </button>
-        <button id="btn-play-endless" class="play-btn secondary" type="button">
-          <span class="play-main">Endless Mode</span>
-          <span class="play-sub" id="best-endless-label">Best: 0</span>
-        </button>
-      </div>
-
-      <div class="fruit-legend">
-        <span>🍉 Watermelon</span>
-        <span>🥭 Mango</span>
-        <span>🍊 Orange</span>
-        <span>🥝 Kiwi</span>
-        <span>🐉 Dragon Fruit</span>
-        <span>🍍 Pineapple</span>
-      </div>
+  <main class="hub-main">
+    <div class="hub-hero">
+      <p class="eyebrow" data-en="PHONE-CONTROLLED 3D BROWSER GAMES" data-ne="फोनबाट खेलिने 3D ब्राउजर गेमहरू">
+        PHONE-CONTROLLED 3D BROWSER GAMES
+      </p>
+      <h1 data-en="Pick Your Arena" data-ne="आफ्नो गेम छान्नुहोस्">Pick Your Arena</h1>
+      <p class="hero-sub" data-en="Scan a QR code with your phone — no app install. Ultra-low-latency WebRTC motion controls!" data-ne="फोनबाट QR कोड स्क्यान गर्नुहोस् — एप डाउनलोड गर्नु पर्दैन। छिटो र स्मूथ मोसन कन्ट्रोल!">
+        Scan a QR code with your phone — no app install. Ultra-low-latency WebRTC motion controls!
+      </p>
     </div>
-  </section>
 
-  <!-- Game Over Overlay -->
-  <section id="gameover-overlay" class="overlay-card" hidden>
-    <div class="overlay-inner">
-      <p class="eyebrow" id="gameover-reason">STALL CLOSED</p>
-      <h2 class="hero-title go-title" id="gameover-title">Time's Up!</h2>
-      <div class="go-stats">
-        <div>
-          <span class="go-lbl">SCORE</span>
-          <span class="go-num" id="go-score">0</span>
+    <section class="games-grid">
+      <!-- Card 1: Night Market Blade -->
+      <a href="fruit/" class="game-card card-fruit">
+        <div class="card-art art-fruit">
+          <div class="lantern-deco"></div>
+          <span class="art-emoji" aria-hidden="true">🍉</span>
+          <span class="art-blade" aria-hidden="true">🔪</span>
         </div>
-        <div>
-          <span class="go-lbl">BEST</span>
-          <span class="go-num best-num" id="go-best">0</span>
+        <div class="card-body">
+          <span class="card-tag" data-en="FRUIT SLICER" data-ne="फ्रुट स्लाइसर">FRUIT SLICER</span>
+          <h2 data-en="Night Market Blade" data-ne="नाइट मार्केट ब्लेड">Night Market Blade</h2>
+          <p data-en="Slice flying fruits multiple times with rapid sat-sat cuts, dodge sparking firecrackers & trigger sky fireworks!" data-ne="उडिरहेका फलफूल सट-सट काट्नुहोस्, पटाकाबाट बच्नुहोस् र आतिशबाजी कम्बो बनाउनुहोस्!">
+            Slice flying fruits multiple times with rapid sat-sat cuts, dodge sparking firecrackers &amp; trigger sky fireworks!
+          </p>
+          <div class="card-cta" data-en="Play Fruit Cutter →" data-ne="फ्रुट कटर खेल्नुहोस् →">Play Fruit Cutter &rarr;</div>
         </div>
-        <div>
-          <span class="go-lbl">MAX COMBO</span>
-          <span class="go-num combo-num" id="go-combo">0x</span>
+      </a>
+
+      <!-- Card 2: Grand Lawn Tennis -->
+      <a href="tennis/" class="game-card card-tennis">
+        <div class="card-art art-tennis">
+          <div class="court-lines-deco"></div>
+          <span class="art-emoji" aria-hidden="true">🎾</span>
+          <span class="art-racket" aria-hidden="true">🏟️</span>
         </div>
-      </div>
-      <div class="mode-buttons">
-        <button id="btn-replay" class="play-btn primary" type="button">Play Again</button>
-        <button id="btn-menu" class="play-btn secondary" type="button">Change Mode</button>
-      </div>
-    </div>
-  </section>
-
-  <!-- Bottom HUD -->
-  <footer class="hud-bottom">
-    <div class="telemetry-bar">
-      <div class="t-item">
-        <span class="t-lbl">FPS</span>
-        <span class="t-val" id="fps-val">--</span>
-      </div>
-      <div class="t-item">
-        <span class="t-lbl">DELAY</span>
-        <span class="t-val" id="delay-val">-- ms</span>
-      </div>
-      <div class="t-item">
-        <span class="t-lbl">RATE</span>
-        <span class="t-val" id="hz-val">0 Hz</span>
-      </div>
-      <div class="t-item">
-        <span class="t-lbl">AGE</span>
-        <span class="t-val" id="age-val">-- ms</span>
-      </div>
-      <div class="t-item">
-        <span class="t-lbl">LINK</span>
-        <span class="t-val" id="input-label">None</span>
-      </div>
-      <div class="t-item">
-        <span class="t-lbl">CAND</span>
-        <span class="t-val" id="cand-val">--</span>
-      </div>
-      <div class="t-item">
-        <span class="t-lbl">VERDICT</span>
-        <span class="t-val verdict-val" id="verdict-val">Pair phone</span>
-      </div>
-      <div class="t-item t-swing">
-        <span class="t-lbl">SWING</span>
-        <div class="meter-track">
-          <div class="meter-fill" id="swing-fill"></div>
+        <div class="card-body">
+          <span class="card-tag tag-tennis" data-en="3D STADIUM · LIVE COMMENTARY" data-ne="3D स्टेडियम · लाइभ कमेन्ट्री">3D STADIUM · LIVE COMMENTARY</span>
+          <h2 data-en="Grand Lawn Tennis" data-ne="ग्रान्ड लन टेनिस">Grand Lawn Tennis</h2>
+          <p data-en="Play inside a packed grass stadium with animated 3D players, cheering crowds & live English/Nepali commentary!" data-ne="दर्शकले भरिएको हरियो स्टेडियममा 3D खेलाडीहरू र लाइभ नेपाली/अंग्रेजी कमेन्ट्रीसहित लन टेनिस खेल्नुहोस्!">
+            Play inside a packed grass stadium with animated 3D players, cheering crowds &amp; live English/Nepali commentary!
+          </p>
+          <div class="card-cta cta-tennis" data-en="Play Lawn Tennis →" data-ne="लन टेनिस खेल्नुहोस् →">Play Lawn Tennis &rarr;</div>
         </div>
-      </div>
-    </div>
+      </a>
+    </section>
 
-    <div class="bottom-actions">
-      <button id="btn-recenter" class="action-btn" type="button" title="Recenter blade (R)">Recenter</button>
-      <button id="btn-mouse" class="action-btn" type="button" title="Slice with mouse">Use Mouse</button>
-      <button id="btn-restart-hud" class="action-btn" type="button" hidden>Menu</button>
-    </div>
-  </footer>
+    <p class="hub-note" data-en="Works over HTTPS on desktop + iPhone/Android browsers. Same-origin TURN + 60 Hz WebRTC included." data-ne="HTTPS मा ल्यापटप र iPhone/Android ब्राउजरमा तुरुन्त चल्छ। 60 Hz कम ल्याटेन्सी WebRTC सहित।">
+      Works over HTTPS on desktop + iPhone/Android browsers. Same-origin TURN + 60 Hz WebRTC included.
+    </p>
+  </main>
 
-  <!-- QR Pairing Drawer -->
-  <aside id="qr-panel" class="qr-panel" aria-label="Pair your phone sword">
-    <div class="qr-head">
-      <div>
-        <h2>Pair Phone Blade</h2>
-        <p class="qr-sub">Scan with camera — zero app install</p>
-      </div>
-      <button id="btn-close-qr" class="close-btn" type="button" aria-label="Hide QR">&times;</button>
-    </div>
+  <script>
+    const LANG_KEY = 'games_lang';
+    const btnEn = document.getElementById('lang-en');
+    const btnNe = document.getElementById('lang-ne');
 
-    <a href="controller/" class="mobile-cta">On your phone? Open Blade Controller &rarr;</a>
+    function applyLang(lang) {
+      const safe = lang === 'ne' ? 'ne' : 'en';
+      localStorage.setItem(LANG_KEY, safe);
+      document.documentElement.lang = safe;
+      btnEn.classList.toggle('active', safe === 'en');
+      btnNe.classList.toggle('active', safe === 'ne');
+      document.querySelectorAll('[data-en]').forEach((el) => {
+        el.textContent = el.getAttribute(safe === 'ne' ? 'data-ne' : 'data-en');
+      });
+    }
 
-    <div class="qr-wrap">
-      <div id="qrcode" class="qr-box"></div>
-    </div>
-
-    <div class="room-meta">
-      <div class="room-row">
-        <span class="room-lbl">ROOM</span>
-        <code id="room-code" class="room-code">------</code>
-        <button id="btn-new-room" class="mini-btn" type="button">New</button>
-      </div>
-      <div class="room-row">
-        <input id="controller-url-input" class="url-input" type="text" readonly aria-label="Controller URL">
-        <button id="btn-copy-url" class="mini-btn" type="button">Copy</button>
-      </div>
-    </div>
-
-    <p id="qr-footer" class="qr-footer">Waiting for phone blade…</p>
-  </aside>
-
-  <script type="module" src="game.js?v=27"></script>
+    btnEn.addEventListener('click', () => applyLang('en'));
+    btnNe.addEventListener('click', () => applyLang('ne'));
+    applyLang(localStorage.getItem(LANG_KEY) || 'en');
+  </script>
 </body>
 
 </html>

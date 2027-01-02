@@ -1396,8 +1396,9 @@ function generateRoomId() {
 
 function buildControllerUrl(roomId) {
   const path = window.location.pathname;
-  const baseDir = path.endsWith('/') ? path : (path.endsWith('.html') ? path.slice(0, path.lastIndexOf('/') + 1) : `${path}/`);
-  return `${window.location.origin}${baseDir}controller/?room=${encodeURIComponent(roomId)}`;
+  const gamesRoot = path.replace(/\/fruit(\/index\.html|\/)?$/, '/');
+  const root = gamesRoot.endsWith('/') ? gamesRoot : `${gamesRoot}/`;
+  return `${window.location.origin}${root}controller/?room=${encodeURIComponent(roomId)}&mode=fruit`;
 }
 
 function renderQrCode(url) {

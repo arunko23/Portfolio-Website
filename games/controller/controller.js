@@ -64,6 +64,18 @@ const flashOverlay = document.getElementById('flash-overlay');
 const statusMsg = document.getElementById('status-msg');
 const btnStart = document.getElementById('btn-start');
 const btnRecenter = document.getElementById('btn-recenter');
+const btnServe = document.getElementById('btn-serve');
+const tipEl = document.querySelector('.tip');
+
+const urlParamsInit = new URLSearchParams(window.location.search);
+const isTennisMode = (urlParamsInit.get('mode') === 'tennis') || ((urlParamsInit.get('room') || '').toUpperCase().startsWith('LT-'));
+if (isTennisMode) {
+  document.body.classList.add('mode-tennis');
+  document.title = 'Phone Racket — Grand Lawn Tennis';
+  btnServe.hidden = false;
+  if (tipEl) tipEl.innerHTML = 'Hold like a tennis racket facing the court &amp; tap <strong>Recenter</strong>.';
+  if (roomInput) roomInput.placeholder = 'LT-AB12';
+}
 
 const isLocal = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
 if (!window.isSecureContext && !isLocal) httpsWarning.hidden = false;
@@ -111,12 +123,16 @@ function handleHostMessage(data) {
   }
   if (data.type === 'hit') {
     if (typeof data.score === 'number') scoreValEl.textContent = String(data.score);
+    else if (typeof data.scoreText === 'string') scoreValEl.textContent = data.scoreText;
     vibrate(Math.round(25 + Math.min(1, data.intensity || 0.6) * 40));
     flashOverlay.classList.remove('bomb');
     flashOverlay.classList.add('hit');
-    bladeHint.textContent = 'SLICE!';
+    bladeHint.textContent = isTennisMode ? 'SMASH!' : 'SLICE!';
     setTimeout(() => flashOverlay.classList.remove('hit'), 120);
     setTimeout(() => { if (sensorsRunning) bladeHint.textContent = 'READY'; }, 280);
+  } else if (data.type === 'score') {
+    if (typeof data.scoreText === 'string') scoreValEl.textContent = data.scoreText;
+    vibrate(data.won ? [35, 35, 60] : 80);
   } else if (data.type === 'bomb') {
     vibrate([120, 40, 180]);
     flashOverlay.classList.remove('hit');
@@ -178,8 +194,9 @@ function onHostConnected(viaRelay = false) {
   retryBar.hidden = true;
   setConnState('connected', viaRelay ? 'Connected · Relay' : 'Connected · P2P');
   btnRecenter.disabled = false;
+  if (isTennisMode) btnServe.disabled = false;
   statusMsg.innerHTML = sensorsRunning
-    ? 'Live! Slice fruits, dodge the firecrackers!'
+    ? (isTennisMode ? 'Live! Swing like a racket — tilt for spin & aim!' : 'Live! Slice fruits, dodge the firecrackers!')
     : 'Paired! Tap <strong>Start</strong> to unlock motion sensors.';
   if (sensorsRunning) sendCtrl({ type: 'sensor_ready' });
   vibrate([20, 30, 20]);
@@ -187,7 +204,7 @@ function onHostConnected(viaRelay = false) {
 
 function normalizeRoomCode(raw) {
   const clean = (raw || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
-  if (/^[A-Z0-9]{4}$/.test(clean)) return `NM-${clean}`;
+  if (/^[A-Z0-9]{4}$/.test(clean)) return `${isTennisMode ? 'LT' : 'NM'}-${clean}`;
   return clean;
 }
 
@@ -459,6 +476,7 @@ btnStart.addEventListener('click', async () => {
 });
 
 btnRecenter.addEventListener('click', doRecenter);
+btnServe.addEventListener('click', () => { sendCtrl({ type: 'serve' }); vibrate(25); });
 btnRetry.addEventListener('click', () => currentRoom ? connectToRoom(currentRoom) : (manualJoin.hidden = false));
 btnChangeRoom.addEventListener('click', () => { clearConnectTimer(); manualJoin.hidden = false; retryBar.hidden = true; roomInput.focus(); });
 btnJoin.addEventListener('click', () => connectToRoom(roomInput.value));

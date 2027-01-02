@@ -173,35 +173,35 @@ const sound = {
     }
     return this.ctx;
   },
-  slice(combo = 1) {
+  slice(combo = 1, sliceTier = 0) {
     const ctx = this.ensure();
     if (!ctx || !this.noiseBuf) return;
     const t = ctx.currentTime;
-    // Crisp metallic blade snick
+    // Ultra-crisp "sat-sat!" fast chef knife snick
     const n = ctx.createBufferSource();
     n.buffer = this.noiseBuf;
     const f = ctx.createBiquadFilter();
     f.type = 'highpass';
-    f.frequency.setValueAtTime(2200 + Math.min(1200, combo * 160), t);
+    f.frequency.setValueAtTime(2600 + sliceTier * 700 + Math.min(1400, combo * 140), t);
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0.16, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+    g.gain.setValueAtTime(0.18, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
     n.connect(f).connect(g).connect(ctx.destination);
     n.start(t);
-    n.stop(t + 0.1);
+    n.stop(t + 0.062);
 
-    // Rising playful chime pitch for combos
+    // Tight rising pitch pop for rapid consecutive slices
     const osc = ctx.createOscillator();
     const og = ctx.createGain();
     osc.type = 'triangle';
-    const base = 420 + Math.min(6, combo) * 65;
+    const base = 520 + sliceTier * 130 + Math.min(8, combo) * 55;
     osc.frequency.setValueAtTime(base, t);
-    osc.frequency.exponentialRampToValueAtTime(base * 1.45, t + 0.075);
-    og.gain.setValueAtTime(0.085, t);
-    og.gain.exponentialRampToValueAtTime(0.001, t + 0.095);
+    osc.frequency.exponentialRampToValueAtTime(base * 1.55, t + 0.048);
+    og.gain.setValueAtTime(0.09, t);
+    og.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
     osc.connect(og).connect(ctx.destination);
     osc.start(t);
-    osc.stop(t + 0.1);
+    osc.stop(t + 0.065);
   },
   splash() {
     const ctx = this.ensure();
@@ -787,9 +787,27 @@ const fcFuseGeo = new THREE.CylinderGeometry(0.022, 0.022, 0.22, 6);
 const sparkSphereGeo = new THREE.SphereGeometry(0.06, 6, 6);
 
 /* ── Active Entities & Lightweight Particle Pools ── */
-const activeItems = [];  // fruits & firecrackers
-const slicedHalves = []; // cut fruit halves
-const particles = [];    // juice drops, bomb sparks, sky fireworks!
+const activeItems = [];  // fruits, sliceable halves/quarters & firecrackers
+const slicedHalves = []; // final tiny non-sliceable juice chunks
+const slashLines = [];   // crisp white-cyan cut-line flash streaks!
+
+const slashLineGeo = new THREE.PlaneGeometry(1.55, 0.085);
+function spawnSlashLine(pos, cutAngle, isFinal = false) {
+  const m = new THREE.Mesh(
+    slashLineGeo,
+    new THREE.MeshBasicMaterial({
+      color: isFinal ? 0xfff1d6 : 0x67e8f9,
+      transparent: true,
+      opacity: 0.96,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    })
+  );
+  m.position.set(pos.x, pos.y, pos.z + 0.55);
+  m.rotation.z = cutAngle;
+  scene.add(m);
+  slashLines.push({ mesh: m, life: 0.14, maxLife: 0.14 });
+}
 
 const dropGeo = new THREE.SphereGeometry(0.065, 6, 6);
 const SPARK_POOL = 110;
@@ -914,14 +932,15 @@ function spawnWave() {
   }
 }
 
-function createFruitHalf(def, sign, cutAngle) {
+function createFruitHalf(def, sign, cutAngle, scale = 1.0) {
   const g = new THREE.Group();
+  const r = def.radius * scale;
   const dome = new THREE.Mesh(hemiTopGeo, def.outerMat);
-  dome.scale.setScalar(def.radius);
+  dome.scale.setScalar(r);
   g.add(dome);
   const cap = new THREE.Mesh(capGeo, def.innerMat);
   cap.rotation.x = Math.PI / 2;
-  cap.scale.setScalar(def.radius);
+  cap.scale.setScalar(r);
   g.add(cap);
   g.rotation.z = cutAngle + (sign > 0 ? 0 : Math.PI);
   return g;
@@ -983,6 +1002,8 @@ function clearEntities() {
   activeItems.length = 0;
   for (const h of slicedHalves) scene.remove(h.mesh);
   slicedHalves.length = 0;
+  for (const s of slashLines) scene.remove(s.mesh);
+  slashLines.length = 0;
 }
 
 function startGame(mode) {
@@ -1062,9 +1083,11 @@ function checkSlices(dt) {
 
   const cutAngle = Math.atan2(_slashDir.y, _slashDir.x);
 
+  const nowCheck = performance.now();
   for (let i = activeItems.length - 1; i >= 0; i--) {
     const it = activeItems[i];
     if (it.sliced) continue;
+    if (it.canSliceAt && nowCheck < it.canSliceAt) continue;
     const p = it.mesh.position;
 
     // Swept check across 5 interpolated blade positions between prev frame & current frame
@@ -1093,41 +1116,81 @@ function checkSlices(dt) {
         spawnJuiceSplash(p, COLORS.orange, 22);
         spawnJuiceSplash(p, COLORS.pink, 14);
         game.shake = 0.28;
-        game.hitStop = 0.07;
+        game.hitStop = 0.06;
         triggerFlash('boom');
         sendToPhone({ type: 'bomb' });
         game.comboCount = 0;
         loseLife('Boom! Firecracker!');
       } else {
-        // Slice into two halves separating along the swing angle!
+        // Multi-slice "sat-sat" progression: whole (0) -> 2 halves (1) -> 4 wedges (2) -> juicy burst!
         const def = it.def;
-        const h1 = createFruitHalf(def, 1, cutAngle);
-        const h2 = createFruitHalf(def, -1, cutAngle);
-        h1.position.copy(p);
-        h2.position.copy(p);
-        scene.add(h1, h2);
-        const perpX = -Math.sin(cutAngle) * 2.1;
-        const perpY = Math.cos(cutAngle) * 2.1;
-        slicedHalves.push(
-          { mesh: h1, vel: new THREE.Vector3(it.vel.x * 0.4 + perpX, Math.max(1.4, it.vel.y * 0.35 + perpY), 0.2), spin: 6.0 },
-          { mesh: h2, vel: new THREE.Vector3(it.vel.x * 0.4 - perpX, Math.max(1.4, it.vel.y * 0.35 - perpY), -0.2), spin: -6.0 }
-        );
-        spawnJuiceSplash(p, def.juiceHex, 18);
-        game.hitStop = 0.042; // crisp short slow-down impact feel!
+        const tier = it.tier || 0;
+        const isFinal = tier >= 2;
+        spawnSlashLine(p, cutAngle, isFinal);
+        game.hitStop = 0.016; // ultra-snappy micro-impact (never sluggish!)
+
+        if (tier < 2) {
+          const nextTier = tier + 1;
+          const nextScale = nextTier === 1 ? 0.88 : 0.68;
+          const h1 = createFruitHalf(def, 1, cutAngle, nextScale);
+          const h2 = createFruitHalf(def, -1, cutAngle, nextScale);
+          // Stay close together with a slight upward pop so you can slash again "sat-sat-sat"!
+          const nudgeX = -Math.sin(cutAngle) * (nextTier === 1 ? 0.16 : 0.22);
+          const nudgeY = Math.cos(cutAngle) * (nextTier === 1 ? 0.16 : 0.22);
+          h1.position.set(p.x + nudgeX, p.y + nudgeY, p.z);
+          h2.position.set(p.x - nudgeX, p.y - nudgeY, p.z);
+          scene.add(h1, h2);
+
+          const sep = nextTier === 1 ? 0.88 : 1.15;
+          const popUp = Math.max(2.6, it.vel.y * 0.45 + 1.8);
+          const nowT = performance.now();
+          activeItems.push(
+            {
+              type: 'piece', tier: nextTier, def, mesh: h1,
+              radius: def.radius * nextScale + 0.16,
+              vel: new THREE.Vector3(it.vel.x * 0.45 + (-Math.sin(cutAngle) * sep), popUp, 0.1),
+              spin: new THREE.Vector3(1.5, 1.0, 4.2),
+              sliced: false, canSliceAt: nowT + 135
+            },
+            {
+              type: 'piece', tier: nextTier, def, mesh: h2,
+              radius: def.radius * nextScale + 0.16,
+              vel: new THREE.Vector3(it.vel.x * 0.45 + (Math.sin(cutAngle) * sep), popUp - 0.15, -0.1),
+              spin: new THREE.Vector3(-1.5, -1.0, -4.2),
+              sliced: false, canSliceAt: nowT + 135
+            }
+          );
+          spawnJuiceSplash(p, def.juiceHex, nextTier === 1 ? 12 : 16);
+        } else {
+          // Final crisp slice bursts into juicy flying chunks & splash!
+          const c1 = createFruitHalf(def, 1, cutAngle, 0.46);
+          const c2 = createFruitHalf(def, -1, cutAngle, 0.46);
+          c1.position.copy(p);
+          c2.position.copy(p);
+          scene.add(c1, c2);
+          const px = -Math.sin(cutAngle) * 2.2;
+          const py = Math.cos(cutAngle) * 2.2;
+          slicedHalves.push(
+            { mesh: c1, vel: new THREE.Vector3(it.vel.x * 0.35 + px, 1.8 + py, 0.25), spin: 9.0 },
+            { mesh: c2, vel: new THREE.Vector3(it.vel.x * 0.35 - px, 1.8 - py, -0.25), spin: -9.0 }
+          );
+          spawnJuiceSplash(p, def.juiceHex, 22);
+        }
 
         game.comboCount += 1;
-        game.comboTimer = 0.65;
+        game.comboTimer = 0.72;
         if (game.comboCount > game.maxCombo) game.maxCombo = game.comboCount;
 
-        const pts = game.comboCount >= 3 ? 1 + game.comboCount : 1;
+        const basePts = tier === 0 ? 1 : (tier === 1 ? 1 : 2);
+        const pts = game.comboCount >= 3 ? basePts + Math.min(5, game.comboCount - 1) : basePts;
         game.score += pts;
         scoreValEl.textContent = String(game.score);
-        sound.slice(game.comboCount);
+        sound.slice(game.comboCount, tier);
         sound.splash();
-        sendToPhone({ type: 'hit', intensity: Math.min(1, 0.45 + game.comboCount * 0.12), score: game.score });
+        sendToPhone({ type: 'hit', intensity: Math.min(1, 0.4 + tier * 0.2 + game.comboCount * 0.08), score: game.score });
 
         if (game.comboCount >= 3) {
-          showComboPop(`COMBO ${game.comboCount}x! +${pts}`);
+          showComboPop(`SAT-SAT ${game.comboCount}x! +${pts}`);
           triggerFlash('combo');
           spawnFireworkBurst(game.comboCount);
         }
@@ -1612,11 +1675,11 @@ function animate(now) {
     _prevTipW.copy(_tipW);
   }
 
-  // Sword stays anchored at bottom counter; applies newest reading every frame with light smoothing
-  swordRoot.position.x = THREE.MathUtils.lerp(swordRoot.position.x, phone.liveOffsetX, Math.min(1, rawDt * 24));
-  swordRoot.position.y = THREE.MathUtils.lerp(swordRoot.position.y, SWORD_BASE_Y + phone.liveOffsetY, Math.min(1, rawDt * 22));
+  // Ultra-snappy zero-drag blade tracking (direct newest reading, light smoothing only!)
+  swordRoot.position.x = THREE.MathUtils.lerp(swordRoot.position.x, phone.liveOffsetX, Math.min(1, rawDt * 38));
+  swordRoot.position.y = THREE.MathUtils.lerp(swordRoot.position.y, SWORD_BASE_Y + phone.liveOffsetY, Math.min(1, rawDt * 36));
   const ang = swordTilt.quaternion.angleTo(phone.targetQuat);
-  swordTilt.quaternion.slerp(phone.targetQuat, Math.min(1, rawDt * (ang > 0.18 ? 42 : 24)));
+  swordTilt.quaternion.slerp(phone.targetQuat, Math.min(1, rawDt * (ang > 0.14 ? 62 : 34)));
 
   updateSwordTrail(phone.liveSwingEnergy);
 
@@ -1678,7 +1741,21 @@ function animate(now) {
     }
   }
 
-  // Update cut fruit halves
+  // Update crisp slash-line streaks
+  for (let i = slashLines.length - 1; i >= 0; i--) {
+    const s = slashLines[i];
+    s.life -= rawDt;
+    if (s.life <= 0) {
+      scene.remove(s.mesh);
+      slashLines.splice(i, 1);
+      continue;
+    }
+    const ratio = s.life / s.maxLife;
+    s.mesh.material.opacity = ratio;
+    s.mesh.scale.set(1 + (1 - ratio) * 0.45, Math.max(0.15, ratio), 1);
+  }
+
+  // Update cut fruit chunks (final burst)
   for (let i = slicedHalves.length - 1; i >= 0; i--) {
     const h = slicedHalves[i];
     h.vel.y -= 10.5 * dt;

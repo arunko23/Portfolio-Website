@@ -953,6 +953,9 @@ const match = {
   bouncedOpp: false,
   timer: 0,
   cooldown: 0,
+  simTime: 0,
+  playerPlan: null, // exact predicted contact { x, y, z, tHit }
+  lastShotKmh: 0,
   youSwing: 0,
   swingDir: 1, // +1 forehand whip, -1 backhand whip
   swingArcAlpha: 0,
@@ -990,6 +993,7 @@ function prepareServe(server) {
   match.server = server;
   match.phase = server === 'you' ? 'serve_you' : 'serve_cpu';
   match.rally = 0; match.bouncedOpp = false; match.lastHitter = null;
+  match.playerPlan = null;
   match.timer = server === 'cpu' ? 1.15 : 0;
   ball.vel.set(0, 0, 0);
   sayCommentary(server === 'you' ? 'serveYou' : 'serveCpu');
@@ -1057,22 +1061,47 @@ function launchShot(fromZ, toX, toZ, speedZ, fromY = 1.35) {
   if (yNet < minNet) vy += (minNet - yNet) / Math.max(0.15, tNet);
   const vx = (toX - ball.pos.x) / tF;
   ball.vel.set(vx, vy, fromZ > 0 ? -speedZ : speedZ);
+  match.lastShotKmh = Math.round(Math.hypot(vx, vy, ball.vel.z) * 3.6);
 }
 
-function triggerPlayerServe(energy = 0.72) {
+/* ── Forward Ball Contact Prediction (original impl inspired by doncebay/tennis-training, MIT) ── */
+function predictPlayerHit() {
+  const dtStep = 1 / 120;
+  let x = ball.pos.x, y = ball.pos.y, z = ball.pos.z;
+  let vx = ball.vel.x, vy = ball.vel.y, vz = ball.vel.z;
+  let bounced = match.bouncedOpp;
+  for (let i = 1; i <= 120 * 3; i++) {
+    const prevY = y;
+    vy += GRAVITY * dtStep;
+    x += vx * dtStep; y += vy * dtStep; z += vz * dtStep;
+    if (prevY >= BALL_R && y <= BALL_R && vy < 0) {
+      y = BALL_R; vy = Math.abs(vy) * 0.80;
+      if (z > 0) bounced = true;
+    }
+    if (bounced && vz > 0 && ((z >= PLAYER_Z - 0.2 && y >= 0.55 && y <= 1.75) || z >= PLAYER_Z + 0.9)) {
+      return { x, y, z, tHit: match.simTime + i * dtStep };
+    }
+    if (z > COURT_HALF_L + 4.5) return null;
+  }
+  return null;
+}
+
+function triggerPlayerServe(energy = 0.72, dir = 1) {
   unlockSpeech();
   if (match.phase !== 'serve_you') return;
-  const p01 = THREE.MathUtils.clamp(energy, 0.4, 1.0);
+  const p01 = THREE.MathUtils.clamp(energy, 0.25, 1.0);
   const aimX = THREE.MathUtils.clamp(-phone.aimX * 4.5, -3.5, 3.5);
-  const spd = THREE.MathUtils.lerp(15.2, 22.0, p01);
+  const spd = THREE.MathUtils.lerp(15.0, 23.5, p01);
   ball.pos.set(playerRacketRoot.position.x, 2.2, PLAYER_Z - 0.4);
-  launchShot(ball.pos.z, aimX, -4.6 - p01 * 2.2, spd, 2.2);
+  launchShot(ball.pos.z, aimX, -4.6 - p01 * 2.4, spd, 2.2);
   match.phase = 'rally'; match.lastHitter = 'you'; match.bouncedOpp = false;
+  match.playerPlan = null;
   match.cooldown = 0.25; match.rally = 1;
-  match.youSwing = 1.0; match.swingArcAlpha = 0.95; match.swingDir = playerRacketRoot.position.x >= 0 ? 1 : -1;
-  match.camPunch = 0.22;
+  match.youSwing = 1.0; match.swingArcAlpha = 0.95; match.swingDir = dir;
+  match.camPunch = 0.24 * p01;
   sound.hit(p01); sendToPhone({ type: 'hit', intensity: p01 });
-  spawnClayDust(ball.pos.x, ball.pos.y, ball.pos.z, 5, 0xfef08a);
+  spawnClayDust(ball.pos.x, ball.pos.y, ball.pos.z, 6, 0xfef08a);
+  showCallout(`${lang === 'ne' ? 'सर्भिस' : 'SERVE'} · ${Math.round(p01 * 100)}% · ${match.lastShotKmh} km/h`, 950);
   if (p01 > 0.78) sayCommentary('smash');
   updateScoreUI();
 }
@@ -1083,17 +1112,20 @@ function triggerCpuServe() {
   launchShot(ball.pos.z, (Math.random() - 0.5) * 4.2, 5.2, d.returnSpd, 2.1);
   match.phase = 'rally'; match.lastHitter = 'cpu'; match.bouncedOpp = false;
   match.cooldown = 0.25; match.rally = 1; match.cpuSwing = 1;
+  match.playerPlan = predictPlayerHit();
   sound.hit(0.6); updateScoreUI();
 }
 
-/* ── Phone Motion (Direct 1:1 Position + Tilt + Crisp Swing Detection!) ── */
+/* ── Phone Motion: Direct 1:1 Gyro + Peak-Tracking Swing & Power ── */
+const SWING_THRESHOLD_DEG = 260; // deg/s to start tracking a real swing
+const gyroSwing = { active: false, peakW: 0, peakLin: 0, startAt: 0, lastFireAt: 0, rate: { x: 0, y: 0, z: 0 } };
 const phone = {
   connected: false, useMouse: false, hasOrient: false,
   packetsThisSec: 0, lastPacketAt: 0, lastSeq: -1,
   oneWayMs: null, rttMs: null,
   rawQ: new THREE.Quaternion(), yawInv: new THREE.Quaternion(), gripInv: new THREE.Quaternion(),
   targetQ: new THREE.Quaternion(), aimX: 0, aimY: 0, prevAimX: 0, swing: 0,
-  lastSwingAt: 0,
+  lastSwingAt: 0, lastSwingPower: 0.65, lastSwingDir: 1, lastSwingSrc: 'phone',
   mouseX: 0, mouseY: 0, mouseSpeed: 0, prevMX: 0, prevMT: 0
 };
 const _euler = new THREE.Euler();
@@ -1102,6 +1134,7 @@ const _qS = new THREE.Quaternion();
 const _zVec = new THREE.Vector3(0, 0, 1);
 const _yVec = new THREE.Vector3(0, 1, 0);
 const _fwd = new THREE.Vector3(0, 0, -1);
+const _wVec = new THREE.Vector3();
 
 function recenter() {
   unlockSpeech();
@@ -1113,15 +1146,68 @@ function recenter() {
   showCallout(lang === 'ne' ? 'र‍्याकेट रिसेन्टर!' : 'Racket Recentered!', 800);
 }
 
-function registerSwing(energy) {
+/* Executes a timed player return when swinging during a rally */
+function executeTimedReturn(power, dir, source = 'phone') {
+  const plan = match.playerPlan;
+  if (!plan || match.phase !== 'rally' || match.lastHitter !== 'cpu' || match.cooldown > 0) return false;
+  const lag = source === 'phone' ? 0.04 : 0; // wireless phone lag compensation
+  const delta = (match.simTime - plan.tHit) - lag;
+
+  // Outside generous contact window -> clear timing feedback!
+  if (delta < -0.44) {
+    if (delta > -0.9) showCallout(lang === 'ne' ? 'धेरै छिटो!' : 'TOO EARLY', 650);
+    return false;
+  }
+  if (delta > 0.22) {
+    showCallout(lang === 'ne' ? 'धेरै ढिलो!' : 'TOO LATE', 650);
+    return false;
+  }
+
+  // Timing grade & Wii-Sports cross-court/down-the-line aiming
+  const perfect = Math.abs(delta + 0.02) < 0.095;
+  const timingAim = THREE.MathUtils.clamp(delta / 0.28, -1, 1); // <0 early, >0 late
+  const baseAim = -phone.aimX * 3.0 + dir * timingAim * 2.6;
+  const targetX = THREE.MathUtils.clamp(baseAim, -3.85, 3.85);
+  const p01 = THREE.MathUtils.clamp(power, 0.2, 1.0);
+  const speedZ = THREE.MathUtils.lerp(13.2, 21.8, p01) + (perfect ? 3.2 : 0);
+
+  launchShot(ball.pos.z, targetX, -(4.8 + p01 * 3.0), speedZ, Math.max(1.0, ball.pos.y));
+  match.lastHitter = 'you'; match.bouncedOpp = false; match.cooldown = 0.30; match.rally++;
+  match.playerPlan = null;
+  match.youSwing = 1.0; match.swingArcAlpha = 1.0; match.swingDir = dir;
+  match.camPunch = (perfect ? 0.32 : 0.20) * p01;
+  sound.hit(p01); sendToPhone({ type: 'hit', intensity: p01 });
+  spawnClayDust(ball.pos.x, ball.pos.y, ball.pos.z, perfect ? 10 : 7, perfect ? 0xa3e635 : 0xfef08a);
+
+  const shotKind = dir >= 0 ? (lang === 'ne' ? 'फोरह्यान्ड' : 'FOREHAND') : (lang === 'ne' ? 'ब्याकह्यान्ड' : 'BACKHAND');
+  const grade = perfect
+    ? (lang === 'ne' ? 'परफेक्ट!' : 'PERFECT!')
+    : delta < -0.095 ? (lang === 'ne' ? 'छिटो' : 'EARLY') : (lang === 'ne' ? 'ढिलो' : 'LATE');
+  showCallout(`${grade} · ${shotKind} ${Math.round(p01 * 100)}% · ${match.lastShotKmh} km/h`, 900);
+
+  if (perfect || p01 > 0.78) sayCommentary('smash');
+  else if (match.rally >= 4 && match.rally % 2 === 0) sayCommentary('rally');
+  updateScoreUI();
+  return true;
+}
+
+function registerSwing(energy, dir = null, source = 'phone') {
   const now = performance.now();
+  const p01 = THREE.MathUtils.clamp(energy, 0.18, 1.0);
+  const swingDir = dir !== null ? dir : (playerRacketRoot.position.x >= 0 ? 1 : -1);
   phone.lastSwingAt = now;
+  phone.lastSwingPower = p01;
+  phone.lastSwingDir = swingDir;
+  phone.lastSwingSrc = source;
+  phone.swing = Math.max(phone.swing, p01);
   match.youSwing = 1.0;
   match.swingArcAlpha = 0.95;
-  match.swingDir = playerRacketRoot.position.x >= 0 ? 1 : -1;
-  sound.whoosh(THREE.MathUtils.clamp(energy, 0.35, 1.0));
+  match.swingDir = swingDir;
+  sound.whoosh(p01);
   if (match.phase === 'serve_you') {
-    triggerPlayerServe(energy);
+    triggerPlayerServe(p01, swingDir);
+  } else if (match.phase === 'rally' && match.lastHitter === 'cpu') {
+    executeTimedReturn(p01, swingDir, source);
   }
 }
 
@@ -1131,7 +1217,6 @@ function processMotion(pkt) {
     phone.lastSeq = pkt.seq;
   }
   const now = performance.now();
-  const dtS = Math.max(0.012, (now - (phone.lastPacketAt || now)) / 1000);
   phone.lastPacketAt = now;
   phone.packetsThisSec += 1;
 
@@ -1146,13 +1231,41 @@ function processMotion(pkt) {
     phone.aimX = THREE.MathUtils.clamp(_fwd.x * 1.15, -0.95, 0.95);
     phone.aimY = THREE.MathUtils.clamp(_fwd.y, -0.45, 0.65);
   }
-  const lin = Math.hypot(pkt.ax || 0, pkt.ay || 0, pkt.az || 0);
-  const rot = Math.hypot(pkt.rx || 0, pkt.ry || 0, pkt.rz || 0);
-  const aimVel = Math.abs(phone.aimX - phone.prevAimX) / dtS;
-  const e = THREE.MathUtils.clamp(Math.max(lin / 12, rot / 280, aimVel / 3.2), 0, 1.35);
-  phone.swing = Math.max(e, phone.swing * 0.84);
-  if (e > 0.22 && now - phone.lastSwingAt > 200) {
-    registerSwing(e);
+
+  // Peak-tracking gyro swing detector (fires at true peak angular speed = contact moment!)
+  const rx = pkt.rx || 0, ry = pkt.ry || 0, rz = pkt.rz || 0;
+  const w = Math.hypot(rx, ry, rz); // deg/s
+  const lin = Math.hypot(pkt.ax || 0, pkt.ay || 0, pkt.az || 0); // m/s^2
+  const instMeter = THREE.MathUtils.clamp(Math.max(w / 1200, lin / 18), 0, 1.0);
+  phone.swing = Math.max(instMeter, phone.swing * 0.86);
+
+  if (!gyroSwing.active) {
+    if ((w > SWING_THRESHOLD_DEG || lin > 11.5) && now - gyroSwing.lastFireAt > 300) {
+      gyroSwing.active = true;
+      gyroSwing.peakW = w;
+      gyroSwing.peakLin = lin;
+      gyroSwing.startAt = now;
+      gyroSwing.rate.x = rx; gyroSwing.rate.y = ry; gyroSwing.rate.z = -rz;
+    }
+    return;
+  }
+  if (w > gyroSwing.peakW) {
+    gyroSwing.peakW = w;
+    gyroSwing.rate.x = rx; gyroSwing.rate.y = ry; gyroSwing.rate.z = -rz;
+  }
+  if (lin > gyroSwing.peakLin) gyroSwing.peakLin = lin;
+
+  // Fire when angular speed drops to 78% of peak OR after 135 ms cap
+  if (w < gyroSwing.peakW * 0.78 || now - gyroSwing.startAt > 135) {
+    const pGyro = (gyroSwing.peakW - SWING_THRESHOLD_DEG * 0.8) / 1000;
+    const pAcc = (gyroSwing.peakLin - 7.5) / 18;
+    const power = THREE.MathUtils.clamp(Math.max(pGyro, pAcc), 0.18, 1.0);
+    // Rotate peak gyro rate into world frame: +Y spin = right-to-left (forehand)
+    _wVec.set(gyroSwing.rate.x, gyroSwing.rate.y, gyroSwing.rate.z).applyQuaternion(phone.rawQ);
+    const dir = Math.abs(_wVec.y) > 25 ? Math.sign(_wVec.y) : (playerRacketRoot.position.x >= 0 ? 1 : -1);
+    gyroSwing.active = false;
+    gyroSwing.lastFireAt = now;
+    registerSwing(power, dir, 'phone');
   }
 }
 
@@ -1314,8 +1427,10 @@ function animate(now) {
 
   if (match.cooldown > 0) match.cooldown -= dt;
   if (match.camPunch > 0) match.camPunch = Math.max(0, match.camPunch - dt * 2.2);
+  match.simTime += dt;
 
   let ballInSwingZone = false;
+  let inPerfectWindow = false;
 
   if (match.phase === 'serve_you') {
     ball.pos.set(playerRacketRoot.position.x + 0.35, 1.85 + Math.sin(now * 0.005) * 0.14, PLAYER_Z - 0.65);
@@ -1366,22 +1481,20 @@ function animate(now) {
       }
     }
 
-    // REAL SWING-ONLY Player Hit Detection (NO auto-hit when you don't swing!)
+    // REAL SWING-ONLY Player Hit Detection using exact predicted contact timing (zero auto-hit!)
     if (match.lastHitter === 'cpu' && ball.vel.z > 0 && match.cooldown <= 0) {
-      ballInSwingZone = ball.pos.z >= PLAYER_Z - 3.0 && ball.pos.z <= PLAYER_Z + 1.6;
-      const recentlySwung = (now - phone.lastSwingAt) <= 350;
-      const closeEnoughX = Math.abs(ball.pos.x - playerRacketRoot.position.x) <= 3.6;
-      if (ballInSwingZone && recentlySwung && closeEnoughX) {
-        const p01 = THREE.MathUtils.clamp(Math.max(phone.swing, 0.48), 0.45, 1.0);
-        const aimX = THREE.MathUtils.clamp(-phone.aimX * 4.9 + (ball.pos.x * 0.18), -3.8, 3.8);
-        launchShot(ball.pos.z, aimX, -4.6 - p01 * 2.8, THREE.MathUtils.lerp(13.8, 21.4, p01), Math.max(1.0, ball.pos.y));
-        match.lastHitter = 'you'; match.bouncedOpp = false; match.cooldown = 0.32; match.rally++;
-        match.youSwing = 1.0; match.swingArcAlpha = 1.0; match.camPunch = 0.25 * p01;
-        sound.hit(p01); sendToPhone({ type: 'hit', intensity: p01 });
-        spawnClayDust(ball.pos.x, ball.pos.y, ball.pos.z, 8, 0xfef08a);
-        if (p01 > 0.76) sayCommentary('smash');
-        else if (match.rally >= 4 && match.rally % 2 === 0) sayCommentary('rally');
-        updateScoreUI();
+      if (!match.playerPlan) match.playerPlan = predictPlayerHit();
+      if (match.playerPlan) {
+        const dtHit = match.simTime - match.playerPlan.tHit;
+        ballInSwingZone = dtHit >= -0.36 && dtHit <= 0.18;
+        inPerfectWindow = Math.abs(dtHit + 0.02) < 0.095;
+      } else {
+        ballInSwingZone = ball.pos.z >= PLAYER_Z - 3.0 && ball.pos.z <= PLAYER_Z + 1.6;
+      }
+      // Also allow a buffered slightly-early swing inside the window to connect cleanly on arrival
+      const recentlySwung = (now - phone.lastSwingAt) <= 180;
+      if (ballInSwingZone && recentlySwung && Math.abs(ball.pos.x - playerRacketRoot.position.x) <= 4.3) {
+        executeTimedReturn(phone.lastSwingPower, phone.lastSwingDir, phone.lastSwingSrc);
       }
     }
 
@@ -1393,6 +1506,7 @@ function animate(now) {
         const tx = miss ? (Math.random() < 0.5 ? -5.2 : 5.2) : (Math.random() * 2 - 1) * d.spread;
         launchShot(ball.pos.z, tx, 4.8 + Math.random() * 2.2, d.returnSpd, Math.max(1.0, ball.pos.y));
         match.lastHitter = 'cpu'; match.bouncedOpp = false; match.cooldown = 0.32; match.rally++; match.cpuSwing = 1;
+        match.playerPlan = predictPlayerHit();
         sound.hit(0.6); updateScoreUI();
       }
     }
@@ -1453,7 +1567,8 @@ function animate(now) {
     swingArcMat.opacity = 0;
   }
 
-  readyRing.material.opacity = ballInSwingZone ? (0.34 + Math.sin(now * 0.025) * 0.16) : 0;
+  readyRing.material.color.setHex(inPerfectWindow ? 0x4ade80 : 0xfacc15);
+  readyRing.material.opacity = ballInSwingZone ? (inPerfectWindow ? 0.55 : 0.26) : 0;
 
   // CPU articulated human movement & swing
   const cpuTargetX = match.phase === 'rally' && ball.vel.z < 0

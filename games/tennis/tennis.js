@@ -992,7 +992,6 @@ const match = {
   lastShotKmh: 0,
   youSwing: 0,
   swingDir: 1, // +1 forehand whip, -1 backhand whip
-  swingStyle: 'forehand', // 'forehand' | 'backhand' | 'underhand'
   swingArcAlpha: 0,
   cpuSwing: 0,
   camPunch: 0,
@@ -1157,20 +1156,16 @@ function triggerCpuServe() {
   sound.hit(0.6); updateScoreUI();
 }
 
-/* ── Phone Motion: Direct 1:1 Gyro + Natural Forehand / Backhand / Underhand ── */
-const SWING_THRESHOLD_DEG = 185; // lower so left-side backhands & smooth underhands register naturally!
-const gyroSwing = {
-  active: false, peakW: 0, peakLin: 0, peakUpLin: 0, startAt: 0, lastFireAt: 0,
-  preSwingX: 0, // remembers where you lined up right BEFORE wrist whip rotated phone!
-  rate: { x: 0, y: 0, z: 0 }
-};
+/* ── Phone Motion: Direct 1:1 Gyro + Peak-Tracking Swing & Power ── */
+const SWING_THRESHOLD_DEG = 260; // deg/s to start tracking a real swing
+const gyroSwing = { active: false, peakW: 0, peakLin: 0, startAt: 0, lastFireAt: 0, rate: { x: 0, y: 0, z: 0 } };
 const phone = {
   connected: false, useMouse: false, hasOrient: false,
   packetsThisSec: 0, lastPacketAt: 0, lastSeq: -1,
   oneWayMs: null, rttMs: null,
   rawQ: new THREE.Quaternion(), yawInv: new THREE.Quaternion(), gripInv: new THREE.Quaternion(),
   targetQ: new THREE.Quaternion(), aimX: 0, aimY: 0, prevAimX: 0, swing: 0,
-  lastSwingAt: 0, lastSwingPower: 0.65, lastSwingDir: 1, lastSwingStyle: 'forehand', lastSwingSrc: 'phone',
+  lastSwingAt: 0, lastSwingPower: 0.65, lastSwingDir: 1, lastSwingSrc: 'phone',
   mouseX: 0, mouseY: 0, mouseSpeed: 0, prevMX: 0, prevMT: 0
 };
 const _euler = new THREE.Euler();
@@ -1193,22 +1188,20 @@ function recenter() {
   showCallout(lang === 'ne' ? 'र‍्याकेट रिसेन्टर!' : 'Racket Recentered!', 800);
 }
 
-const RACKET_REACH_X = 2.15; // Natural arm reach — fair on left-side backhands & underhands, still rejects far swings!
+const RACKET_REACH_X = 1.65; // Honest lateral hit reach (meters) — must actually line up with the ball!
 
 /* Executes a timed player return ONLY when lined up with the ball AND inside the swing window */
-function executeTimedReturn(power, dir, source = 'phone', style = 'forehand') {
+function executeTimedReturn(power, dir, source = 'phone') {
   const plan = match.playerPlan;
   if (!plan || match.phase !== 'rally' || match.lastHitter !== 'cpu' || match.cooldown > 0) return false;
   const lag = source === 'phone' ? 0.04 : 0; // wireless phone lag compensation
   const delta = (match.simTime - plan.tHit) - lag;
 
-  // Check BOTH current racket X AND pre-swing X so a natural backhand/underhand wrist turn never causes a false miss!
+  // Must actually move your racket near the ball — no hitting from across the court!
   const ballNowOrPlanX = Math.abs(delta) < 0.25 ? ball.pos.x : plan.x;
-  const curDistX = Math.abs(ballNowOrPlanX - playerRacketRoot.position.x);
-  const preDistX = source === 'phone' ? Math.abs(ballNowOrPlanX - gyroSwing.preSwingX) : curDistX;
-  const distX = Math.min(curDistX, preDistX);
+  const distX = Math.abs(ballNowOrPlanX - playerRacketRoot.position.x);
   if (distX > RACKET_REACH_X) {
-    if (delta > -0.45 && delta < 0.24) {
+    if (delta > -0.45 && delta < 0.22) {
       const sideHint = ballNowOrPlanX > playerRacketRoot.position.x
         ? (lang === 'ne' ? 'दायाँ सर्नुहोस्!' : 'MOVE RIGHT!')
         : (lang === 'ne' ? 'बायाँ सर्नुहोस्!' : 'MOVE LEFT!');
@@ -1218,63 +1211,50 @@ function executeTimedReturn(power, dir, source = 'phone', style = 'forehand') {
   }
 
   // Outside timing window -> clear timing feedback (never teleports random swings!)
-  const earlyLimit = style === 'underhand' ? -0.38 : -0.34;
-  if (delta < earlyLimit) {
-    if (delta > -0.78) showCallout(lang === 'ne' ? 'धेरै छिटो!' : 'TOO EARLY', 600);
+  if (delta < -0.32) {
+    if (delta > -0.75) showCallout(lang === 'ne' ? 'धेरै छिटो!' : 'TOO EARLY', 600);
     return false;
   }
-  if (delta > 0.22) {
+  if (delta > 0.18) {
     showCallout(lang === 'ne' ? 'धेरै ढिलो!' : 'TOO LATE', 600);
     return false;
   }
 
   // Timing grade & Wii-Sports cross-court/down-the-line aiming
-  const perfect = Math.abs(delta + 0.02) < 0.095;
+  const perfect = Math.abs(delta + 0.02) < 0.085;
   const timingAim = THREE.MathUtils.clamp(delta / 0.24, -1, 1); // <0 early, >0 late
-  const baseAim = phone.aimX * 2.8 + dir * timingAim * 2.2;
+  const baseAim = phone.aimX * 3.0 + dir * timingAim * 2.4;
   const targetX = THREE.MathUtils.clamp(baseAim, -3.85, 3.85);
-  const p01 = THREE.MathUtils.clamp(power, 0.22, 1.0);
-  const sweetPower = Math.pow(p01, 0.82);
-
-  // Underhand scoops naturally loft smoothly over the net with cozy topspin arc; FH/BH drive hard & low!
-  const isUnder = style === 'underhand';
-  const speedZ = isUnder
-    ? THREE.MathUtils.lerp(13.8, 22.0, sweetPower) + (perfect ? 2.4 : 0)
-    : THREE.MathUtils.lerp(15.6, 30.2, sweetPower) + (perfect ? 4.0 : 0);
-  const netClearance = isUnder
-    ? THREE.MathUtils.lerp(0.95, 0.58, sweetPower)
-    : THREE.MathUtils.lerp(0.44, 0.20, sweetPower);
-  const targetZ = isUnder ? -(3.8 + p01 * 3.2) : -(5.2 + p01 * 3.4);
+  const p01 = THREE.MathUtils.clamp(power, 0.2, 1.0);
+  const sweetPower = Math.pow(p01, 0.82); // generous explosive punch on fast swings!
+  const speedZ = THREE.MathUtils.lerp(15.2, 30.0, sweetPower) + (perfect ? 4.2 : 0);
+  const netClearance = THREE.MathUtils.lerp(0.42, 0.20, sweetPower);
 
   // Subtle contact snap within your actual racket reach so ball visually hits the strings cleanly!
   const contactX = THREE.MathUtils.lerp(playerRacketRoot.position.x, ball.pos.x, 0.65);
-  const contactY = THREE.MathUtils.clamp(ball.pos.y, 0.90, 2.35);
+  const contactY = THREE.MathUtils.clamp(ball.pos.y, 0.95, 2.35);
   const contactZ = PLAYER_Z - 0.15;
   playerRacketRoot.position.set(contactX, contactY - 1.38, PLAYER_Z + 0.15);
   ball.pos.set(contactX, contactY, contactZ);
 
-  launchShot(ball.pos.z, targetX, targetZ, speedZ, contactY, netClearance);
-  match.lastHitter = 'you'; match.bouncedOpp = false; match.cooldown = 0.28; match.rally++;
+  launchShot(ball.pos.z, targetX, -(5.2 + p01 * 3.4), speedZ, contactY, netClearance);
+  match.lastHitter = 'you'; match.bouncedOpp = false; match.cooldown = 0.30; match.rally++;
   match.playerPlan = null;
   // Jump straight to CONTACT frame (tSw=0.28) so the racket visibly SLAPS & FOLLOWS THROUGH!
-  match.youSwing = 0.72; match.swingArcAlpha = 1.0; match.swingDir = dir; match.swingStyle = style;
+  match.youSwing = 0.72; match.swingArcAlpha = 1.0; match.swingDir = dir;
   match.hitStop = perfect ? 0.036 : 0.024;
   match.impactFlash = 1.0; match.ballSquash = 1.0;
   ballTrailPower = Math.min(1, p01 + (perfect ? 0.25 : 0));
   ballTrailHist.forEach((v) => v.copy(ball.pos));
-  match.camPunch = (perfect ? 0.36 : 0.22) * p01;
+  match.camPunch = (perfect ? 0.38 : 0.24) * p01;
   sound.hit(perfect ? Math.min(1, p01 + 0.18) : p01);
   sendToPhone({ type: 'hit', intensity: p01 });
-  spawnClayDust(contactX, contactY, contactZ, perfect ? 12 : 8, isUnder ? 0x38bdf8 : (perfect ? 0x4ade80 : 0xfef08a));
+  spawnClayDust(contactX, contactY, contactZ, perfect ? 12 : 8, perfect ? 0x4ade80 : 0xfef08a);
 
-  const shotKind = isUnder
-    ? (lang === 'ne' ? 'अन्डरह्यान्ड' : 'UNDERHAND')
-    : style === 'backhand'
-      ? (lang === 'ne' ? 'ब्याकह्यान्ड' : 'BACKHAND')
-      : (lang === 'ne' ? 'फोरह्यान्ड' : 'FOREHAND');
+  const shotKind = dir >= 0 ? (lang === 'ne' ? 'फोरह्यान्ड' : 'FOREHAND') : (lang === 'ne' ? 'ब्याकह्यान्ड' : 'BACKHAND');
   const grade = perfect
     ? (lang === 'ne' ? 'स्वीट हिट!' : 'SWEET HIT!')
-    : delta < -0.095 ? (lang === 'ne' ? 'छिटो' : 'EARLY') : (lang === 'ne' ? 'ढिलो' : 'LATE');
+    : delta < -0.085 ? (lang === 'ne' ? 'छिटो' : 'EARLY') : (lang === 'ne' ? 'ढिलो' : 'LATE');
   showCallout(`${grade} · ${shotKind} ${Math.round(p01 * 100)}% · ${match.lastShotKmh} km/h`, 950);
 
   if (perfect || p01 > 0.78) sayCommentary('smash');
@@ -1283,26 +1263,23 @@ function executeTimedReturn(power, dir, source = 'phone', style = 'forehand') {
   return true;
 }
 
-function registerSwing(energy, dir = null, source = 'phone', style = null) {
+function registerSwing(energy, dir = null, source = 'phone') {
   const now = performance.now();
-  const p01 = THREE.MathUtils.clamp(energy, 0.22, 1.0);
+  const p01 = THREE.MathUtils.clamp(energy, 0.18, 1.0);
   const swingDir = dir !== null ? dir : (playerRacketRoot.position.x >= 0 ? 1 : -1);
-  const swingStyle = style || (swingDir >= 0 ? 'forehand' : 'backhand');
   phone.lastSwingAt = now;
   phone.lastSwingPower = p01;
   phone.lastSwingDir = swingDir;
-  phone.lastSwingStyle = swingStyle;
   phone.lastSwingSrc = source;
   phone.swing = Math.max(phone.swing, p01);
   match.youSwing = 1.0;
   match.swingArcAlpha = 0.95;
   match.swingDir = swingDir;
-  match.swingStyle = swingStyle;
   sound.whoosh(p01);
   if (match.phase === 'serve_you') {
     triggerPlayerServe(p01, swingDir);
   } else if (match.phase === 'rally' && match.lastHitter === 'cpu') {
-    executeTimedReturn(p01, swingDir, source, swingStyle);
+    executeTimedReturn(p01, swingDir, source);
   }
 }
 
@@ -1328,22 +1305,19 @@ function processMotion(pkt) {
     phone.aimY = THREE.MathUtils.clamp(_fwd.y, -0.45, 0.65);
   }
 
-  // Peak-tracking gyro + accel swing detector (handles FOREHAND, BACKHAND & UNDERHAND scoops!)
+  // Peak-tracking gyro swing detector (fires at true peak angular speed = contact moment!)
   const rx = pkt.rx || 0, ry = pkt.ry || 0, rz = pkt.rz || 0;
   const w = Math.hypot(rx, ry, rz); // deg/s
   const lin = Math.hypot(pkt.ax || 0, pkt.ay || 0, pkt.az || 0); // m/s^2
-  const upLin = Math.max(0, (pkt.ay || 0), (pkt.az || 0) * 0.8);
-  const instMeter = THREE.MathUtils.clamp(Math.max(w / 1000, lin / 15), 0, 1.0);
+  const instMeter = THREE.MathUtils.clamp(Math.max(w / 1200, lin / 18), 0, 1.0);
   phone.swing = Math.max(instMeter, phone.swing * 0.86);
 
   if (!gyroSwing.active) {
-    if ((w > SWING_THRESHOLD_DEG || lin > 9.0) && now - gyroSwing.lastFireAt > 220) {
+    if ((w > SWING_THRESHOLD_DEG || lin > 11.5) && now - gyroSwing.lastFireAt > 300) {
       gyroSwing.active = true;
       gyroSwing.peakW = w;
       gyroSwing.peakLin = lin;
-      gyroSwing.peakUpLin = upLin;
       gyroSwing.startAt = now;
-      gyroSwing.preSwingX = playerRacketRoot.position.x;
       gyroSwing.rate.x = rx; gyroSwing.rate.y = ry; gyroSwing.rate.z = -rz;
     }
     return;
@@ -1353,31 +1327,18 @@ function processMotion(pkt) {
     gyroSwing.rate.x = rx; gyroSwing.rate.y = ry; gyroSwing.rate.z = -rz;
   }
   if (lin > gyroSwing.peakLin) gyroSwing.peakLin = lin;
-  if (upLin > gyroSwing.peakUpLin) gyroSwing.peakUpLin = upLin;
 
-  // Allow up to 180 ms so smooth underhand scoops & left-side backhands reach full peak power!
-  if (w < gyroSwing.peakW * 0.76 || now - gyroSwing.startAt > 180) {
-    const pGyro = (gyroSwing.peakW - 150) / 860;
-    const pAcc = (gyroSwing.peakLin - 6.0) / 14;
-    const power = THREE.MathUtils.clamp(Math.max(pGyro, pAcc), 0.22, 1.0);
-
-    // Transform peak gyro rate into world frame (X=pitch up, Y=yaw across body)
+  // Fire when angular speed drops to 78% of peak OR after 135 ms cap
+  if (w < gyroSwing.peakW * 0.78 || now - gyroSwing.startAt > 135) {
+    const pGyro = (gyroSwing.peakW - SWING_THRESHOLD_DEG * 0.8) / 1000;
+    const pAcc = (gyroSwing.peakLin - 7.5) / 18;
+    const power = THREE.MathUtils.clamp(Math.max(pGyro, pAcc), 0.18, 1.0);
+    // Rotate peak gyro rate into world frame: +Y spin = right-to-left (forehand)
     _wVec.set(gyroSwing.rate.x, gyroSwing.rate.y, gyroSwing.rate.z).applyQuaternion(phone.rawQ);
-    const isUnderhand = (_wVec.x > 65 && Math.abs(_wVec.x) > Math.abs(_wVec.y) * 0.72)
-      || (gyroSwing.peakUpLin > 8.5 && Math.abs(_wVec.y) < 160);
-    let dir = Math.abs(_wVec.y) > 22 ? Math.sign(_wVec.y) : (gyroSwing.preSwingX >= 0 ? 1 : -1);
-    let style = 'forehand';
-    if (isUnderhand) {
-      style = 'underhand';
-      dir = gyroSwing.preSwingX >= 0 ? 1 : -1;
-    } else if (dir < 0 || (gyroSwing.preSwingX < -0.55 && _wVec.y < 140)) {
-      style = 'backhand';
-      dir = -1;
-    }
-
+    const dir = Math.abs(_wVec.y) > 25 ? Math.sign(_wVec.y) : (playerRacketRoot.position.x >= 0 ? 1 : -1);
     gyroSwing.active = false;
     gyroSwing.lastFireAt = now;
-    registerSwing(power, dir, 'phone', style);
+    registerSwing(power, dir, 'phone');
   }
 }
 
@@ -1616,7 +1577,7 @@ function animate(now) {
       // Tight 85 ms buffer only — random early air swings do NOT magically hit the ball later!
       const recentlySwung = (now - phone.lastSwingAt) <= 85;
       if (ballInSwingZone && recentlySwung) {
-        executeTimedReturn(phone.lastSwingPower, phone.lastSwingDir, phone.lastSwingSrc, phone.lastSwingStyle);
+        executeTimedReturn(phone.lastSwingPower, phone.lastSwingDir, phone.lastSwingSrc);
       }
     }
 
@@ -1649,67 +1610,46 @@ function animate(now) {
   floorMarker.position.x = playerRacketRoot.position.x;
   floorMarker.material.color.setHex(inPerfectWindow ? 0x4ade80 : (ballInSwingZone ? 0xfacc15 : 0x38bdf8));
 
-  // Smooth natural swing animation tailored per shot (FOREHAND / BACKHAND / UNDERHAND scoop!)
+  // Athletic, clearly readable 0.48s 3-phase whip swing + sweeping follow-through!
   if (match.youSwing > 0 && !inHitStop) match.youSwing = Math.max(0, match.youSwing - dt * 2.1);
   const tSw = 1 - match.youSwing; // 0 (windup) -> 0.28 (CONTACT) -> 1.0 (end follow-through)
-  let swingRotY = 0, swingRotZ = 0, swingRotX = 0, swingLungeZ = 0, swingLiftY = 0;
+  let swingRotY = 0, swingRotZ = 0, swingRotX = 0, swingLungeZ = 0;
   if (match.youSwing > 0) {
-    if (match.swingStyle === 'underhand') {
-      // Smooth low-to-high upward underhand scoop (zero awkward sideways twist!)
-      if (tSw < 0.22) {
-        const k = tSw / 0.22;
-        swingRotX = 0.55 * k;
-        swingLiftY = -0.35 * k;
-        swingLungeZ = 0.18 * k;
-      } else if (tSw < 0.52) {
-        const k = (tSw - 0.22) / 0.30;
-        const s = Math.sin(k * Math.PI * 0.5);
-        swingRotX = 0.55 - 1.75 * s;
-        swingLiftY = -0.35 + 1.05 * s;
-        swingLungeZ = 0.18 - 1.15 * s;
-      } else {
-        const ease = Math.pow(1 - (tSw - 0.52) / 0.48, 1.35);
-        swingRotX = -1.20 * ease;
-        swingLiftY = 0.70 * ease;
-        swingLungeZ = -0.97 * ease;
-      }
+    const dir = match.swingDir;
+    if (tSw < 0.22) {
+      // Crisp wind-up pull back
+      const k = tSw / 0.22;
+      swingRotY = dir * -0.75 * k;
+      swingRotZ = dir * -0.32 * k;
+      swingLungeZ = 0.28 * k;
+    } else if (tSw < 0.48) {
+      // Explosive snap straight across the ball!
+      const k = (tSw - 0.22) / 0.26;
+      swingRotY = dir * (-0.75 + 2.45 * k);
+      swingRotZ = dir * (-0.32 + 1.45 * k);
+      swingRotX = -0.62 * Math.sin(k * Math.PI);
+      swingLungeZ = 0.28 - 1.55 * k;
     } else {
-      const dir = match.swingDir;
-      if (tSw < 0.22) {
-        const k = tSw / 0.22;
-        swingRotY = dir * -0.68 * k;
-        swingRotZ = dir * -0.26 * k;
-        swingLungeZ = 0.24 * k;
-      } else if (tSw < 0.48) {
-        const k = (tSw - 0.22) / 0.26;
-        const s = Math.sin(k * Math.PI * 0.5);
-        swingRotY = dir * (-0.68 + 2.18 * s);
-        swingRotZ = dir * (-0.26 + 1.26 * s);
-        swingRotX = -0.45 * Math.sin(k * Math.PI);
-        swingLungeZ = 0.24 - 1.42 * s;
-      } else {
-        const ease = Math.pow(1 - (tSw - 0.48) / 0.52, 1.35);
-        swingRotY = dir * 1.50 * ease;
-        swingRotZ = dir * 1.00 * ease;
-        swingRotX = -0.18 * ease;
-        swingLungeZ = -1.18 * ease;
-      }
+      // Big sweeping follow-through holding across the opposite shoulder, then smooth relax
+      const k = (tSw - 0.48) / 0.52;
+      const ease = Math.pow(1 - k, 1.35);
+      swingRotY = dir * 1.70 * ease;
+      swingRotZ = dir * 1.13 * ease;
+      swingRotX = -0.22 * ease;
+      swingLungeZ = -1.27 * ease;
     }
   }
   playerRacketSwingPivot.rotation.set(swingRotX, swingRotY, swingRotZ);
-  playerRacketSwingPivot.position.y = swingLiftY;
   playerRacketRoot.position.z = PLAYER_Z + 0.35 + swingLungeZ;
-  // Blend raw phone rotation softly during the swing so wrist whip never double-twists the racket!
-  const tiltRate = match.youSwing > 0 ? 6 : 28;
-  playerRacketTilt.quaternion.slerp(phone.targetQ, Math.min(1, dt * tiltRate));
+  playerRacketTilt.quaternion.slerp(phone.targetQ, Math.min(1, dt * 36));
   stringImpactFlash.material.opacity = match.impactFlash * 0.85;
   stringImpactFlash.scale.set(0.86 * (1 + (1 - match.impactFlash) * 0.45), 1.18 * (1 + (1 - match.impactFlash) * 0.45), 1);
 
   if (match.swingArcAlpha > 0) {
     match.swingArcAlpha = Math.max(0, match.swingArcAlpha - dt * 2.5);
-    swingArcMat.color.setHex(match.swingStyle === 'underhand' ? 0x38bdf8 : (ballTrailPower > 0.72 ? 0x4ade80 : 0xfef08a));
+    swingArcMat.color.setHex(ballTrailPower > 0.72 ? 0x4ade80 : 0xfef08a);
     swingArcMat.opacity = match.swingArcAlpha * 0.90;
-    swingArcMesh.rotation.z = match.swingStyle === 'underhand' ? (-0.2 + tSw * 0.8) : (match.swingDir * (tSw * 2.2 - 0.85));
+    swingArcMesh.rotation.z = match.swingDir * (tSw * 2.2 - 0.85);
     swingArcMesh.scale.setScalar(0.92 + tSw * 0.42);
   } else {
     swingArcMat.opacity = 0;

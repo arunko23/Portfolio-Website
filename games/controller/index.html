@@ -5,21 +5,20 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="theme-color" content="#0b1120">
-  <title>Phone Bat Controller — Table Tennis</title>
+  <meta name="theme-color" content="#fef3c7">
+  <title>Phone Sword — Blade Orchard</title>
   <link rel="icon" type="image/svg+xml" href="../../favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800;900&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="controller.css?v=5">
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Inter:wght@600;700;800&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="controller.css?v=10">
   <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 
 <body>
   <div class="flash-overlay" id="flash-overlay" aria-hidden="true"></div>
 
-  <main class="controller-shell">
-    <!-- Header -->
+  <main class="shell">
     <header class="top-bar">
       <div class="conn-pill" id="conn-pill" data-state="connecting">
         <span class="conn-dot"></span>
@@ -31,59 +30,54 @@
       </div>
     </header>
 
-    <!-- HTTPS Warning (shown only on non-HTTPS non-localhost) -->
     <div id="https-warning" class="warn-banner" hidden>
-      Motion sensors require <strong>HTTPS</strong>. Open this page via an HTTPS URL (e.g. Netlify or Cloudflare Pages).
+      Motion sensors require <strong>HTTPS</strong>. Open this page via an HTTPS link.
     </div>
 
-    <!-- Manual Room Join (shown if URL has no ?room=... or connection fails) -->
     <section id="manual-join" class="manual-join" hidden>
       <label for="room-input">Enter Room Code shown on laptop</label>
       <div class="manual-row">
-        <input id="room-input" type="text" placeholder="TT-AB12" autocapitalize="characters" autocomplete="off">
+        <input id="room-input" type="text" placeholder="SW-AB12" autocapitalize="characters" autocomplete="off">
         <button id="btn-join" type="button">Join</button>
       </div>
     </section>
 
-    <!-- Retry / Troubleshoot Bar (shown when pairing times out or fails) -->
     <div id="retry-bar" class="retry-bar" hidden>
-      <span id="retry-tip">Still connecting? Make sure the laptop page is open and try Safari/Chrome.</span>
+      <span id="retry-tip">Could not connect. Keep the laptop tab open and tap Retry.</span>
       <div class="retry-actions">
         <button id="btn-retry" type="button" class="retry-btn">Retry</button>
         <button id="btn-change-room" type="button" class="retry-btn secondary">Change Room</button>
       </div>
     </div>
 
-    <!-- Live Score Strip -->
-    <section class="score-strip" aria-live="polite">
-      <div class="score-box">
-        <span class="s-lbl">CPU</span>
-        <span class="s-num" id="score-cpu">0</span>
+    <!-- Live Rate & Tilt Strip -->
+    <section class="info-strip">
+      <div class="info-box">
+        <span class="info-lbl">RATE</span>
+        <span class="info-val" id="rate-hz">0 Hz</span>
       </div>
-      <div class="rate-box">
-        <span class="rate-hz" id="rate-hz">0 Hz</span>
-        <span class="rate-lbl" id="sensor-state">Sensors Off</span>
+      <div class="info-box center">
+        <span class="info-lbl">SENSORS</span>
+        <span class="info-val" id="sensor-state">Off</span>
       </div>
-      <div class="score-box player">
-        <span class="s-lbl">YOU</span>
-        <span class="s-num" id="score-player">0</span>
+      <div class="info-box">
+        <span class="info-lbl">TILT</span>
+        <span class="info-val" id="angle-readout">0° / 0°</span>
       </div>
     </section>
 
-    <!-- Live Visual Bat Preview -->
-    <section class="bat-stage" aria-label="Virtual bat preview">
-      <div class="bat-preview" id="bat-preview">
-        <div class="bat-blade">
-          <div class="bat-shine"></div>
-          <span class="bat-hint" id="bat-hint">HOLD &amp; SWING</span>
-        </div>
-        <div class="bat-handle"></div>
+    <!-- Live Sword Preview -->
+    <section class="sword-stage" aria-label="Virtual sword preview">
+      <div class="sword-preview" id="sword-preview">
+        <div class="katana-blade"></div>
+        <div class="katana-guard"></div>
+        <div class="katana-handle"></div>
       </div>
 
-      <div class="swing-meter-wrap">
-        <div class="swing-meter-labels">
+      <div class="swing-wrap">
+        <div class="swing-labels">
           <span>SWING POWER</span>
-          <span id="angle-readout">0° / 0°</span>
+          <span id="sword-hint">READY</span>
         </div>
         <div class="swing-track">
           <div class="swing-fill" id="swing-fill"></div>
@@ -91,13 +85,11 @@
       </div>
     </section>
 
-    <!-- Status Message -->
     <p id="status-msg" class="status-msg">
       Tap <strong>Start</strong> to enable motion sensors on your phone.
     </p>
 
-    <!-- Big Thumb-Friendly Controls -->
-    <section class="controls-grid">
+    <section class="controls">
       <button id="btn-start" class="btn btn-start" type="button">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
           <polygon points="6 4 20 12 6 20 6 4"></polygon>
@@ -105,31 +97,21 @@
         <span id="btn-start-label">Start</span>
       </button>
 
-      <div class="controls-row">
-        <button id="btn-recenter" class="btn btn-secondary" type="button" disabled>
-          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="3"></circle>
-            <path d="M12 2v4M12 18v4M2 12h4M18 12h4"></path>
-          </svg>
-          <span>Recenter</span>
-        </button>
-
-        <button id="btn-serve" class="btn btn-serve" type="button" disabled>
-          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="8"></circle>
-            <path d="M8 12h8"></path>
-          </svg>
-          <span>Serve</span>
-        </button>
-      </div>
+      <button id="btn-recenter" class="btn btn-recenter" type="button" disabled>
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M12 2v4M12 18v4M2 12h4M18 12h4"></path>
+        </svg>
+        <span>Recenter</span>
+      </button>
     </section>
 
-    <footer class="tip-footer">
-      Hold upright like a bat, face the laptop screen, tap <strong>Recenter</strong>.
+    <footer class="tip">
+      Hold like a sword handle pointing at the laptop, then tap <strong>Recenter</strong>.
     </footer>
   </main>
 
-  <script src="controller.js?v=6"></script>
+  <script src="controller.js?v=10"></script>
 </body>
 
 </html>

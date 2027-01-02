@@ -1125,7 +1125,7 @@ function triggerPlayerServe(energy = 0.72, dir = 1) {
   if (match.phase !== 'serve_you') return;
   const p01 = THREE.MathUtils.clamp(energy, 0.25, 1.0);
   const sweetCurve = Math.pow(p01, 0.85);
-  const aimX = THREE.MathUtils.clamp(-phone.aimX * 4.5, -3.5, 3.5);
+  const aimX = THREE.MathUtils.clamp(phone.aimX * 4.5, -3.5, 3.5);
   const spd = THREE.MathUtils.lerp(17.0, 31.5, sweetCurve);
   // Snap serve ball right onto the racket's face for crisp visual contact!
   ball.pos.set(playerRacketRoot.position.x, 1.95, PLAYER_Z - 0.15);
@@ -1179,42 +1179,59 @@ const _wVec = new THREE.Vector3();
 function recenter() {
   unlockSpeech();
   if (phone.hasOrient) {
+    // Gravity-aligned yaw-only calibration: keeps phone left/right & tilt strictly 1:1!
     _fwd.set(0, 0, -1).applyQuaternion(phone.rawQ);
+    if (Math.hypot(_fwd.x, _fwd.z) < 0.45) _fwd.set(0, -1, 0).applyQuaternion(phone.rawQ);
     phone.yawInv.setFromAxisAngle(_yVec, -Math.atan2(-_fwd.x, -_fwd.z));
-    phone.gripInv.copy(phone.yawInv).multiply(phone.rawQ).invert();
+    phone.gripInv.identity();
   }
   showCallout(lang === 'ne' ? 'र‍्याकेट रिसेन्टर!' : 'Racket Recentered!', 800);
 }
 
-/* Executes a timed player return when swinging during a rally */
+const RACKET_REACH_X = 1.65; // Honest lateral hit reach (meters) — must actually line up with the ball!
+
+/* Executes a timed player return ONLY when lined up with the ball AND inside the swing window */
 function executeTimedReturn(power, dir, source = 'phone') {
   const plan = match.playerPlan;
   if (!plan || match.phase !== 'rally' || match.lastHitter !== 'cpu' || match.cooldown > 0) return false;
   const lag = source === 'phone' ? 0.04 : 0; // wireless phone lag compensation
   const delta = (match.simTime - plan.tHit) - lag;
 
-  // Outside generous contact window -> clear timing feedback!
-  if (delta < -0.44) {
-    if (delta > -0.9) showCallout(lang === 'ne' ? 'धेरै छिटो!' : 'TOO EARLY', 650);
+  // Must actually move your racket near the ball — no hitting from across the court!
+  const ballNowOrPlanX = Math.abs(delta) < 0.25 ? ball.pos.x : plan.x;
+  const distX = Math.abs(ballNowOrPlanX - playerRacketRoot.position.x);
+  if (distX > RACKET_REACH_X) {
+    if (delta > -0.45 && delta < 0.22) {
+      const sideHint = ballNowOrPlanX > playerRacketRoot.position.x
+        ? (lang === 'ne' ? 'दायाँ सर्नुहोस्!' : 'MOVE RIGHT!')
+        : (lang === 'ne' ? 'बायाँ सर्नुहोस्!' : 'MOVE LEFT!');
+      showCallout(sideHint, 650);
+    }
     return false;
   }
-  if (delta > 0.22) {
-    showCallout(lang === 'ne' ? 'धेरै ढिलो!' : 'TOO LATE', 650);
+
+  // Outside timing window -> clear timing feedback (never teleports random swings!)
+  if (delta < -0.32) {
+    if (delta > -0.75) showCallout(lang === 'ne' ? 'धेरै छिटो!' : 'TOO EARLY', 600);
+    return false;
+  }
+  if (delta > 0.18) {
+    showCallout(lang === 'ne' ? 'धेरै ढिलो!' : 'TOO LATE', 600);
     return false;
   }
 
   // Timing grade & Wii-Sports cross-court/down-the-line aiming
-  const perfect = Math.abs(delta + 0.02) < 0.095;
-  const timingAim = THREE.MathUtils.clamp(delta / 0.28, -1, 1); // <0 early, >0 late
-  const baseAim = -phone.aimX * 3.0 + dir * timingAim * 2.6;
+  const perfect = Math.abs(delta + 0.02) < 0.085;
+  const timingAim = THREE.MathUtils.clamp(delta / 0.24, -1, 1); // <0 early, >0 late
+  const baseAim = phone.aimX * 3.0 + dir * timingAim * 2.4;
   const targetX = THREE.MathUtils.clamp(baseAim, -3.85, 3.85);
   const p01 = THREE.MathUtils.clamp(power, 0.2, 1.0);
   const sweetPower = Math.pow(p01, 0.82); // generous explosive punch on fast swings!
   const speedZ = THREE.MathUtils.lerp(15.2, 30.0, sweetPower) + (perfect ? 4.2 : 0);
   const netClearance = THREE.MathUtils.lerp(0.42, 0.20, sweetPower);
 
-  // SNAP racket and ball together RIGHT AT THE STRING BED so you visibly see the hit!
-  const contactX = THREE.MathUtils.clamp(ball.pos.x, -4.3, 4.3);
+  // Subtle contact snap within your actual racket reach so ball visually hits the strings cleanly!
+  const contactX = THREE.MathUtils.lerp(playerRacketRoot.position.x, ball.pos.x, 0.65);
   const contactY = THREE.MathUtils.clamp(ball.pos.y, 0.95, 2.35);
   const contactZ = PLAYER_Z - 0.15;
   playerRacketRoot.position.set(contactX, contactY - 1.38, PLAYER_Z + 0.15);
@@ -1237,7 +1254,7 @@ function executeTimedReturn(power, dir, source = 'phone') {
   const shotKind = dir >= 0 ? (lang === 'ne' ? 'फोरह्यान्ड' : 'FOREHAND') : (lang === 'ne' ? 'ब्याकह्यान्ड' : 'BACKHAND');
   const grade = perfect
     ? (lang === 'ne' ? 'स्वीट हिट!' : 'SWEET HIT!')
-    : delta < -0.095 ? (lang === 'ne' ? 'छिटो' : 'EARLY') : (lang === 'ne' ? 'ढिलो' : 'LATE');
+    : delta < -0.085 ? (lang === 'ne' ? 'छिटो' : 'EARLY') : (lang === 'ne' ? 'ढिलो' : 'LATE');
   showCallout(`${grade} · ${shotKind} ${Math.round(p01 * 100)}% · ${match.lastShotKmh} km/h`, 950);
 
   if (perfect || p01 > 0.78) sayCommentary('smash');
@@ -1280,10 +1297,11 @@ function processMotion(pkt) {
     phone.rawQ.setFromEuler(_euler).multiply(_q1);
     if (pkt.so) { _qS.setFromAxisAngle(_zVec, -THREE.MathUtils.degToRad(pkt.so)); phone.rawQ.multiply(_qS); }
     if (!phone.hasOrient) { phone.hasOrient = true; recenter(); }
-    phone.targetQ.copy(phone.yawInv).multiply(phone.rawQ).multiply(phone.gripInv).normalize();
+    phone.targetQ.copy(phone.yawInv).multiply(phone.rawQ).normalize();
     _fwd.set(0, 0, -1).applyQuaternion(phone.targetQ);
     phone.prevAimX = phone.aimX;
-    phone.aimX = THREE.MathUtils.clamp(_fwd.x * 1.15, -0.95, 0.95);
+    // POSITIVE sign proven mathematically: turning phone RIGHT (+fwd.x) -> racket moves RIGHT (+X)!
+    phone.aimX = THREE.MathUtils.clamp(_fwd.x * 1.35, -1.0, 1.0);
     phone.aimY = THREE.MathUtils.clamp(_fwd.y, -0.45, 0.65);
   }
 
@@ -1439,7 +1457,8 @@ window.addEventListener('mousemove', (e) => {
   const spd = Math.abs(nx - phone.prevMX) / Math.max(0.01, (now - phone.prevMT) / 1000);
   phone.prevMX = nx; phone.prevMT = now; phone.mouseX = nx; phone.mouseY = ny; phone.mouseSpeed = Math.min(1.2, spd * 0.35);
   if (phone.useMouse) {
-    phone.aimX = -nx * 0.92;
+    // Moving mouse RIGHT (+nx) -> positive aimX -> racket moves RIGHT (+X)
+    phone.aimX = nx * 0.95;
     phone.aimY = THREE.MathUtils.clamp(ny * 0.45, -0.35, 0.6);
     phone.targetQ.setFromEuler(new THREE.Euler(-0.16 + ny * 0.25, -nx * 0.52, -nx * 0.48, 'YXZ'));
     phone.swing = Math.max(phone.swing, phone.mouseSpeed);
@@ -1543,19 +1562,21 @@ function animate(now) {
       }
     }
 
-    // REAL SWING-ONLY Player Hit Detection using exact predicted contact timing (zero auto-hit!)
+    // STRICT REAL SWING-ONLY HIT CHECK: must be lined up laterally AND inside the timing window!
     if (match.lastHitter === 'cpu' && ball.vel.z > 0 && match.cooldown <= 0) {
       if (!match.playerPlan) match.playerPlan = predictPlayerHit();
+      const targetCheckX = match.playerPlan ? match.playerPlan.x : ball.pos.x;
+      const linedUp = Math.abs(targetCheckX - playerRacketRoot.position.x) <= RACKET_REACH_X;
       if (match.playerPlan) {
         const dtHit = match.simTime - match.playerPlan.tHit;
-        ballInSwingZone = dtHit >= -0.36 && dtHit <= 0.18;
-        inPerfectWindow = Math.abs(dtHit + 0.02) < 0.095;
+        ballInSwingZone = linedUp && dtHit >= -0.30 && dtHit <= 0.16;
+        inPerfectWindow = linedUp && Math.abs(dtHit + 0.02) < 0.085;
       } else {
-        ballInSwingZone = ball.pos.z >= PLAYER_Z - 3.0 && ball.pos.z <= PLAYER_Z + 1.6;
+        ballInSwingZone = linedUp && ball.pos.z >= PLAYER_Z - 2.6 && ball.pos.z <= PLAYER_Z + 1.2;
       }
-      // Also allow a buffered slightly-early swing inside the window to connect cleanly on arrival
-      const recentlySwung = (now - phone.lastSwingAt) <= 180;
-      if (ballInSwingZone && recentlySwung && Math.abs(ball.pos.x - playerRacketRoot.position.x) <= 4.3) {
+      // Tight 85 ms buffer only — random early air swings do NOT magically hit the ball later!
+      const recentlySwung = (now - phone.lastSwingAt) <= 85;
+      if (ballInSwingZone && recentlySwung) {
         executeTimedReturn(phone.lastSwingPower, phone.lastSwingDir, phone.lastSwingSrc);
       }
     }
@@ -1579,20 +1600,15 @@ function animate(now) {
     }
   }
 
-  // Player's racket meets the incoming ball cleanly (like Wii Sports) while your phone's gyro sets exact tilt & angle!
-  const directX = THREE.MathUtils.clamp(phone.useMouse ? phone.mouseX * 4.2 : -phone.aimX * 4.2, -4.3, 4.3);
-  let racketTargetX = directX;
-  let racketTargetY = THREE.MathUtils.clamp(0.28 + phone.aimY * 0.75, 0.05, 0.95);
-  if (match.phase === 'rally' && match.lastHitter === 'cpu' && ball.vel.z > 0 && match.playerPlan) {
-    // Automatically step toward predicted contact point so the ball hits the STRINGS, not empty air!
-    racketTargetX = THREE.MathUtils.clamp(match.playerPlan.x + (phone.useMouse ? phone.mouseX * 0.55 : -phone.aimX * 0.55), -4.2, 4.2);
-    racketTargetY = THREE.MathUtils.clamp(match.playerPlan.y - 1.38, -0.1, 0.95);
-  }
+  // Player's racket moves STRICTLY left/right with YOUR phone (zero auto-steering hijack!)
+  const racketTargetX = THREE.MathUtils.clamp(phone.useMouse ? phone.mouseX * 4.4 : phone.aimX * 4.4, -4.4, 4.4);
+  const racketTargetY = THREE.MathUtils.clamp(0.28 + phone.aimY * 0.80, 0.05, 0.95);
   if (!inHitStop) {
-    playerRacketRoot.position.x = THREE.MathUtils.lerp(playerRacketRoot.position.x, racketTargetX, Math.min(1, dt * 16));
-    playerRacketRoot.position.y = THREE.MathUtils.lerp(playerRacketRoot.position.y, racketTargetY, Math.min(1, dt * 14));
+    playerRacketRoot.position.x = THREE.MathUtils.lerp(playerRacketRoot.position.x, racketTargetX, Math.min(1, dt * 24));
+    playerRacketRoot.position.y = THREE.MathUtils.lerp(playerRacketRoot.position.y, racketTargetY, Math.min(1, dt * 20));
   }
   floorMarker.position.x = playerRacketRoot.position.x;
+  floorMarker.material.color.setHex(inPerfectWindow ? 0x4ade80 : (ballInSwingZone ? 0xfacc15 : 0x38bdf8));
 
   // Athletic, clearly readable 0.48s 3-phase whip swing + sweeping follow-through!
   if (match.youSwing > 0 && !inHitStop) match.youSwing = Math.max(0, match.youSwing - dt * 2.1);

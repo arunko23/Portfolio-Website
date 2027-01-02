@@ -473,7 +473,7 @@ function createWallBannerTex(text) {
   return t;
 }
 const backWallMat = new THREE.MeshBasicMaterial({ map: createWallBannerTex('CENTRE COURT · GRAND LAWN TENNIS') });
-const sideWallMat = new THREE.MeshBasicMaterial({ map: createWallBannerTex('WIMBLEDON ARENA · LIVE') });
+const sideWallMat = new THREE.MeshBasicMaterial({ map: createWallBannerTex('GRAND LAWN ARENA · LIVE') });
 const backWall = new THREE.Mesh(new THREE.BoxGeometry(24, 1.55, 0.4), [umpMat, umpMat, umpMat, umpMat, backWallMat, umpMat]);
 backWall.position.set(0, 0.78, -COURT_HALF_L - 4.2); scene.add(backWall);
 [-1, 1].forEach((side) => {

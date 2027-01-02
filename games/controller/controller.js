@@ -9,33 +9,25 @@ const RELAY_PUSH_MS = 75;           // emergency fallback only if P2P/TURN compl
 const WEBRTC_WAIT_MS = 12000;       // give P2P + 58ms TURN relay time before falling back
 const CONNECT_TIMEOUT_MS = 18000;
 
-const ICE_CONFIG = {
+let activeIceConfig = {
   iceCandidatePoolSize: 2,
   iceServers: [
     { urls: 'stun:stun.cloudflare.com:3478' },
-    { urls: 'stun:stun.l.google.com:19302' },
-    {
-      urls: 'turn:standard.relay.metered.ca:443',
-      username: 'openrelayproject',
-      credential: 'openrelayproject'
-    },
-    {
-      urls: 'turn:standard.relay.metered.ca:443?transport=tcp',
-      username: 'openrelayproject',
-      credential: 'openrelayproject'
-    },
-    {
-      urls: 'turns:standard.relay.metered.ca:443?transport=tcp',
-      username: 'openrelayproject',
-      credential: 'openrelayproject'
-    },
-    {
-      urls: 'turn:a.relay.metered.ca:443?transport=tcp',
-      username: 'openrelayproject',
-      credential: 'openrelayproject'
-    }
+    { urls: 'stun:stun.l.google.com:19302' }
   ]
 };
+
+async function loadIceConfig() {
+  try {
+    const r = await fetch('/turn-creds', { cache: 'no-store' });
+    if (!r.ok) return activeIceConfig;
+    const data = await r.json();
+    if (data && Array.isArray(data.iceServers) && data.iceServers.length > 0) {
+      activeIceConfig = { iceCandidatePoolSize: 2, iceServers: data.iceServers };
+    }
+  } catch {}
+  return activeIceConfig;
+}
 
 const connPill = document.getElementById('conn-pill');
 const connLabel = document.getElementById('conn-label');
@@ -261,7 +253,8 @@ async function tryCfSignal(roomId) {
   if (!data || !data.ok || !data.offer) return 'room-not-found';
 
   setConnState('connecting', '2/2 Linking P2P…');
-  const pc = new RTCPeerConnection(ICE_CONFIG);
+  await loadIceConfig();
+  const pc = new RTCPeerConnection(activeIceConfig);
   nativePc = pc;
   pc.addEventListener('datachannel', (ev) => {
     const dc = ev.channel;

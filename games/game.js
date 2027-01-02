@@ -15,33 +15,25 @@ const COLORS = {
 };
 
 const PEER_PREFIX = 'arunk-nmb-';
-const ICE_CONFIG = {
+let activeIceConfig = {
   iceCandidatePoolSize: 2,
   iceServers: [
     { urls: 'stun:stun.cloudflare.com:3478' },
-    { urls: 'stun:stun.l.google.com:19302' },
-    {
-      urls: 'turn:standard.relay.metered.ca:443',
-      username: 'openrelayproject',
-      credential: 'openrelayproject'
-    },
-    {
-      urls: 'turn:standard.relay.metered.ca:443?transport=tcp',
-      username: 'openrelayproject',
-      credential: 'openrelayproject'
-    },
-    {
-      urls: 'turns:standard.relay.metered.ca:443?transport=tcp',
-      username: 'openrelayproject',
-      credential: 'openrelayproject'
-    },
-    {
-      urls: 'turn:a.relay.metered.ca:443?transport=tcp',
-      username: 'openrelayproject',
-      credential: 'openrelayproject'
-    }
+    { urls: 'stun:stun.l.google.com:19302' }
   ]
 };
+
+async function loadIceConfig() {
+  try {
+    const r = await fetch('/turn-creds', { cache: 'no-store' });
+    if (!r.ok) return activeIceConfig;
+    const data = await r.json();
+    if (data && Array.isArray(data.iceServers) && data.iceServers.length > 0) {
+      activeIceConfig = { iceCandidatePoolSize: 2, iceServers: data.iceServers };
+    }
+  } catch {}
+  return activeIceConfig;
+}
 
 const BEST_KEYS = {
   rush60: 'nmb_best_60',
@@ -1404,7 +1396,8 @@ async function detectCfSignal() {
 
 async function startCfSignalRoom(roomId) {
   setConnUI('waiting', `Room ${roomId}…`);
-  const pc = new RTCPeerConnection(ICE_CONFIG);
+  await loadIceConfig();
+  const pc = new RTCPeerConnection(activeIceConfig);
   nativePc = pc;
   // Unordered, zero-retransmit channel for ultra-snappy 60 Hz motion (no head-of-line lag!)
   const mDc = pc.createDataChannel('motion', { ordered: false, maxRetransmits: 0 });

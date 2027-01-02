@@ -477,20 +477,21 @@ scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(cablePts), cor
 /* ============================================================================
    Original 3D Chef's Blade + Zero-Allocation Glowing Cyan Trail
    ============================================================================ */
+const SWORD_BASE_Y = -0.86; // anchored cleanly at the bottom wooden counter!
 const swordRoot = new THREE.Group();
-swordRoot.position.set(0, 0.85, 1.55);
+swordRoot.position.set(0, SWORD_BASE_Y, 1.55);
 scene.add(swordRoot);
 
 const swordTilt = new THREE.Group();
 swordRoot.add(swordTilt);
 
-// Broad chef's blade silhouette (gyuto/santoku style)
+// Broad heroic chef's blade silhouette reaching from bottom counter up past the lanterns
 const bladeShape = new THREE.Shape();
-bladeShape.moveTo(-0.10, 0.0);
-bladeShape.lineTo(0.11, 0.0);
-bladeShape.quadraticCurveTo(0.13, 0.65, 0.06, 1.38);
-bladeShape.lineTo(-0.04, 1.56);
-bladeShape.quadraticCurveTo(-0.145, 0.92, -0.10, 0.0);
+bladeShape.moveTo(-0.105, 0.0);
+bladeShape.lineTo(0.115, 0.0);
+bladeShape.quadraticCurveTo(0.14, 1.05, 0.07, 2.15);
+bladeShape.lineTo(-0.04, 2.45);
+bladeShape.quadraticCurveTo(-0.15, 1.48, -0.105, 0.0);
 
 const bladeGeo = new THREE.ExtrudeGeometry(bladeShape, {
   depth: 0.016,
@@ -512,10 +513,10 @@ swordTilt.add(new THREE.Mesh(bladeGeo, steelMat));
 
 // Glowing cyan razor edge highlight
 const razorEdge = new THREE.Mesh(
-  new THREE.BoxGeometry(0.018, 1.42, 0.028),
+  new THREE.BoxGeometry(0.018, 2.28, 0.028),
   new THREE.MeshBasicMaterial({ color: 0x67e8f9 })
 );
-razorEdge.position.set(-0.102, 0.72, 0);
+razorEdge.position.set(-0.106, 1.15, 0);
 razorEdge.rotation.z = -0.02;
 swordTilt.add(razorEdge);
 
@@ -536,14 +537,14 @@ const rivetMat = new THREE.MeshBasicMaterial({ color: COLORS.cream });
   swordTilt.add(rv);
 });
 
-const bladeTipLocal = new THREE.Vector3(-0.04, 1.56, 0);
-const bladeBaseLocal = new THREE.Vector3(0.0, 0.08, 0);
+const bladeTipLocal = new THREE.Vector3(-0.04, 2.45, 0);
+const bladeBaseLocal = new THREE.Vector3(0.0, 0.04, 0);
 
 // Zero-allocation circular ring buffer for buttery-smooth glowing cyan trail!
-const TRAIL_MAX = 22;
+const TRAIL_MAX = 20;
 const trailBuf = Array.from({ length: TRAIL_MAX }, () => ({
   tip: new THREE.Vector3(0, 1.5, 1.55),
-  base: new THREE.Vector3(0, 0.8, 1.55),
+  base: new THREE.Vector3(0, SWORD_BASE_Y, 1.55),
   energy: 0
 }));
 let trailHead = 0;
@@ -568,9 +569,11 @@ scene.add(trailMesh);
 const _tipW = new THREE.Vector3();
 const _baseW = new THREE.Vector3();
 const _prevTipW = new THREE.Vector3(0, 1.5, 1.55);
+const _prevBaseW = new THREE.Vector3(0, SWORD_BASE_Y, 1.55);
 const _currSlashPos = new THREE.Vector3();
 const _prevSlashPos = new THREE.Vector3();
 const _slashDir = new THREE.Vector2(1, 0);
+let _hasPrevBlade = false;
 
 function updateSwordTrail(swingEnergy) {
   swordRoot.updateMatrixWorld(true);
@@ -877,7 +880,7 @@ function spawnWave() {
         type: 'bomb',
         mesh: g,
         fuseTip: tip,
-        radius: 0.38,
+        radius: 0.30,
         vel: new THREE.Vector3(vx, vy, 0.12),
         spin: new THREE.Vector3((Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3),
         sliced: false
@@ -902,7 +905,7 @@ function spawnWave() {
         type: 'fruit',
         def,
         mesh: g,
-        radius: def.radius + 0.14, // generous forgiving slice radius!
+        radius: def.radius + 0.24, // generous forgiving slice radius!
         vel: new THREE.Vector3(vx, vy, 0.15),
         spin: new THREE.Vector3((Math.random() - 0.5) * 3.5, (Math.random() - 0.5) * 3.5, (Math.random() - 0.5) * 2.5),
         sliced: false
@@ -939,6 +942,7 @@ const game = {
   comboTimer: 0,
   maxCombo: 0,
   shake: 0,
+  hitStop: 0,
   best60: Number(localStorage.getItem(BEST_KEYS.rush60) || 0),
   bestEndless: Number(localStorage.getItem(BEST_KEYS.endless) || 0)
 };
@@ -1048,22 +1052,38 @@ function distPointToSeg2D(px, py, ax, ay, bx, by) {
   return Math.hypot(px - (ax + t * abx), py - (ay + t * aby));
 }
 
-function checkSlices() {
-  if (game.phase !== 'playing') return;
-  const isFast = phone.liveSwingEnergy > 0.20 || phone.mouseSpeed > 0.28;
+function checkSlices(dt) {
+  if (game.phase !== 'playing' || !_hasPrevBlade) return;
+
+  // Measure actual blade tip velocity in world space + phone swing energy!
+  const tipSpeed = Math.hypot(_tipW.x - _prevTipW.x, _tipW.y - _prevTipW.y) / Math.max(0.004, dt);
+  const isFast = tipSpeed >= 2.2 || phone.liveSwingEnergy >= 0.16 || phone.mouseSpeed >= 0.22;
   if (!isFast) return;
 
-  const ax = _prevSlashPos.x, ay = _prevSlashPos.y;
-  const bx = _currSlashPos.x, by = _currSlashPos.y;
   const cutAngle = Math.atan2(_slashDir.y, _slashDir.x);
 
   for (let i = activeItems.length - 1; i >= 0; i--) {
     const it = activeItems[i];
     if (it.sliced) continue;
     const p = it.mesh.position;
-    const d1 = distPointToSeg2D(p.x, p.y, ax, ay, bx, by);
-    const d2 = distPointToSeg2D(p.x, p.y, swordRoot.position.x, swordRoot.position.y, _tipW.x, _tipW.y);
-    if (Math.min(d1, d2) <= it.radius + 0.16) {
+
+    // Swept check across 5 interpolated blade positions between prev frame & current frame
+    // so even ultra-fast wrist flicks NEVER tunnel past a fruit!
+    let hit = false;
+    const pad = it.type === 'bomb' ? 0.04 : 0.16;
+    const hitR = it.radius + pad;
+    for (let s = 0; s <= 4; s++) {
+      const k = s / 4;
+      const b0x = _prevBaseW.x + (_baseW.x - _prevBaseW.x) * k;
+      const b0y = _prevBaseW.y + (_baseW.y - _prevBaseW.y) * k;
+      const t0x = _prevTipW.x + (_tipW.x - _prevTipW.x) * k;
+      const t0y = _prevTipW.y + (_tipW.y - _prevTipW.y) * k;
+      if (distPointToSeg2D(p.x, p.y, b0x, b0y, t0x, t0y) <= hitR) {
+        hit = true;
+        break;
+      }
+    }
+    if (hit) {
       it.sliced = true;
       scene.remove(it.mesh);
       activeItems.splice(i, 1);
@@ -1073,6 +1093,7 @@ function checkSlices() {
         spawnJuiceSplash(p, COLORS.orange, 22);
         spawnJuiceSplash(p, COLORS.pink, 14);
         game.shake = 0.28;
+        game.hitStop = 0.07;
         triggerFlash('boom');
         sendToPhone({ type: 'bomb' });
         game.comboCount = 0;
@@ -1085,16 +1106,17 @@ function checkSlices() {
         h1.position.copy(p);
         h2.position.copy(p);
         scene.add(h1, h2);
-        const perpX = -Math.sin(cutAngle) * 1.9;
-        const perpY = Math.cos(cutAngle) * 1.9;
+        const perpX = -Math.sin(cutAngle) * 2.1;
+        const perpY = Math.cos(cutAngle) * 2.1;
         slicedHalves.push(
-          { mesh: h1, vel: new THREE.Vector3(it.vel.x * 0.4 + perpX, Math.max(1.2, it.vel.y * 0.35 + perpY), 0.2), spin: 5.5 },
-          { mesh: h2, vel: new THREE.Vector3(it.vel.x * 0.4 - perpX, Math.max(1.2, it.vel.y * 0.35 - perpY), -0.2), spin: -5.5 }
+          { mesh: h1, vel: new THREE.Vector3(it.vel.x * 0.4 + perpX, Math.max(1.4, it.vel.y * 0.35 + perpY), 0.2), spin: 6.0 },
+          { mesh: h2, vel: new THREE.Vector3(it.vel.x * 0.4 - perpX, Math.max(1.4, it.vel.y * 0.35 - perpY), -0.2), spin: -6.0 }
         );
-        spawnJuiceSplash(p, def.juiceHex, 16);
+        spawnJuiceSplash(p, def.juiceHex, 18);
+        game.hitStop = 0.042; // crisp short slow-down impact feel!
 
         game.comboCount += 1;
-        game.comboTimer = 0.55;
+        game.comboTimer = 0.65;
         if (game.comboCount > game.maxCombo) game.maxCombo = game.comboCount;
 
         const pts = game.comboCount >= 3 ? 1 + game.comboCount : 1;
@@ -1194,8 +1216,9 @@ function processMotionSample(pkt) {
     }
     phone.targetQuat.copy(phone.yawRefInv).multiply(phone.rawQuat).multiply(phone.gripRefInv).normalize();
     _swordFwd.set(0, 1, 0).applyQuaternion(phone.targetQuat);
-    phone.liveOffsetX = THREE.MathUtils.clamp(_swordFwd.x * 2.9, -2.9, 2.9);
-    phone.liveOffsetY = THREE.MathUtils.clamp((_swordFwd.y - 0.65) * 1.45 - _swordFwd.z * 0.6, -1.0, 1.5);
+    // Keep the handle anchored along the bottom counter; sweep freely left/right!
+    phone.liveOffsetX = THREE.MathUtils.clamp(_swordFwd.x * 3.2, -3.2, 3.2);
+    phone.liveOffsetY = THREE.MathUtils.clamp(-_swordFwd.z * 0.28, -0.16, 0.28);
   }
 
   const lin = Math.hypot(pkt.ax || 0, pkt.ay || 0, pkt.az || 0);
@@ -1284,9 +1307,9 @@ window.addEventListener('mousemove', (e) => {
 
   if (phone.useMouse) {
     const dx = nx - (swordRoot.position.x / 3.4);
-    phone.targetQuat.setFromEuler(new THREE.Euler(-ny * 0.4, 0, -nx * 0.9 - dx * 0.4, 'YXZ'));
-    phone.liveOffsetX = nx * 3.4;
-    phone.liveOffsetY = -ny * 1.9 + 0.35;
+    phone.targetQuat.setFromEuler(new THREE.Euler(-ny * 0.25, 0, -nx * 0.95 - dx * 0.35, 'YXZ'));
+    phone.liveOffsetX = nx * 3.3;
+    phone.liveOffsetY = THREE.MathUtils.clamp(-ny * 0.35, -0.20, 0.32);
     phone.liveSwingEnergy = Math.max(phone.liveSwingEnergy, phone.mouseSpeed);
     if (phone.mouseSpeed > 0.65 && now - phone.lastSwingAt > 240) {
       phone.lastSwingAt = now;
@@ -1567,8 +1590,15 @@ let uiTick = 0;
 function animate(now) {
   requestAnimationFrame(animate);
   fpsFrames += 1;
-  const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+  const rawDt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
   lastTime = now;
+
+  // Brief juicy hit-stop slow-down on every cut!
+  let dt = rawDt;
+  if (game.hitStop > 0) {
+    game.hitStop = Math.max(0, game.hitStop - rawDt);
+    dt = rawDt * 0.2;
+  }
 
   // Sway hanging paper lanterns
   for (let i = 0; i < lanterns.length; i++) {
@@ -1576,20 +1606,30 @@ function animate(now) {
     l.pivot.rotation.z = Math.sin(now * 0.0016 + l.phase) * 0.09;
   }
 
-  // Smooth blade position & adaptive pure-quaternion rotation
-  swordRoot.position.x = THREE.MathUtils.lerp(swordRoot.position.x, phone.liveOffsetX, Math.min(1, dt * 18));
-  swordRoot.position.y = THREE.MathUtils.lerp(swordRoot.position.y, 0.85 + phone.liveOffsetY, Math.min(1, dt * 18));
+  // Save previous blade segment BEFORE updating sword transform
+  if (_hasPrevBlade) {
+    _prevBaseW.copy(_baseW);
+    _prevTipW.copy(_tipW);
+  }
+
+  // Sword stays anchored at bottom counter; applies newest reading every frame with light smoothing
+  swordRoot.position.x = THREE.MathUtils.lerp(swordRoot.position.x, phone.liveOffsetX, Math.min(1, rawDt * 24));
+  swordRoot.position.y = THREE.MathUtils.lerp(swordRoot.position.y, SWORD_BASE_Y + phone.liveOffsetY, Math.min(1, rawDt * 22));
   const ang = swordTilt.quaternion.angleTo(phone.targetQuat);
-  swordTilt.quaternion.slerp(phone.targetQuat, Math.min(1, dt * (ang > 0.2 ? 38 : 18)));
+  swordTilt.quaternion.slerp(phone.targetQuat, Math.min(1, rawDt * (ang > 0.18 ? 42 : 24)));
 
   updateSwordTrail(phone.liveSwingEnergy);
 
   // Track swept slash vector (mid-blade)
   _prevSlashPos.copy(_currSlashPos);
-  _currSlashPos.copy(_baseW).lerp(_tipW, 0.62);
+  _currSlashPos.copy(_baseW).lerp(_tipW, 0.58);
   _slashDir.set(_currSlashPos.x - _prevSlashPos.x, _currSlashPos.y - _prevSlashPos.y);
   if (_slashDir.lengthSq() > 0.0001) _slashDir.normalize();
-  _prevTipW.copy(_tipW);
+  if (!_hasPrevBlade) {
+    _prevBaseW.copy(_baseW);
+    _prevTipW.copy(_tipW);
+    _hasPrevBlade = true;
+  }
 
   if (game.phase === 'playing') {
     // Speed ramps up gently over time!
@@ -1611,7 +1651,7 @@ function animate(now) {
       game.spawnTimer = Math.max(0.75, 1.85 / game.speedMult) + Math.random() * 0.35;
     }
 
-    checkSlices();
+    checkSlices(rawDt);
   }
 
   // Update flying fruits & firecrackers

@@ -308,7 +308,7 @@ scene.add(cyanRim);
 /* ── Deep Indigo Sky Backdrop with Soft Bokeh Festival Lights ── */
 function createSkyTexture() {
   const c = document.createElement('canvas');
-  c.width = 512;
+  c.width = 1024;
   c.height = 512;
   const ctx = c.getContext('2d');
   const g = ctx.createLinearGradient(0, 0, 0, 512);
@@ -316,14 +316,14 @@ function createSkyTexture() {
   g.addColorStop(0.55, '#1B1B4B');
   g.addColorStop(1, '#2b2260');
   ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 512, 512);
+  ctx.fillRect(0, 0, 1024, 512);
 
-  // Soft warm bokeh discs
-  const bokehCols = ['rgba(255,138,61,0.16)', 'rgba(255,77,109,0.12)', 'rgba(182,242,60,0.09)', 'rgba(255,241,214,0.13)'];
-  for (let i = 0; i < 32; i++) {
+  // Soft warm circular bokeh discs (aspect-matched so circles stay perfectly round!)
+  const bokehCols = ['rgba(255,138,61,0.18)', 'rgba(255,77,109,0.13)', 'rgba(182,242,60,0.09)', 'rgba(255,241,214,0.14)'];
+  for (let i = 0; i < 38; i++) {
     ctx.fillStyle = bokehCols[i % bokehCols.length];
     ctx.beginPath();
-    ctx.arc(Math.random() * 512, 80 + Math.random() * 380, 14 + Math.random() * 34, 0, Math.PI * 2);
+    ctx.arc(Math.random() * 1024, 50 + Math.random() * 410, 10 + Math.random() * 24, 0, Math.PI * 2);
     ctx.fill();
   }
   const tex = new THREE.CanvasTexture(c);
@@ -332,7 +332,7 @@ function createSkyTexture() {
 }
 
 const skyPlane = new THREE.Mesh(
-  new THREE.PlaneGeometry(24, 14),
+  new THREE.PlaneGeometry(26, 13),
   new THREE.MeshBasicMaterial({ map: createSkyTexture() })
 );
 skyPlane.position.set(0, 2.0, -7.2);
@@ -541,7 +541,7 @@ function updateSwordTrail(swingEnergy) {
       trailColors[ptr] = cols[v][0];
       trailColors[ptr + 1] = cols[v][1];
       trailColors[ptr + 2] = cols[v][2];
-      ptr++;
+      ptr += 3;
     }
   }
   trailGeo.attributes.position.needsUpdate = true;

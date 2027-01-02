@@ -607,26 +607,12 @@
       .addTo(map);
 
     let isPinned = false;
-    let hoverTimer = null;
 
     function openPopup(){
-      clearTimeout(hoverTimer);
       if (!popup.isOpen()){
         popup.addTo(map);
       }
     }
-
-    function scheduleClose(){
-      clearTimeout(hoverTimer);
-      hoverTimer = setTimeout(() => {
-        if (!isPinned && popup.isOpen()){
-          popup.remove();
-        }
-      }, 250);
-    }
-
-    el.addEventListener('mouseenter', openPopup);
-    el.addEventListener('mouseleave', scheduleClose);
 
     el.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -640,16 +626,6 @@
       } else {
         if (activePinnedPopup === popup) activePinnedPopup = null;
         popup.remove();
-      }
-    });
-
-    popup.on('open', () => {
-      const pEl = popup.getElement();
-      if (pEl){
-        pEl.addEventListener('mouseenter', () => {
-          clearTimeout(hoverTimer);
-        });
-        pEl.addEventListener('mouseleave', scheduleClose);
       }
     });
 
@@ -865,32 +841,11 @@
       .addTo(map);
 
     let isPinned = false;
-    let hoverTimer = null;
-
-    function openPopup() {
-      clearTimeout(hoverTimer);
-      if (!popup.isOpen()) {
-        popup.setHTML(cameraPopupHtml(cam));
-        popup.addTo(map);
-      }
-    }
-
-    function scheduleClose() {
-      clearTimeout(hoverTimer);
-      hoverTimer = setTimeout(() => {
-        if (!isPinned && popup.isOpen()) popup.remove();
-      }, 350);
-    }
-
-    // Hover events for desktop mouse
-    el.addEventListener('mouseenter', openPopup);
-    el.addEventListener('mouseleave', scheduleClose);
 
     function togglePin(e) {
       if (e) {
         e.stopPropagation();
       }
-      clearTimeout(hoverTimer);
       isPinned = !isPinned;
       if (isPinned) {
         if (activePinnedPopup && activePinnedPopup !== popup) {
@@ -927,14 +882,6 @@
         }
       }
     }, { passive: false });
-
-    popup.on('open', () => {
-      const pEl = popup.getElement();
-      if (pEl) {
-        pEl.addEventListener('mouseenter', () => clearTimeout(hoverTimer));
-        pEl.addEventListener('mouseleave', scheduleClose);
-      }
-    });
 
     popup.on('close', () => {
       if (activePinnedPopup === popup) activePinnedPopup = null;

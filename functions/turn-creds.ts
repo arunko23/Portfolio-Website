@@ -3,6 +3,9 @@ interface Env {
   CF_TURN_API_TOKEN?: string;
   METERED_DOMAIN?: string;
   METERED_API_KEY?: string;
+  METERED_TURN_USER?: string;
+  METERED_TURN_PASS?: string;
+  METERED_TURN_HOST?: string;
 }
 
 const DEFAULT_STUN = [
@@ -50,6 +53,25 @@ export const onRequestGet: PagesFunction<Env> = async ({ env }) => {
           return json({ ok: true, turn: true, provider: "cloudflare", iceServers: [...DEFAULT_STUN, ...servers] });
         }
       }
+    }
+
+    if (env.METERED_TURN_USER && env.METERED_TURN_PASS) {
+      const host = (env.METERED_TURN_HOST || "global.relay.metered.ca").trim();
+      const username = env.METERED_TURN_USER.trim();
+      const credential = env.METERED_TURN_PASS.trim();
+      return json({
+        ok: true,
+        turn: true,
+        provider: "metered",
+        iceServers: [
+          ...DEFAULT_STUN,
+          { urls: "stun:stun.relay.metered.ca:80" },
+          { urls: `turn:${host}:80`, username, credential },
+          { urls: `turn:${host}:80?transport=tcp`, username, credential },
+          { urls: `turn:${host}:443`, username, credential },
+          { urls: `turns:${host}:443?transport=tcp`, username, credential },
+        ],
+      });
     }
 
     if (env.METERED_DOMAIN && env.METERED_API_KEY) {

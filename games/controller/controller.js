@@ -3,32 +3,16 @@
    ============================================================================ */
 const PEER_PREFIX = 'arunk-tt-';
 const SEND_INTERVAL_MS = 1000 / 60; // ~60 packets/sec on WebRTC
-const RELAY_PUSH_MS = 95;           // ~10.5 Hz HTTPS relay fallback (with peak swing preserved!)
-const WEBRTC_FAST_FALLBACK_MS = 4500;
-const CONNECT_TIMEOUT_MS = 12000;
+const RELAY_PUSH_MS = 50;           // ~20 Hz HTTPS relay fallback (with peak swing preserved!)
+const WEBRTC_FAST_FALLBACK_MS = 6000;
+const CONNECT_TIMEOUT_MS = 14000;
 
 const ICE_CONFIG = {
   iceCandidatePoolSize: 2,
   iceServers: [
     { urls: 'stun:stun.cloudflare.com:3478' },
     { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
-    { urls: 'stun:openrelay.metered.ca:80' },
-    {
-      urls: 'turn:openrelay.metered.ca:80',
-      username: 'openrelayproject',
-      credential: 'openrelayproject'
-    },
-    {
-      urls: 'turn:openrelay.metered.ca:443',
-      username: 'openrelayproject',
-      credential: 'openrelayproject'
-    },
-    {
-      urls: 'turn:openrelay.metered.ca:443?transport=tcp',
-      username: 'openrelayproject',
-      credential: 'openrelayproject'
-    }
+    { urls: 'stun:stun1.l.google.com:19302' }
   ]
 };
 
@@ -414,7 +398,7 @@ async function tryCfSignalConnect(cleanRoom, isAutoRetry) {
   await pc.setRemoteDescription(roomData.offer);
   const answer = await pc.createAnswer();
   await pc.setLocalDescription(answer);
-  await waitForIceComplete(pc, 2200);
+  await waitForIceComplete(pc, 950);
 
   const postRes = await fetch('/tt-signal', {
     method: 'POST',

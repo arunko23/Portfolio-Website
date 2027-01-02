@@ -31,23 +31,7 @@ const ICE_CONFIG = {
   iceServers: [
     { urls: 'stun:stun.cloudflare.com:3478' },
     { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
-    { urls: 'stun:openrelay.metered.ca:80' },
-    {
-      urls: 'turn:openrelay.metered.ca:80',
-      username: 'openrelayproject',
-      credential: 'openrelayproject'
-    },
-    {
-      urls: 'turn:openrelay.metered.ca:443',
-      username: 'openrelayproject',
-      credential: 'openrelayproject'
-    },
-    {
-      urls: 'turn:openrelay.metered.ca:443?transport=tcp',
-      username: 'openrelayproject',
-      credential: 'openrelayproject'
-    }
+    { urls: 'stun:stun1.l.google.com:19302' }
   ]
 };
 
@@ -786,26 +770,210 @@ function createPaddleMesh(rubberHex, handleHex, faceForwardSign = -1) {
   return pivot;
 }
 
-// Player paddle (red rubber facing -Z toward CPU)
+// Player paddle (red rubber facing -Z toward CPU) + subtle translucent forearm for real feel
 const playerPaddleRoot = new THREE.Group();
 const playerPaddleTilt = createPaddleMesh(0xef4444, 0x92400e, -1);
 playerPaddleRoot.add(playerPaddleTilt);
+
+const playerHandMat = new THREE.MeshStandardMaterial({
+  color: 0xe6b89c,
+  roughness: 0.7,
+  transparent: true,
+  opacity: 0.58
+});
+const playerWrist = new THREE.Mesh(new THREE.SphereGeometry(0.026, 12, 12), playerHandMat);
+playerWrist.position.set(0, -0.145, 0.015);
+playerPaddleTilt.add(playerWrist);
+
+const playerForearm = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.032, 0.24, 12), playerHandMat);
+playerForearm.position.set(0.035, -0.22, 0.11);
+playerForearm.rotation.set(0.95, 0, -0.25);
+playerPaddleTilt.add(playerForearm);
+
 playerPaddleRoot.position.set(0, 1.02, PLAYER_Z);
 scene.add(playerPaddleRoot);
 
 // Soft glow ring around player paddle when swinging / hitting
 const swingRing = new THREE.Mesh(
   new THREE.RingGeometry(0.10, 0.135, 32),
-  new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0, side: THREE.DoubleSide })
+  new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0, side: THREE.DoubleSide })
 );
 playerPaddleTilt.add(swingRing);
 
-// CPU paddle (cyan/blue rubber facing +Z toward player)
+// Incoming ball target / bounce prediction ring on player side
+const targetMarker = new THREE.Mesh(
+  new THREE.RingGeometry(0.055, 0.085, 32),
+  new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false })
+);
+targetMarker.rotation.x = -Math.PI / 2;
+targetMarker.position.y = TABLE_TOP_Y + 0.004;
+scene.add(targetMarker);
+
+// Impact spark particle pool (Wii Sports / arcade smash juice!)
+const SPARK_COUNT = 18;
+const sparkMeshes = [];
+const sparkGeo = new THREE.SphereGeometry(0.012, 6, 6);
+for (let i = 0; i < SPARK_COUNT; i++) {
+  const m = new THREE.Mesh(
+    sparkGeo,
+    new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0 })
+  );
+  m.visible = false;
+  scene.add(m);
+  sparkMeshes.push({ mesh: m, vel: new THREE.Vector3(), life: 0 });
+}
+
+function spawnHitSparks(pos, power01 = 0.5, isPerfect = false) {
+  const color = isPerfect ? 0xfde047 : (power01 > 0.72 ? 0xf97316 : 0x7dd3fc);
+  for (let i = 0; i < sparkMeshes.length; i++) {
+    const sp = sparkMeshes[i];
+    sp.mesh.position.copy(pos);
+    sp.mesh.material.color.setHex(color);
+    const speed = 1.6 + Math.random() * (2.2 + power01 * 2.4);
+    const ang = Math.random() * Math.PI * 2;
+    const elev = (Math.random() - 0.35) * 2.2;
+    sp.vel.set(Math.cos(ang) * speed, elev + 1.2, Math.sin(ang) * speed);
+    sp.life = 0.25 + Math.random() * 0.22;
+    sp.mesh.visible = true;
+    sp.mesh.scale.setScalar(0.8 + power01 * 0.9);
+  }
+}
+
+/* ── Articulated 3D Human Opponent (Hangzhou Tournament Athlete) ── */
+const cpuAvatar = new THREE.Group();
+cpuAvatar.position.set(0, 0, -TABLE_HALF_L - 0.52);
+scene.add(cpuAvatar);
+
+const skinMat = new THREE.MeshStandardMaterial({ color: 0xe3b18d, roughness: 0.68 });
+const jerseyMat = new THREE.MeshStandardMaterial({ color: 0x262270, roughness: 0.55 });
+const trimCoralMat = new THREE.MeshStandardMaterial({ color: 0xe05d5a, roughness: 0.5 });
+const shortsMat = new THREE.MeshStandardMaterial({ color: 0x161724, roughness: 0.65 });
+const hairMat = new THREE.MeshStandardMaterial({ color: 0x18161a, roughness: 0.8 });
+const shoeMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45 });
+
+function makeLimb(rTop, rBot, len, mat) {
+  const g = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, len, 12), mat);
+  g.castShadow = true;
+  return g;
+}
+
+// Legs
+const cpuLegL = new THREE.Group();
+cpuLegL.position.set(-0.11, 0.82, 0);
+const thighL = makeLimb(0.068, 0.056, 0.42, skinMat);
+thighL.position.y = -0.21;
+const shinL = makeLimb(0.052, 0.04, 0.4, skinMat);
+shinL.position.y = -0.58;
+const shoeL = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.075, 0.22), shoeMat);
+shoeL.position.set(0, -0.78, 0.045);
+shoeL.castShadow = true;
+cpuLegL.add(thighL, shinL, shoeL);
+cpuAvatar.add(cpuLegL);
+
+const cpuLegR = new THREE.Group();
+cpuLegR.position.set(0.11, 0.82, 0);
+const thighR = makeLimb(0.068, 0.056, 0.42, skinMat);
+thighR.position.y = -0.21;
+const shinR = makeLimb(0.052, 0.04, 0.4, skinMat);
+shinR.position.y = -0.58;
+const shoeR = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.075, 0.22), shoeMat);
+shoeR.position.set(0, -0.78, 0.045);
+shoeR.castShadow = true;
+cpuLegR.add(thighR, shinR, shoeR);
+cpuAvatar.add(cpuLegR);
+
+// Pelvis / Shorts
+const shorts = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.22, 0.21), shortsMat);
+shorts.position.set(0, 0.88, 0);
+shorts.castShadow = true;
+cpuAvatar.add(shorts);
+
+// Upper torso pivot (rotates for athletic twist on every swing!)
+const cpuTorsoPivot = new THREE.Group();
+cpuTorsoPivot.position.set(0, 0.96, 0);
+cpuAvatar.add(cpuTorsoPivot);
+
+const torsoMesh = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.48, 0.21), jerseyMat);
+torsoMesh.position.set(0, 0.26, 0);
+torsoMesh.castShadow = true;
+cpuTorsoPivot.add(torsoMesh);
+
+// Coral shoulder accent stripe
+const chestStripe = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.075, 0.225), trimCoralMat);
+chestStripe.position.set(0, 0.44, 0);
+cpuTorsoPivot.add(chestStripe);
+
+// Back number decal (looks crisp from behind & front)
+const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.095, 0.06, 14), trimCoralMat);
+collar.position.set(0, 0.51, 0);
+cpuTorsoPivot.add(collar);
+
+// Head pivot (tracks player & incoming ball!)
+const cpuHeadPivot = new THREE.Group();
+cpuHeadPivot.position.set(0, 0.56, 0);
+cpuTorsoPivot.add(cpuHeadPivot);
+
+const headSphere = new THREE.Mesh(new THREE.SphereGeometry(0.125, 20, 18), skinMat);
+headSphere.position.y = 0.12;
+headSphere.castShadow = true;
+cpuHeadPivot.add(headSphere);
+
+const hairCap = new THREE.Mesh(
+  new THREE.SphereGeometry(0.132, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.56),
+  hairMat
+);
+hairCap.position.set(0, 0.135, -0.012);
+cpuHeadPivot.add(hairCap);
+
+const headband = new THREE.Mesh(new THREE.TorusGeometry(0.126, 0.015, 8, 24), trimCoralMat);
+headband.rotation.x = Math.PI / 2 - 0.14;
+headband.position.set(0, 0.165, 0.005);
+cpuHeadPivot.add(headband);
+
+const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111827 });
+const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 8), eyeMat);
+eyeL.position.set(-0.042, 0.125, 0.112);
+const eyeR = eyeL.clone();
+eyeR.position.x = 0.042;
+cpuHeadPivot.add(eyeL, eyeR);
+
+// Left balance arm
+const cpuArmL = new THREE.Group();
+cpuArmL.position.set(0.24, 0.44, 0);
+const upperL = makeLimb(0.048, 0.04, 0.27, skinMat);
+upperL.position.y = -0.135;
+const foreL = makeLimb(0.038, 0.03, 0.24, skinMat);
+foreL.position.set(-0.03, -0.32, 0.11);
+foreL.rotation.x = -1.05;
+cpuArmL.add(upperL, foreL);
+cpuTorsoPivot.add(cpuArmL);
+
+// Right playing arm (from opponent's perspective: on -X side facing +Z!)
+const cpuRightShoulder = new THREE.Group();
+cpuRightShoulder.position.set(-0.24, 0.44, 0);
+const upperR = makeLimb(0.05, 0.042, 0.27, skinMat);
+upperR.position.y = -0.135;
+cpuRightShoulder.add(upperR);
+
+const cpuRightElbow = new THREE.Group();
+cpuRightElbow.position.set(0, -0.26, 0);
+const foreR = makeLimb(0.04, 0.032, 0.24, skinMat);
+foreR.position.set(0, 0, 0.12);
+foreR.rotation.x = Math.PI / 2;
+cpuRightElbow.add(foreR);
+
+// CPU paddle mounted directly in the opponent's hand!
 const cpuPaddleRoot = new THREE.Group();
 const cpuPaddleTilt = createPaddleMesh(0x0ea5e9, 0x475569, 1);
 cpuPaddleRoot.add(cpuPaddleTilt);
-cpuPaddleRoot.position.set(0, 1.02, CPU_Z);
-scene.add(cpuPaddleRoot);
+cpuPaddleRoot.position.set(0, 0.01, 0.30);
+cpuPaddleTilt.rotation.x = -0.12;
+cpuRightElbow.add(cpuPaddleRoot);
+cpuRightShoulder.add(cpuRightElbow);
+cpuTorsoPivot.add(cpuRightShoulder);
+
+// World-space CPU paddle position tracker used by ball hit detection
+const cpuWorldPaddlePos = new THREE.Vector3(0, 1.02, CPU_Z);
 
 /* ── Ball, Spin Stripe Texture, Shadow & Trail ── */
 function createBallTexture() {
@@ -911,8 +1079,15 @@ const state = {
   playerSwingFlash: 0,
   playerTargetX: 0,
   playerTargetY: 1.0,
+  playerSwingDir: 1,       // +1 forehand, -1 backhand
+  playerManualSwing: 0,    // live shadow-swing anim when user swings phone anytime
   cpuTargetX: 0,
-  cpuTargetY: 1.0
+  cpuTargetY: 1.0,
+  cpuSwingDir: 1,
+  cpuMood: 'neutral',      // 'neutral' | 'win' | 'miss'
+  cpuMoodTimer: 0,
+  cameraShake: 0,
+  lastBallBounceApex: false
 };
 
 /* ============================================================================
@@ -938,6 +1113,12 @@ const phone = {
   swingHistory: [],
   liveSwingEnergy: 0, // 0..1
   lastSwingTriggerAt: 0,
+  // Live phone acceleration & offset so bat visibly moves with your arm!
+  lastAx: 0,
+  lastAy: 0,
+  lastAz: 0,
+  liveOffsetX: 0,
+  liveOffsetY: 0,
   // Mouse fallback state
   mouseNormX: 0,
   mouseNormY: 0,
@@ -1033,11 +1214,24 @@ function processMotionSample(pkt) {
   }
 
   phone.liveSwingEnergy = Math.max(energy, phone.liveSwingEnergy * 0.86);
+  phone.lastAx = ax;
+  phone.lastAy = ay;
+  phone.lastAz = az;
 
-  // Trigger serve on phone swing!
-  if (state.phase === 'serve_player' && energy > 0.44 && now - phone.lastSwingTriggerAt > 450) {
+  // Live bat lateral/vertical offset driven directly by phone tilt & arm motion!
+  const targetOffX = THREE.MathUtils.clamp(-Math.sin(phone.batYaw) * 0.82 - Math.sin(phone.batRoll) * 0.35 + ax * 0.018, -0.78, 0.78);
+  const targetOffY = THREE.MathUtils.clamp(Math.sin(phone.batPitch) * 0.24 + ay * 0.01, -0.18, 0.28);
+  phone.liveOffsetX = THREE.MathUtils.lerp(phone.liveOffsetX, targetOffX, 0.48);
+  phone.liveOffsetY = THREE.MathUtils.lerp(phone.liveOffsetY, targetOffY, 0.42);
+
+  // Trigger a visible live forehand/backhand whip-swing whenever you swing your phone!
+  if (energy > 0.30 && now - phone.lastSwingTriggerAt > 240) {
     phone.lastSwingTriggerAt = now;
-    triggerPlayerServe(getPeakSwingEnergy());
+    state.playerSwingDir = ax >= 0 ? 1 : -1;
+    state.playerManualSwing = Math.max(state.playerManualSwing, THREE.MathUtils.clamp(energy, 0.5, 1.0));
+    if (state.phase === 'serve_player' && energy > 0.42) {
+      triggerPlayerServe(getPeakSwingEnergy());
+    }
   }
 }
 
@@ -1224,7 +1418,7 @@ function sendToPhone(payload) {
   }
 }
 
-function waitForIceComplete(pc, timeoutMs = 1800) {
+function waitForIceComplete(pc, timeoutMs = 900) {
   if (pc.iceGatheringState === 'complete') return Promise.resolve();
   return new Promise((resolve) => {
     let done = false;
@@ -1303,7 +1497,7 @@ function startHostRelayLoop(roomId) {
     } finally {
       busy = false;
     }
-  }, 85);
+  }, 45);
 }
 
 async function detectCfSignal() {
@@ -1368,7 +1562,7 @@ async function startCfSignalRoom(roomId) {
   try {
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
-    await waitForIceComplete(pc, 2000);
+    await waitForIceComplete(pc, 950);
 
     const res = await fetch('/tt-signal', {
       method: 'POST',
@@ -1598,6 +1792,8 @@ function awardPoint(winner, reason = '') {
   else state.cpuScore++;
 
   if (state.rally > state.bestRally) state.bestRally = state.rally;
+  state.cpuMood = winner === 'cpu' ? 'win' : 'miss';
+  state.cpuMoodTimer = 1.0;
   sound.point(winner === 'player');
   sendToPhone({
     type: 'point',
@@ -1681,6 +1877,8 @@ function triggerPlayerServe(swingEnergy = 0.55) {
   state.rally = 1;
   state.playerSwingAnim = 1;
   state.playerSwingFlash = 1;
+  state.cameraShake = Math.max(state.cameraShake, power01 * 0.028);
+  spawnHitSparks(ball.pos, power01, power01 > 0.72);
   calloutEl.hidden = true;
 
   const kmh = ball.vel.length() * 3.6 * 2.1; // scaled for sporty ping-pong feel
@@ -1785,6 +1983,13 @@ function executePlayerReturn(swingEnergy, isBlock = false) {
   state.rally += 1;
   state.playerSwingAnim = 1;
   state.playerSwingFlash = 1;
+  const isPerfect = !isBlock && Math.abs(ball.pos.z - (PLAYER_Z - 0.14)) < 0.16 && power01 > 0.42;
+  if (isPerfect) {
+    ball.vel.z *= 1.1;
+    showCallout('PERFECT!', power01 > 0.74 ? 'SMASH!' : 'Great timing', 620);
+  }
+  state.cameraShake = Math.max(state.cameraShake, (isPerfect ? 0.055 : 0.022) * Math.max(0.35, power01));
+  spawnHitSparks(ball.pos, power01, isPerfect);
 
   const kmh = ball.vel.length() * 3.6 * 2.1;
   if (kmh > state.topSpeedKmh) state.topSpeedKmh = kmh;
@@ -1832,6 +2037,8 @@ function executeCpuReturn() {
   state.hitCooldown = 0.24;
   state.rally += 1;
   state.cpuSwingAnim = 1;
+  state.cpuSwingDir = ball.pos.x < cpuAvatar.position.x ? 1 : -1;
+  spawnHitSparks(cpuWorldPaddlePos, 0.48, false);
   sound.paddleHit(0.5);
   updateScoreboard();
 }
@@ -1863,7 +2070,7 @@ function stepPhysics(dt) {
 
   if (state.phase === 'serve_cpu') {
     const bob = Math.sin(performance.now() * 0.005) * 0.025;
-    ball.pos.set(cpuPaddleRoot.position.x - 0.12, TABLE_TOP_Y + 0.29 + bob, -TABLE_HALF_L + 0.12);
+    ball.pos.set(cpuAvatar.position.x + 0.22, TABLE_TOP_Y + 0.30 + bob, -TABLE_HALF_L + 0.10);
     state.phaseTimer -= dt;
     if (state.phaseTimer <= 0) triggerCpuServe();
     return;
@@ -1988,12 +2195,12 @@ function stepPhysics(dt) {
     }
   }
 
-  // CPU paddle hit window
+  // CPU paddle hit window (tracked directly against the human opponent's live hand/paddle!)
   if (state.lastHitter === 'player' && ball.vel.z < 0 && state.hitCooldown <= 0) {
-    const inCpuZ = ball.pos.z <= CPU_Z + 0.16 && ball.pos.z >= CPU_Z - 0.18;
+    const inCpuZ = ball.pos.z <= CPU_Z + 0.18 && ball.pos.z >= CPU_Z - 0.22;
     if (inCpuZ && state.bounceOppHalf) {
-      const reachX = Math.abs(ball.pos.x - cpuPaddleRoot.position.x);
-      if (reachX <= 0.34) {
+      const reachX = Math.abs(ball.pos.x - cpuAvatar.position.x);
+      if (reachX <= 0.56) {
         executeCpuReturn();
         return;
       }
@@ -2023,62 +2230,131 @@ function stepPhysics(dt) {
 }
 
 /* ============================================================================
-   Automatic Player Footwork, CPU AI & Visual Updates
+   Live Player Arm + Articulated Human Opponent Animation + Juice
    ============================================================================ */
 function updatePaddles(dt) {
-  // Player moves automatically to track the ball laterally & vertically
+  const tNow = performance.now() * 0.001;
+
+  // Player paddle combines smart ball-lane tracking + live phone lean/arm movement!
   if (state.phase === 'rally' && ball.vel.z > 0) {
     const tToPlayer = THREE.MathUtils.clamp((PLAYER_Z - ball.pos.z) / Math.max(0.5, ball.vel.z), 0, 0.7);
-    const predX = THREE.MathUtils.clamp(ball.pos.x + ball.vel.x * tToPlayer * 0.75, -0.96, 0.96);
-    const predY = THREE.MathUtils.clamp(ball.pos.y, TABLE_TOP_Y + 0.12, TABLE_TOP_Y + 0.62);
-    state.playerTargetX = predX;
-    state.playerTargetY = predY;
+    const predX = THREE.MathUtils.clamp(ball.pos.x + ball.vel.x * tToPlayer * 0.72, -0.88, 0.88);
+    const predY = THREE.MathUtils.clamp(ball.pos.y, TABLE_TOP_Y + 0.12, TABLE_TOP_Y + 0.58);
+    state.playerTargetX = THREE.MathUtils.clamp(predX + phone.liveOffsetX * 0.22, -0.96, 0.96);
+    state.playerTargetY = THREE.MathUtils.clamp(predY + phone.liveOffsetY * 0.18, TABLE_TOP_Y + 0.10, TABLE_TOP_Y + 0.65);
   } else {
-    state.playerTargetX = THREE.MathUtils.lerp(state.playerTargetX, 0, dt * 1.8);
-    state.playerTargetY = 1.02;
+    // When idle / serving / shadowing, the bat moves freely LEFT/RIGHT & UP/DOWN with your phone!
+    const manualX = phone.useMouseFallback ? phone.mouseNormX * 0.72 : phone.liveOffsetX;
+    const manualY = phone.useMouseFallback ? (-phone.mouseNormY * 0.24) : phone.liveOffsetY;
+    state.playerTargetX = THREE.MathUtils.clamp(manualX, -0.88, 0.88);
+    state.playerTargetY = THREE.MathUtils.clamp(1.02 + manualY, TABLE_TOP_Y + 0.14, TABLE_TOP_Y + 0.62);
   }
 
-  playerPaddleRoot.position.x = THREE.MathUtils.lerp(playerPaddleRoot.position.x, state.playerTargetX, Math.min(1, dt * 12));
-  playerPaddleRoot.position.y = THREE.MathUtils.lerp(playerPaddleRoot.position.y, state.playerTargetY, Math.min(1, dt * 10));
+  playerPaddleRoot.position.x = THREE.MathUtils.lerp(playerPaddleRoot.position.x, state.playerTargetX, Math.min(1, dt * 18));
+  playerPaddleRoot.position.y = THREE.MathUtils.lerp(playerPaddleRoot.position.y, state.playerTargetY, Math.min(1, dt * 16));
 
-  // Swing lunge forward animation
-  if (state.playerSwingAnim > 0) {
-    state.playerSwingAnim = Math.max(0, state.playerSwingAnim - dt * 6.5);
-  }
-  const swingForward = Math.sin(state.playerSwingAnim * Math.PI) * 0.18;
-  playerPaddleRoot.position.z = PLAYER_Z - swingForward;
+  // Decay both hit-swing and free-swing animations
+  if (state.playerSwingAnim > 0) state.playerSwingAnim = Math.max(0, state.playerSwingAnim - dt * 6.0);
+  if (state.playerManualSwing > 0) state.playerManualSwing = Math.max(0, state.playerManualSwing - dt * 5.2);
+  const swingPhase = Math.max(state.playerSwingAnim, state.playerManualSwing);
+  const swingCurve = Math.sin(swingPhase * Math.PI);
 
-  // Player bat tilt smoothly follows the phone (or mouse fallback)
-  playerPaddleTilt.quaternion.slerp(phone.batQuat, Math.min(1, dt * 22));
+  // Dynamic forehand / backhand whip arc!
+  playerPaddleRoot.position.z = PLAYER_Z - swingCurve * 0.28;
+  playerPaddleRoot.position.x += Math.sin((swingPhase - 0.5) * Math.PI) * 0.08 * state.playerSwingDir;
+
+  // Player bat tilt glued crisply to phone orientation (ultra-responsive!)
+  playerPaddleTilt.quaternion.slerp(phone.batQuat, Math.min(1, dt * 34));
+  // Subtle whip pitch during active stroke
+  playerPaddleTilt.rotation.x -= swingCurve * 0.22;
 
   // Impact glow ring
   if (state.playerSwingFlash > 0) {
     state.playerSwingFlash = Math.max(0, state.playerSwingFlash - dt * 4.5);
-    swingRing.material.opacity = state.playerSwingFlash * 0.85;
-    swingRing.scale.setScalar(1 + (1 - state.playerSwingFlash) * 1.15);
+    swingRing.material.opacity = state.playerSwingFlash * 0.88;
+    swingRing.scale.setScalar(1 + (1 - state.playerSwingFlash) * 1.25);
+  } else if (swingCurve > 0.35) {
+    swingRing.material.opacity = (swingCurve - 0.35) * 0.35;
+    swingRing.scale.setScalar(1.0 + swingCurve * 0.35);
   } else {
     swingRing.material.opacity = 0;
   }
 
-  // CPU AI tracking
+  // ── Human Opponent Footwork, Mirroring, Head Tracking & Full Body Swing ──
   const diff = DIFFICULTY[state.difficulty];
-  if (state.phase === 'rally' && ball.vel.z < 0 && ball.pos.z < diff.reactZ) {
-    state.cpuTargetX = THREE.MathUtils.clamp(ball.pos.x, -0.92, 0.92);
+  if (state.phase === 'rally' && ball.vel.z < 0 && ball.pos.z < diff.reactZ + 0.35) {
+    state.cpuTargetX = THREE.MathUtils.clamp(ball.pos.x + 0.14, -0.95, 0.95);
     state.cpuTargetY = THREE.MathUtils.clamp(ball.pos.y, TABLE_TOP_Y + 0.12, TABLE_TOP_Y + 0.62);
   } else {
-    state.cpuTargetX = 0;
+    // Mirror the player's lateral stance & lean so the opponent feels alive!
+    state.cpuTargetX = THREE.MathUtils.clamp(playerPaddleRoot.position.x * 0.72, -0.78, 0.78);
     state.cpuTargetY = 1.02;
   }
-  const maxStep = diff.moveSpeed * dt;
-  const dx = state.cpuTargetX - cpuPaddleRoot.position.x;
-  cpuPaddleRoot.position.x += THREE.MathUtils.clamp(dx, -maxStep, maxStep);
-  cpuPaddleRoot.position.y = THREE.MathUtils.lerp(cpuPaddleRoot.position.y, state.cpuTargetY, Math.min(1, dt * 8));
 
+  const prevCpuX = cpuAvatar.position.x;
+  const maxStep = diff.moveSpeed * dt;
+  const dx = state.cpuTargetX - cpuAvatar.position.x;
+  cpuAvatar.position.x += THREE.MathUtils.clamp(dx, -maxStep, maxStep);
+  const cpuMoveVel = (cpuAvatar.position.x - prevCpuX) / Math.max(0.001, dt);
+
+  // Subtle athletic bounce & footwork leg sway
+  const speedRatio = Math.min(1, Math.abs(cpuMoveVel) / 2.2);
+  const idleBounce = Math.sin(tNow * 5.2) * 0.015;
+  const moveBounce = Math.abs(Math.sin(tNow * 14)) * 0.03 * speedRatio;
+  cpuAvatar.position.y = idleBounce + moveBounce;
+  cpuLegL.rotation.z = Math.sin(tNow * 14) * 0.22 * speedRatio - 0.06;
+  cpuLegR.rotation.z = -Math.sin(tNow * 14) * 0.22 * speedRatio + 0.06;
+  cpuLegL.rotation.x = 0.08 + speedRatio * 0.12;
+  cpuLegR.rotation.x = 0.08 + speedRatio * 0.12;
+
+  // Opponent swing / anticipatory backswing animation
   if (state.cpuSwingAnim > 0) {
-    state.cpuSwingAnim = Math.max(0, state.cpuSwingAnim - dt * 6.2);
+    state.cpuSwingAnim = Math.max(0, state.cpuSwingAnim - dt * 5.6);
   }
-  cpuPaddleRoot.position.z = CPU_Z + Math.sin(state.cpuSwingAnim * Math.PI) * 0.16;
-  cpuPaddleTilt.rotation.x = Math.sin(state.cpuSwingAnim * Math.PI) * 0.35;
+  const cSwing = Math.sin(state.cpuSwingAnim * Math.PI);
+  const anticipating = (state.phase === 'rally' && ball.vel.z < 0 && ball.pos.z < -0.25 && state.cpuSwingAnim <= 0);
+  const mirrorSwing = (state.phase !== 'rally' && swingCurve > 0.25) ? swingCurve * 0.32 : 0;
+
+  // Mood reaction (fist pump on win, slumped shoulders on miss)
+  if (state.cpuMoodTimer > 0) {
+    state.cpuMoodTimer = Math.max(0, state.cpuMoodTimer - dt);
+    if (state.cpuMoodTimer <= 0) state.cpuMood = 'neutral';
+  }
+
+  // Torso lean & twist into forehand/backhand stroke
+  const torsoTwist = -cpuMoveVel * 0.05 + (cSwing * 0.42 * state.cpuSwingDir) + (anticipating ? -0.28 : 0);
+  cpuTorsoPivot.rotation.y = THREE.MathUtils.lerp(cpuTorsoPivot.rotation.y, torsoTwist, Math.min(1, dt * 12));
+  cpuTorsoPivot.rotation.x = THREE.MathUtils.lerp(
+    cpuTorsoPivot.rotation.x,
+    state.cpuMood === 'miss' ? 0.28 : (0.14 + cSwing * 0.18 + mirrorSwing * 0.12),
+    Math.min(1, dt * 10)
+  );
+  cpuTorsoPivot.rotation.z = THREE.MathUtils.lerp(cpuTorsoPivot.rotation.z, -cpuMoveVel * 0.04, Math.min(1, dt * 10));
+
+  // Head tracks the ball during rally or looks directly at your paddle when idle!
+  const lookTargetX = state.phase === 'rally' ? ball.pos.x : playerPaddleRoot.position.x;
+  const headYaw = THREE.MathUtils.clamp((lookTargetX - cpuAvatar.position.x) * 0.55, -0.55, 0.55);
+  cpuHeadPivot.rotation.y = THREE.MathUtils.lerp(cpuHeadPivot.rotation.y, headYaw, Math.min(1, dt * 10));
+  cpuHeadPivot.rotation.x = state.cpuMood === 'miss' ? 0.2 : -0.05;
+
+  // Right playing arm: full athletic backswing -> forward whip -> follow-through!
+  const armBaseX = -0.35;
+  const targetShoulderX = state.cpuMood === 'win'
+    ? -1.45 + Math.sin(tNow * 14) * 0.18
+    : armBaseX - cSwing * 0.85 + (anticipating ? 0.45 : 0) - mirrorSwing * 0.5;
+  const targetShoulderZ = -0.22 - cSwing * 0.35 * state.cpuSwingDir + (anticipating ? -0.32 : 0);
+  cpuRightShoulder.rotation.x = THREE.MathUtils.lerp(cpuRightShoulder.rotation.x, targetShoulderX, Math.min(1, dt * 18));
+  cpuRightShoulder.rotation.z = THREE.MathUtils.lerp(cpuRightShoulder.rotation.z, targetShoulderZ, Math.min(1, dt * 16));
+  cpuRightElbow.rotation.y = THREE.MathUtils.lerp(cpuRightElbow.rotation.y, cSwing * 0.45 * state.cpuSwingDir, Math.min(1, dt * 16));
+  cpuPaddleTilt.rotation.x = -0.14 + cSwing * 0.32;
+
+  // Left balance arm (tosses ball slightly on CPU serve!)
+  cpuArmL.rotation.x = state.phase === 'serve_cpu'
+    ? -0.65 - Math.abs(Math.sin(tNow * 5)) * 0.25
+    : 0.12 - cSwing * 0.3;
+
+  // Cache live world-space paddle position for accurate sparks
+  cpuPaddleRoot.getWorldPosition(cpuWorldPaddlePos);
 }
 
 function updateVisuals(dt) {
@@ -2093,6 +2369,46 @@ function updateVisuals(dt) {
   ballShadow.scale.setScalar(scale);
   ballShadow.material.opacity = THREE.MathUtils.clamp(0.45 - height * 0.25, 0.1, 0.45);
 
+  // Incoming ball bounce prediction ring on player's side (huge help for timing!)
+  if (state.phase === 'rally' && ball.vel.z > 0 && !state.bounceOppHalf && ball.vel.y !== undefined) {
+    const a = 0.5 * GRAVITY;
+    const b = ball.vel.y;
+    const c = ball.pos.y - (TABLE_TOP_Y + BALL_RADIUS);
+    const disc = b * b - 4 * a * c;
+    if (disc >= 0) {
+      const tHit = (-b - Math.sqrt(disc)) / (2 * a);
+      if (tHit > 0 && tHit < 1.2) {
+        const bx = ball.pos.x + ball.vel.x * tHit;
+        const bz = ball.pos.z + ball.vel.z * tHit;
+        if (Math.abs(bx) <= TABLE_HALF_W + 0.1 && bz > 0 && bz <= TABLE_HALF_L + 0.1) {
+          targetMarker.position.set(bx, TABLE_TOP_Y + 0.004, bz);
+          targetMarker.material.opacity = 0.55 + Math.sin(performance.now() * 0.018) * 0.2;
+          targetMarker.scale.setScalar(0.85 + tHit * 0.8);
+        } else {
+          targetMarker.material.opacity = 0;
+        }
+      } else {
+        targetMarker.material.opacity = 0;
+      }
+    }
+  } else {
+    targetMarker.material.opacity = 0;
+  }
+
+  // Update impact spark particles
+  for (let i = 0; i < sparkMeshes.length; i++) {
+    const sp = sparkMeshes[i];
+    if (sp.life <= 0) continue;
+    sp.life -= dt;
+    if (sp.life <= 0) {
+      sp.mesh.visible = false;
+      continue;
+    }
+    sp.vel.y += GRAVITY * 0.7 * dt;
+    sp.mesh.position.addScaledVector(sp.vel, dt);
+    sp.mesh.material.opacity = Math.min(1, sp.life * 3.5);
+  }
+
   // Bounce ripple fade
   if (bounceRingLife > 0) {
     bounceRingLife = Math.max(0, bounceRingLife - dt * 3.0);
@@ -2105,10 +2421,18 @@ function updateVisuals(dt) {
   trailHistory.unshift(ball.pos.clone());
   updateTrailGeometry();
 
-  // Gentle camera parallax follow
-  const targetCamX = THREE.MathUtils.clamp(ball.pos.x * 0.22, -0.32, 0.32);
-  camera.position.x = THREE.MathUtils.lerp(camera.position.x, targetCamX, Math.min(1, dt * 3));
-  camera.lookAt(targetCamX * 0.35, 0.84, -0.35);
+  // Gentle camera parallax follow + micro screen shake on smashes!
+  let shakeX = 0;
+  let shakeY = 0;
+  if (state.cameraShake > 0) {
+    state.cameraShake = Math.max(0, state.cameraShake - dt * 0.22);
+    shakeX = (Math.random() * 2 - 1) * state.cameraShake;
+    shakeY = (Math.random() * 2 - 1) * state.cameraShake * 0.7;
+  }
+  const targetCamX = THREE.MathUtils.clamp(ball.pos.x * 0.22 + playerPaddleRoot.position.x * 0.14, -0.42, 0.42);
+  camera.position.x = THREE.MathUtils.lerp(camera.position.x, targetCamX, Math.min(1, dt * 4)) + shakeX;
+  camera.position.y = 1.88 + shakeY;
+  camera.lookAt(targetCamX * 0.35, 0.88, -0.42);
 
   // Update telemetry readouts
   const yawDeg = Math.round(THREE.MathUtils.radToDeg(phone.batYaw));

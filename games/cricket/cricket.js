@@ -327,7 +327,7 @@ scene.background = createSkyTex();
 scene.fog = new THREE.Fog(0xd8edfc, 44, 112);
 
 const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 160);
-camera.position.set(0, 3.25, BATTER_Z + 5.9);
+camera.position.set(0, 3.35, BATTER_Z + 4.5);
 camera.lookAt(0, 0.9, -4.5);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -485,8 +485,8 @@ scene.add(bowler.root);
 
 // Full 10 Proper Fielders (Wicketkeeper + 9 Fielders around the ring & deep!)
 const FIELD_POSITIONS = [
-  { name: 'Wicketkeeper', x: 0.0, z: STUMP_Z + 2.3, catchR: 1.9, speed: 6.0, isWK: true },
-  { name: 'Slip', x: 2.3, z: STUMP_Z + 1.6, catchR: 1.9, speed: 6.5 },
+  { name: 'Wicketkeeper', x: 0.0, z: STUMP_Z + 5.6, catchR: 2.2, speed: 6.4, isWK: true },
+  { name: 'Slip', x: 4.4, z: STUMP_Z - 1.2, catchR: 2.2, speed: 6.6 },
   { name: 'Point', x: 11.5, z: 4.5, catchR: 2.5, speed: 7.4 },
   { name: 'Cover', x: 12.0, z: -4.5, catchR: 2.6, speed: 7.6 },
   { name: 'Mid-Off', x: 6.5, z: -12.0, catchR: 2.5, speed: 7.4 },
@@ -1238,7 +1238,7 @@ function animate(now) {
     ballTrail[i].material.opacity = showTr ? (1 - i / TRAIL_N) * (state.phase === 'hit' ? 0.65 : 0.25) : 0;
   }
 
-  camera.position.z = BATTER_Z + 5.9 - state.camPunch * 0.5;
+  camera.position.z = BATTER_Z + 4.5 - state.camPunch * 0.45;
   phone.swing *= Math.pow(0.08, dt); swingFillEl.style.width = `${Math.round(Math.min(1, phone.swing) * 100)}%`;
   renderer.render(scene, camera);
 }

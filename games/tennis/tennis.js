@@ -1,15 +1,19 @@
 import * as THREE from 'three';
 
 /* ============================================================================
-   Grand Lawn Tennis — Pro Broadcast 3D Stadium
-   - Clean foreground 3D racket mirroring your phone 1:1 (pure quaternion)
-   - REAL swing-only hitting (zero auto-hit!) with forgiving timing window
-   - Seated stadium spectators (2 InstancedMesh draw calls => 144 FPS!)
-   - Authentic Grand Slam-style live EN/NE commentary with voice ON by default
+   Grand Clay Tennis — Sunny Open-Air Terracotta Clay Stadium
+   - Inspired by open-air South American clay tournaments (100% original art)
+   - Navy perimeter boards, teal bucket-seat stands with concrete stair aisles,
+     seated spectators, distant city skyline & trees, lattice floodlights
+   - Direct phone-driven foreground 3D racket (moves & tilts 1:1 with phone)
+   - Whipping forehand/backhand 3D swing arc + glowing motion trail + whoosh
+   - REAL swing-only hitting (zero auto-hit!) + forgiving timing window
+   - Bulletproof EN / नेपाली live voice commentary (ON by default)
    - Low-latency unordered zero-retransmit WebRTC + Metered TURN (/turn-creds)
    ============================================================================ */
 const COURT_W = 8.23;
 const COURT_HALF_W = COURT_W / 2;
+const DOUBLES_W = 10.97;
 const COURT_L = 18.0;
 const COURT_HALF_L = COURT_L / 2;
 const NET_H = 0.92;
@@ -21,74 +25,74 @@ const GAMES_TO_WIN = 4;
 const LANG_KEY = 'games_lang';
 
 const DIFF = {
-  easy: { speed: 5.2, returnSpd: 12.6, err: 0.16, spread: 2.3 },
-  medium: { speed: 7.2, returnSpd: 15.6, err: 0.08, spread: 3.1 },
-  hard: { speed: 9.4, returnSpd: 18.8, err: 0.03, spread: 3.6 }
+  easy: { speed: 5.0, returnSpd: 12.2, err: 0.16, spread: 2.3 },
+  medium: { speed: 7.0, returnSpd: 15.2, err: 0.08, spread: 3.1 },
+  hard: { speed: 9.2, returnSpd: 18.4, err: 0.03, spread: 3.6 }
 };
 
-/* ── Professional Grand Slam Broadcast Commentary (EN + नेपाली) ── */
+/* ── Professional Clay-Court Broadcast Commentary (EN + नेपाली) ── */
 const COMM = {
   welcome: {
     en: [
-      'A very warm welcome to Centre Court. The grass is immaculate, the stands are packed — let us play!',
-      'Live from Centre Court. Swing your phone to strike the ball — only real swings count!'
+      'Welcome live to the Grand Clay Open! Brilliant sunshine, crisp red clay — let us play!',
+      'Live from Centre Court on the red clay! Move your phone to aim the racket and swing to strike!'
     ],
     ne: [
-      'सेन्टर कोर्टमा हार्दिक स्वागत छ। हरियो मैदान चम्किरहेको छ, दर्शकहरू तयार छन् — खेल सुरु गरौं!',
-      'सेन्टर कोर्टबाट लाइभ। अब बल हान्न साँच्चै फोन स्विङ गर्नुपर्छ — तयार रहनुहोस्!'
+      'ग्रान्ड क्ले ओपनमा हार्दिक स्वागत छ! घमाइलो मौसम र रातो क्ले कोर्ट — खेल सुरु गरौं!',
+      'सेन्टर कोर्टबाट लाइभ। फोन हल्लाएर र‍्याकेट चलाउनुहोस् अनि बल आउँदा जोरले स्विङ गर्नुहोस्!'
     ]
   },
   serveYou: {
     en: [
-      'Quiet, please. Stepping to the baseline to serve.',
-      'Eyes locked on the opponent — swing forward to launch your serve.',
-      'Crowd hushed on Centre Court. Ready for the serve.'
+      'Quiet, please. Stepping up to the baseline on the red clay.',
+      'Eyes across the net — whip your phone forward to launch your serve!',
+      'Crowd hushed in the sunshine. Ready for the serve.'
     ],
     ne: [
-      'कृपया शान्त रहनुहोस्। सर्भिसको तयारी हुँदैछ।',
-      'विपक्षीमा नजर राख्नुहोस् — सर्भिस गर्न फोन अगाडि स्विङ गर्नुहोस्।',
+      'कृपया शान्त रहनुहोस्। रातो कोर्टमा सर्भिसको तयारी हुँदैछ।',
+      'सर्भिस गर्न फोन अगाडि सट्ट स्विङ गर्नुहोस्!',
       'स्टेडियम शान्त छ — अब शानदार सर्भिस!'
     ]
   },
   serveCpu: {
     en: [
-      'Opponent bounces the ball on the baseline — get ready to swing!',
-      'Receiving serve now. Watch the yellow ball and swing on time!'
+      'Opponent bounces the ball on the clay — move your racket and get ready to swing!',
+      'Receiving serve now. Track the yellow ball and whip through it!'
     ],
     ne: [
-      'विपक्षी सर्भिसको तयारीमा छन् — स्विङ गर्न तयार रहनुहोस्!',
-      'अब रिसिभ पालो। बल नजिक आएपछि समयमै स्विङ गर्नुहोस्!'
+      'विपक्षी सर्भिसको तयारीमा छन् — र‍्याकेट तयार राख्नुहोस्!',
+      'अब रिसिभ पालो। बल आउनासाथ समयमै स्विङ हान्नुहोस्!'
     ]
   },
   ace: {
     en: [
-      'ACE! Painted right down the line — untouched!',
-      'What a thunderbolt of a serve! Clean ace!',
+      'ACE! Painted right on the chalk — untouched!',
+      'What a thunderbolt down the clay! Clean ace!',
       'Right past the stretching opponent — unreturnable ace!'
     ],
     ne: [
-      'एस! सिधै कुनामा — विपक्षीले छुनै पाएनन्!',
+      'एस! सिधै सेतो लाइनमा — विपक्षीले छुनै पाएनन्!',
       'के बिजुली जस्तो सर्भिस! शानदार एस!',
       'रोक्नै नसकिने सर्भिस — सिधै एस!'
     ]
   },
   smash: {
     en: [
-      'Crushed it! A glorious forehand straight through the court!',
+      'Crushed it! Heavy topspin rocket across the red clay!',
       'Oh, what clean timing off the sweet spot — massive pace!',
-      'Driven with authority! That shot hissed across the grass!'
+      'Whipped with authority! That ball kicked up a cloud of clay!'
     ],
     ne: [
       'धमाकेदार प्रहार! बल हावा चिरिँदै गयो!',
       'गजब टाइमिंग! स्वीट स्पटमा ठोक्कियो — जबरजस्त सट!',
-      'शक्तिशाली फोरह्यान्ड! दर्शकहरू उफ्रिए!'
+      'शक्तिशाली प्रहार! क्ले कोर्टको धुलो उड्यो!'
     ]
   },
   rally: {
     en: [
-      'Sensational rally! Neither player giving an inch!',
-      'Look at the footwork out there — the crowd is on its feet!',
-      'Shot after shot, tension building on Centre Court!'
+      'Sensational clay-court rally! Neither player giving an inch!',
+      'What movement out there — the stadium is buzzing!',
+      'Shot after shot, pure drama under the bright blue sky!'
     ],
     ne: [
       'अविश्वसनीय र्‍याली! दुवै खेलाडी शानदार फर्ममा!',
@@ -98,20 +102,20 @@ const COMM = {
   },
   missedSwing: {
     en: [
-      'Whizzed right past! You have to swing when the ball arrives.',
-      'No swing there — clean winner to the opponent.',
-      'Caught watching! Be ready to whip that racket through.'
+      'Whizzed right past! Move toward the ball and swing when it arrives.',
+      'No contact there — clean winner to the opponent.',
+      'Caught watching! Whip that racket through the yellow ball.'
     ],
     ne: [
-      'बल सिधै छेउबाट गयो! बल आउँदा र‍्याकेट स्विङ गर्नुहोस्।',
-      'स्विङ भएन — विपक्षीलाई सजिलो पोइन्ट।',
-      'तयार रहनुहोस् र बल आउनासाथ स्विङ हान्नुहोस्!'
+      'बल सिधै छेउबाट गयो! बलतिर र‍्याकेट लगेर स्विङ गर्नुहोस्।',
+      'बल लागेन — विपक्षीलाई सजिलो पोइन्ट।',
+      'बल आउनासाथ फोन सट्ट स्विङ हान्नुहोस्!'
     ]
   },
   ptYou: {
     en: [
-      'Textbook winner! What a way to finish the point.',
-      'Brilliant placement — clipped the corner cleanly!',
+      'Textbook winner on the clay! What a finish.',
+      'Brilliant placement — clipped the corner chalk cleanly!',
       'Beautifully constructed point. Crowd loves it!'
     ],
     ne: [
@@ -123,7 +127,7 @@ const COMM = {
   ptCpu: {
     en: [
       'Clinical return from across the net.',
-      'Opponent finds the open grass — reset for the next point.',
+      'Opponent finds the open clay — reset for the next point.',
       'Smart angle from the opponent there.'
     ],
     ne: [
@@ -134,7 +138,7 @@ const COMM = {
   },
   net: {
     en: [
-      'Clips the top cord and drops short — net fault.',
+      'Clips the white cord and drops short — net fault.',
       'Just too flat into the tape there.'
     ],
     ne: [
@@ -143,24 +147,24 @@ const COMM = {
     ]
   },
   deuce: {
-    en: ['Deuce! Forty-all — every single point is pure drama now!', 'Forty all, deuce! Can you hold your nerve?'],
+    en: ['Deuce! Forty-all — every point is pure drama on the clay!', 'Forty all, deuce! Hold your nerve!'],
     ne: ['ड्युस! चालिस-बराबर — अब हरेक पोइन्टमा उच्च दबाब!', 'ड्युस! धैर्य र सटिकताको परीक्षा!']
   },
   gameYou: {
-    en: ['Game to you! The crowd erupts around Centre Court!', 'A commanding hold — game yours!'],
+    en: ['Game to you! Applause echoing around the stadium!', 'A commanding hold — game yours!'],
     ne: ['गेम तपाईंले जित्नुभयो! स्टेडियम तालीले गुन्जियो!', 'शानदार गेम — खेल तपाईंको पक्षमा!']
   },
   gameCpu: {
-    en: ['Game to the opponent. Plenty of tennis left to play!', 'Opponent takes that game — fight right back!'],
+    en: ['Game to the opponent. Plenty of clay tennis left!', 'Opponent takes that game — fight right back!'],
     ne: ['यो गेम विपक्षीले जिते। अझै खेल बाँकी छ — कमब्याक गरौं!']
   },
   win: {
-    en: ['Game, set and match! What a champion performance on Centre Court!', 'History made today — standing ovation for the winner!'],
-    ne: ['गेम, सेट र म्याच! तपाईं च्याम्पियन बन्नुभयो!', 'सेन्टर कोर्टमा भव्य विजय! दर्शकहरूको तालीको गडगडाहट!']
+    en: ['Game, set and match! Champion performance on the red clay!', 'Standing ovation in the sunshine — what a victory!'],
+    ne: ['गेम, सेट र म्याच! तपाईं च्याम्पियन बन्नुभयो!', 'भव्य विजय! दर्शकहरूको तालीको गडगडाहट!']
   },
   lose: {
-    en: ['Game, set and match to the opponent. A thrilling contest!', 'Tough finish — step back onto the grass for a rematch!'],
-    ne: ['म्याच विपक्षीको नाममा। निकै रोमाञ्चक खेल भयो!', 'फेरि मैदानमा उत्रन Play Again थिच्नुहोस्!']
+    en: ['Game, set and match to the opponent. A thrilling contest!', 'Tough finish — hit Play Again for a rematch on the clay!'],
+    ne: ['म्याच विपक्षीको नाममा। निकै रोमाञ्चक खेल भयो!', 'फेरि खेल्न Play Again थिच्नुहोस्!']
   }
 };
 
@@ -214,40 +218,186 @@ const goTitle = document.getElementById('go-title');
 const goScore = document.getElementById('go-score');
 const btnRematch = document.getElementById('btn-rematch');
 
-/* ── Language & Live Voice Commentary (ON by default!) ── */
+/* ── Procedural Tennis Audio (Whoosh + String Thwack + Clay Bounce + Applause) ── */
+const sound = {
+  ctx: null, noiseBuf: null, muted: false,
+  ensure() {
+    if (this.muted) return null;
+    if (!this.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) {
+        this.ctx = new AC();
+        const len = Math.floor(this.ctx.sampleRate * 1.1);
+        this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const ch = this.noiseBuf.getChannelData(0);
+        for (let i = 0; i < len; i++) ch[i] = Math.random() * 2 - 1;
+      }
+    }
+    if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    return this.ctx;
+  },
+  whoosh(power01 = 0.65) {
+    const ctx = this.ensure(); if (!ctx || !this.noiseBuf) return;
+    const t = ctx.currentTime;
+    const n = ctx.createBufferSource(); n.buffer = this.noiseBuf;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass'; f.Q.setValueAtTime(1.5, t);
+    f.frequency.setValueAtTime(260, t);
+    f.frequency.exponentialRampToValueAtTime(980 + power01 * 720, t + 0.08);
+    f.frequency.exponentialRampToValueAtTime(280, t + 0.22);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(0.16 + power01 * 0.14, t + 0.065);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.23);
+    n.connect(f).connect(g).connect(ctx.destination);
+    n.start(t); n.stop(t + 0.25);
+  },
+  hit(power01 = 0.7) {
+    const ctx = this.ensure(); if (!ctx) return;
+    const t = ctx.currentTime;
+    // Deep crisp string thump
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(250 + power01 * 150, t);
+    o.frequency.exponentialRampToValueAtTime(68, t + 0.095);
+    g.gain.setValueAtTime(0.36 + power01 * 0.26, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.115);
+    o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + 0.125);
+    // Crisp high-mid racket snap
+    const snap = ctx.createOscillator(), sg = ctx.createGain();
+    snap.type = 'sine';
+    snap.frequency.setValueAtTime(620 + power01 * 280, t);
+    snap.frequency.exponentialRampToValueAtTime(190, t + 0.045);
+    sg.gain.setValueAtTime(0.16 + power01 * 0.12, t);
+    sg.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
+    snap.connect(sg).connect(ctx.destination); snap.start(t); snap.stop(t + 0.06);
+    // String brush noise burst
+    if (this.noiseBuf) {
+      const n = ctx.createBufferSource(); n.buffer = this.noiseBuf;
+      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.setValueAtTime(1650 + power01 * 900, t); f.Q.setValueAtTime(0.9, t);
+      const ng = ctx.createGain(); ng.gain.setValueAtTime(0.18 + power01 * 0.16, t);
+      ng.gain.exponentialRampToValueAtTime(0.001, t + 0.065);
+      n.connect(f).connect(ng).connect(ctx.destination); n.start(t); n.stop(t + 0.075);
+    }
+  },
+  bounce() {
+    const ctx = this.ensure(); if (!ctx) return;
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(215, t);
+    o.frequency.exponentialRampToValueAtTime(76, t + 0.065);
+    g.gain.setValueAtTime(0.16, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+    o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + 0.09);
+    if (this.noiseBuf) {
+      const n = ctx.createBufferSource(); n.buffer = this.noiseBuf;
+      const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(1200, t);
+      const ng = ctx.createGain(); ng.gain.setValueAtTime(0.05, t);
+      ng.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+      n.connect(f).connect(ng).connect(ctx.destination); n.start(t); n.stop(t + 0.06);
+    }
+  },
+  crowdCheer(big = false) {
+    const ctx = this.ensure(); if (!ctx || !this.noiseBuf) return;
+    const t = ctx.currentTime;
+    const n = ctx.createBufferSource(); n.buffer = this.noiseBuf;
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.setValueAtTime(920, t); f.Q.setValueAtTime(0.55, t);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(big ? 0.18 : 0.1, t + 0.14);
+    g.gain.exponentialRampToValueAtTime(0.001, t + (big ? 0.95 : 0.55));
+    n.connect(f).connect(g).connect(ctx.destination); n.start(t); n.stop(t + 1.0);
+  }
+};
+btnMute.addEventListener('click', () => {
+  sound.muted = !sound.muted;
+  if (!sound.muted) sound.ensure();
+  iconSoundOn.hidden = sound.muted; iconSoundOff.hidden = !sound.muted;
+});
+
+/* ── Bulletproof Live Voice Commentary (ON by default!) ── */
 let lang = localStorage.getItem(LANG_KEY) === 'ne' ? 'ne' : 'en';
 let voiceOn = true;
 let speechUnlocked = false;
 let pendingSpeechLine = null;
+let cachedVoices = [];
+let speakTimer = null;
+
+function refreshVoices() {
+  if (!('speechSynthesis' in window)) return;
+  try { cachedVoices = window.speechSynthesis.getVoices() || []; } catch {}
+}
+if ('speechSynthesis' in window) {
+  refreshVoices();
+  if (typeof window.speechSynthesis.addEventListener === 'function') {
+    window.speechSynthesis.addEventListener('voiceschanged', refreshVoices);
+  } else {
+    window.speechSynthesis.onvoiceschanged = refreshVoices;
+  }
+}
 
 function speakLine(line) {
   if (!voiceOn || !('speechSynthesis' in window)) return;
   try {
-    window.speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(line);
-    const voices = window.speechSynthesis.getVoices();
-    const match = lang === 'ne'
-      ? (voices.find((v) => /^ne/i.test(v.lang)) || voices.find((v) => /^hi/i.test(v.lang)))
-      : (voices.find((v) => /en-GB/i.test(v.lang)) || voices.find((v) => /^en/i.test(v.lang)));
-    if (match) u.voice = match;
-    u.lang = lang === 'ne' ? (match && /^hi/i.test(match.lang) ? 'hi-IN' : 'ne-NP') : 'en-GB';
-    u.rate = 1.06;
-    u.pitch = 1.02;
-    window.speechSynthesis.speak(u);
+    refreshVoices();
+    const synth = window.speechSynthesis;
+    if (speakTimer) { clearTimeout(speakTimer); speakTimer = null; }
+    const wasBusy = synth.speaking || synth.pending;
+    if (wasBusy) synth.cancel();
+
+    const fire = () => {
+      try {
+        synth.resume();
+        const u = new SpeechSynthesisUtterance(line);
+        let pickedVoice = null;
+        if (lang === 'ne') {
+          pickedVoice = cachedVoices.find((v) => /^ne/i.test(v.lang))
+            || cachedVoices.find((v) => /^hi-IN/i.test(v.lang))
+            || cachedVoices.find((v) => /^hi/i.test(v.lang))
+            || null;
+          u.lang = pickedVoice ? pickedVoice.lang : 'hi-IN';
+          u.rate = 0.98;
+        } else {
+          pickedVoice = cachedVoices.find((v) => /en-GB/i.test(v.lang))
+            || cachedVoices.find((v) => /en-US/i.test(v.lang))
+            || cachedVoices.find((v) => /^en/i.test(v.lang))
+            || null;
+          u.lang = pickedVoice ? pickedVoice.lang : 'en-GB';
+          u.rate = 1.05;
+        }
+        if (pickedVoice) u.voice = pickedVoice;
+        u.volume = 1.0;
+        u.pitch = 1.03;
+        u.onstart = () => btnVoice.classList.add('speaking');
+        u.onend = () => btnVoice.classList.remove('speaking');
+        u.onerror = () => btnVoice.classList.remove('speaking');
+        synth.speak(u);
+      } catch { btnVoice.classList.remove('speaking'); }
+    };
+
+    if (wasBusy) speakTimer = setTimeout(fire, 45);
+    else fire();
   } catch {}
 }
 
 function unlockSpeech() {
-  if (speechUnlocked) return;
-  speechUnlocked = true;
-  if (pendingSpeechLine) {
-    speakLine(pendingSpeechLine);
-    pendingSpeechLine = null;
+  sound.ensure();
+  if (!speechUnlocked) {
+    speechUnlocked = true;
+    // Warm up Chrome/Safari speech queue on first user gesture
+    if (pendingSpeechLine) {
+      const line = pendingSpeechLine;
+      pendingSpeechLine = null;
+      speakLine(line);
+    }
+  } else if ('speechSynthesis' in window && window.speechSynthesis.paused) {
+    try { window.speechSynthesis.resume(); } catch {}
   }
 }
 
-window.addEventListener('pointerdown', () => { sound.ensure(); unlockSpeech(); }, { once: true });
-window.addEventListener('keydown', () => { sound.ensure(); unlockSpeech(); }, { once: true });
+window.addEventListener('pointerdown', unlockSpeech, { passive: true });
+window.addEventListener('keydown', unlockSpeech, { passive: true });
 
 function sayRaw(line) {
   commTextEl.textContent = line;
@@ -293,244 +443,314 @@ btnVoice.addEventListener('click', () => {
   unlockSpeech();
   applyLang(lang);
   if (voiceOn) sayCommentary('welcome');
-  else if ('speechSynthesis' in window) { try { window.speechSynthesis.cancel(); } catch {} }
-});
-
-/* ── Procedural Tennis Audio ── */
-const sound = {
-  ctx: null, noiseBuf: null, muted: false,
-  ensure() {
-    if (this.muted) return null;
-    if (!this.ctx) {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (AC) {
-        this.ctx = new AC();
-        const len = Math.floor(this.ctx.sampleRate * 0.8);
-        this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
-        const ch = this.noiseBuf.getChannelData(0);
-        for (let i = 0; i < len; i++) ch[i] = Math.random() * 2 - 1;
-      }
-    }
-    if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
-    return this.ctx;
-  },
-  hit(power01 = 0.6) {
-    const ctx = this.ensure(); if (!ctx) return;
-    const t = ctx.currentTime;
-    const o = ctx.createOscillator(), g = ctx.createGain();
-    o.type = 'triangle';
-    o.frequency.setValueAtTime(210 + power01 * 120, t);
-    o.frequency.exponentialRampToValueAtTime(70, t + 0.085);
-    g.gain.setValueAtTime(0.24 + power01 * 0.22, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.10);
-    o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + 0.11);
-    if (this.noiseBuf) {
-      const n = ctx.createBufferSource(); n.buffer = this.noiseBuf;
-      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.setValueAtTime(1400 + power01 * 900, t);
-      const ng = ctx.createGain(); ng.gain.setValueAtTime(0.11 + power01 * 0.14, t);
-      ng.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
-      n.connect(f).connect(ng).connect(ctx.destination); n.start(t); n.stop(t + 0.06);
-    }
-  },
-  bounce() {
-    const ctx = this.ensure(); if (!ctx) return;
-    const t = ctx.currentTime;
-    const o = ctx.createOscillator(), g = ctx.createGain();
-    o.type = 'sine';
-    o.frequency.setValueAtTime(280, t);
-    o.frequency.exponentialRampToValueAtTime(110, t + 0.055);
-    g.gain.setValueAtTime(0.11, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.065);
-    o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + 0.07);
-  },
-  crowdCheer(big = false) {
-    const ctx = this.ensure(); if (!ctx || !this.noiseBuf) return;
-    const t = ctx.currentTime;
-    const n = ctx.createBufferSource(); n.buffer = this.noiseBuf;
-    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.setValueAtTime(880, t); f.Q.setValueAtTime(0.6, t);
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.001, t);
-    g.gain.linearRampToValueAtTime(big ? 0.13 : 0.07, t + 0.12);
-    g.gain.exponentialRampToValueAtTime(0.001, t + (big ? 0.72 : 0.45));
-    n.connect(f).connect(g).connect(ctx.destination); n.start(t); n.stop(t + 0.75);
+  else {
+    btnVoice.classList.remove('speaking');
+    if ('speechSynthesis' in window) { try { window.speechSynthesis.cancel(); } catch {} }
   }
-};
-btnMute.addEventListener('click', () => {
-  sound.muted = !sound.muted;
-  iconSoundOn.hidden = sound.muted; iconSoundOff.hidden = !sound.muted;
 });
 
 /* ============================================================================
-   High-FPS 3D Grand Slam Grass Stadium (Seated Crowd + Floodlights)
+   High-FPS Sunny Open-Air Red Clay Stadium (Navy Boards + Teal Seats + Skyline)
    ============================================================================ */
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x38bdf8);
-scene.fog = new THREE.Fog(0x7dd3fc, 30, 74);
 
-const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 100);
-camera.position.set(0, 3.3, COURT_HALF_L + 5.2);
-camera.lookAt(0, 1.0, -2.0);
+function createSkyTex() {
+  const c = document.createElement('canvas'); c.width = 64; c.height = 512;
+  const ctx = c.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, 0, 512);
+  g.addColorStop(0.0, '#2c82e0');
+  g.addColorStop(0.38, '#5ca8ef');
+  g.addColorStop(0.62, '#a3d3f9');
+  g.addColorStop(0.75, '#dceffb');
+  g.addColorStop(1.0, '#e8f5fd');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 512);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+scene.background = createSkyTex();
+scene.fog = new THREE.Fog(0xd8edfc, 38, 92);
+
+const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 140);
+camera.position.set(0, 3.45, COURT_HALF_L + 5.25);
+camera.lookAt(0, 0.9, -2.6);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
 container.appendChild(renderer.domElement);
 
-scene.add(new THREE.HemisphereLight(0xf0f9ff, 0x166534, 1.25));
-const sun = new THREE.DirectionalLight(0xfffbeb, 1.6);
-sun.position.set(9, 20, 14);
+scene.add(new THREE.HemisphereLight(0xf0f8ff, 0x9b4520, 1.35));
+const sun = new THREE.DirectionalLight(0xfff7e6, 1.65);
+sun.position.set(14, 24, 14);
 scene.add(sun);
 
-// Outer Wimbledon emerald apron
+// Textured terracotta clay run-off apron
+function createClayApronTex() {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 512;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#bf5222';
+  ctx.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 6500; i++) {
+    const x = Math.random() * 512, y = Math.random() * 512;
+    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(225,112,56,0.16)' : 'rgba(130,45,14,0.16)';
+    ctx.fillRect(x, y, 3, 2);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(6, 6);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
 const apron = new THREE.Mesh(
-  new THREE.PlaneGeometry(46, 50),
-  new THREE.MeshStandardMaterial({ color: 0x14532d, roughness: 0.92 })
+  new THREE.PlaneGeometry(46, 52),
+  new THREE.MeshStandardMaterial({ map: createClayApronTex(), roughness: 0.94 })
 );
 apron.rotation.x = -Math.PI / 2; apron.position.y = -0.02;
 scene.add(apron);
 
-function createGrassCourtTex() {
+// Brighter sunlit inner terracotta clay court with crisp chalk lines + subtle brushed grain
+function createClayCourtTex() {
   const c = document.createElement('canvas'); c.width = 1024; c.height = 1792;
   const ctx = c.getContext('2d');
-  for (let i = 0; i < 16; i++) {
-    ctx.fillStyle = i % 2 === 0 ? '#1f8a3d' : '#26a04a';
-    ctx.fillRect(0, (i * 1792) / 16, 1024, 1792 / 16 + 1);
+  const g = ctx.createLinearGradient(0, 0, 0, 1792);
+  g.addColorStop(0, '#c65a28');
+  g.addColorStop(0.5, '#d56830');
+  g.addColorStop(1, '#c35524');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 1024, 1792);
+  // Subtle sweeping clay brush lines
+  for (let y = 0; y < 1792; y += 6) {
+    ctx.fillStyle = y % 12 === 0 ? 'rgba(255,190,140,0.06)' : 'rgba(120,40,12,0.05)';
+    ctx.fillRect(0, y, 1024, 3);
   }
-  ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 18;
-  ctx.strokeRect(20, 20, 984, 1752);
-  ctx.lineWidth = 14;
+  for (let i = 0; i < 8000; i++) {
+    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,200,160,0.08)' : 'rgba(110,36,10,0.09)';
+    ctx.fillRect(Math.random() * 1024, Math.random() * 1792, 3, 2);
+  }
+  // Crisp chalk-white singles + outer doubles court lines
+  ctx.strokeStyle = 'rgba(255,255,255,0.94)';
+  ctx.lineWidth = 15;
+  ctx.strokeRect(20, 20, 984, 1752); // doubles outer box
+  const alley = 128;
+  ctx.lineWidth = 13;
   ctx.beginPath();
-  ctx.moveTo(20, 460); ctx.lineTo(1004, 460);
-  ctx.moveTo(20, 1332); ctx.lineTo(1004, 1332);
-  ctx.moveTo(512, 460); ctx.lineTo(512, 1332);
-  ctx.moveTo(512, 20); ctx.lineTo(512, 65);
-  ctx.moveTo(512, 1727); ctx.lineTo(512, 1772);
+  ctx.moveTo(alley, 20); ctx.lineTo(alley, 1772);
+  ctx.moveTo(1024 - alley, 20); ctx.lineTo(1024 - alley, 1772);
+  ctx.moveTo(alley, 455); ctx.lineTo(1024 - alley, 455);
+  ctx.moveTo(alley, 1337); ctx.lineTo(1024 - alley, 1337);
+  ctx.moveTo(512, 455); ctx.lineTo(512, 1337);
+  ctx.moveTo(512, 20); ctx.lineTo(512, 62);
+  ctx.moveTo(512, 1730); ctx.lineTo(512, 1772);
   ctx.stroke();
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
 const courtMesh = new THREE.Mesh(
-  new THREE.PlaneGeometry(COURT_W, COURT_L),
-  new THREE.MeshStandardMaterial({ map: createGrassCourtTex(), roughness: 0.85 })
+  new THREE.PlaneGeometry(DOUBLES_W, COURT_L),
+  new THREE.MeshStandardMaterial({ map: createClayCourtTex(), roughness: 0.9 })
 );
 courtMesh.rotation.x = -Math.PI / 2;
 scene.add(courtMesh);
 
-// Net & posts
+// Net with dark mesh + bright white top tape + subtle center strap + original navy side skirts
 function createNetTex() {
   const c = document.createElement('canvas'); c.width = 256; c.height = 64;
   const ctx = c.getContext('2d');
-  ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 2;
-  for (let x = 0; x < 256; x += 8) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 64); ctx.stroke(); }
-  for (let y = 0; y < 64; y += 8) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(256, y); ctx.stroke(); }
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.25)';
+  ctx.fillRect(0, 8, 256, 56);
+  ctx.strokeStyle = 'rgba(255,255,255,0.62)'; ctx.lineWidth = 1.6;
+  for (let x = 0; x < 256; x += 8) { ctx.beginPath(); ctx.moveTo(x, 8); ctx.lineTo(x, 64); ctx.stroke(); }
+  for (let y = 8; y < 64; y += 8) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(256, y); ctx.stroke(); }
   ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, 256, 8);
   const t = new THREE.CanvasTexture(c);
-  t.wrapS = THREE.RepeatWrapping; t.repeat.set(8, 1); t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = THREE.RepeatWrapping; t.repeat.set(9, 1); t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
 const netMesh = new THREE.Mesh(
-  new THREE.PlaneGeometry(COURT_W + 1.4, NET_H),
+  new THREE.PlaneGeometry(DOUBLES_W + 1.0, NET_H),
   new THREE.MeshBasicMaterial({ map: createNetTex(), transparent: true, side: THREE.DoubleSide })
 );
 netMesh.position.set(0, NET_H / 2, 0);
 scene.add(netMesh);
-const postMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.6 });
-[-(COURT_HALF_W + 0.7), COURT_HALF_W + 0.7].forEach((px) => {
+const postMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.5 });
+[-(DOUBLES_W / 2 + 0.5), DOUBLES_W / 2 + 0.5].forEach((px) => {
   const p = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, NET_H + 0.14, 10), postMat);
   p.position.set(px, (NET_H + 0.14) / 2, 0); scene.add(p);
 });
+// Center white net strap
+const strap = new THREE.Mesh(new THREE.BoxGeometry(0.07, NET_H, 0.03), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+strap.position.set(0, NET_H / 2, 0); scene.add(strap);
 
-// Elevated Umpire Chair + small seated umpire
-const umpChair = new THREE.Group();
-const umpMat = new THREE.MeshStandardMaterial({ color: 0x0b3d24, roughness: 0.6 });
-const uSeat = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.12, 0.72), umpMat); uSeat.position.y = 2.0;
-const uBack = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.68, 0.72), umpMat); uBack.position.set(-0.3, 2.35, 0);
-umpChair.add(uSeat, uBack);
-[[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]].forEach(([x, z]) => {
-  const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.0, 6), postMat);
-  leg.position.set(x, 1.0, z); umpChair.add(leg);
+// Subtle orange-red net side panel blocks (matching the warm accent at the net ends in photo)
+const netBannerMat = new THREE.MeshBasicMaterial({ color: 0xd9381e });
+[-(DOUBLES_W / 2 + 0.15), DOUBLES_W / 2 + 0.15].forEach((bx) => {
+  const nb = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.85, 0.06), netBannerMat);
+  nb.position.set(bx, 0.43, 0); scene.add(nb);
 });
-const uTorso = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.5, 0.3), new THREE.MeshStandardMaterial({ color: 0x1e3a8a }));
-uTorso.position.set(0, 2.32, 0);
-const uHead = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 10), new THREE.MeshStandardMaterial({ color: 0xe3b18d }));
-uHead.position.set(0, 2.72, 0);
-umpChair.add(uTorso, uHead);
-umpChair.position.set(-COURT_HALF_W - 1.75, 0, 0);
+
+// Clean white Umpire Chair (on right side like photo!) + seated umpire + small shade arch
+const umpChair = new THREE.Group();
+const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45 });
+const navyMat = new THREE.MeshStandardMaterial({ color: 0x0b225f, roughness: 0.55 });
+const uSeat = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.14, 0.76), whiteMat); uSeat.position.y = 2.05;
+const uBack = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.72, 0.76), whiteMat); uBack.position.set(0.32, 2.4, 0);
+const uSidePanel = new THREE.Mesh(new THREE.BoxGeometry(0.68, 1.5, 0.12), whiteMat); uSidePanel.position.set(0.28, 1.0, 0);
+umpChair.add(uSeat, uBack, uSidePanel);
+[[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]].forEach(([x, z]) => {
+  const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 2.05, 6), whiteMat);
+  leg.position.set(x, 1.02, z); umpChair.add(leg);
+});
+const uTorso = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.5, 0.3), new THREE.MeshStandardMaterial({ color: 0x1d4ed8 }));
+uTorso.position.set(0, 2.38, 0);
+const uHead = new THREE.Mesh(new THREE.SphereGeometry(0.145, 10, 10), new THREE.MeshStandardMaterial({ color: 0xe3b18d }));
+uHead.position.set(0, 2.78, 0);
+const uCap = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.07, 10), navyMat);
+uCap.position.set(0, 2.88, 0);
+umpChair.add(uTorso, uHead, uCap);
+umpChair.position.set(DOUBLES_W / 2 + 1.9, 0, 0);
 scene.add(umpChair);
 
-// Stadium Walls with subtle Centre Court signage
-function createWallBannerTex(text) {
-  const c = document.createElement('canvas'); c.width = 1024; c.height = 128;
+// Deep Navy-Blue Perimeter Boards with original crisp white event branding
+function createNavyBannerTex(items) {
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 140;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#0b3d24'; ctx.fillRect(0, 0, 1024, 128);
-  ctx.fillStyle = '#facc15'; ctx.fillRect(0, 0, 1024, 8);
-  ctx.fillStyle = 'rgba(255,253,245,0.88)';
-  ctx.font = '700 44px Fredoka, Arial, sans-serif';
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(text, 512, 68);
+  ctx.fillStyle = '#0d2666'; ctx.fillRect(0, 0, 1024, 140);
+  ctx.fillStyle = '#1e40af'; ctx.fillRect(0, 0, 1024, 10);
+  ctx.fillStyle = 'rgba(255,255,255,0.22)'; ctx.fillRect(0, 128, 1024, 12);
+  ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.lineWidth = 3;
+  const step = 1024 / items.length;
+  items.forEach((label, idx) => {
+    if (idx > 0) {
+      ctx.beginPath(); ctx.moveTo(idx * step, 22); ctx.lineTo(idx * step, 118); ctx.stroke();
+    }
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = idx % 2 === 0 ? '800 32px Fredoka, Arial, sans-serif' : '700 28px Fredoka, Arial, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(label, idx * step + step / 2, 74);
+  });
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
-const backWallMat = new THREE.MeshBasicMaterial({ map: createWallBannerTex('CENTRE COURT · GRAND LAWN TENNIS') });
-const sideWallMat = new THREE.MeshBasicMaterial({ map: createWallBannerTex('GRAND LAWN ARENA · LIVE') });
-const backWall = new THREE.Mesh(new THREE.BoxGeometry(24, 1.55, 0.4), [umpMat, umpMat, umpMat, umpMat, backWallMat, umpMat]);
-backWall.position.set(0, 0.78, -COURT_HALF_L - 4.2); scene.add(backWall);
+const backWallMat = new THREE.MeshBasicMaterial({ map: createNavyBannerTex(['CLAY OPEN', 'CENTRE COURT', 'LIVE ARENA', 'CHAMPIONSHIP']) });
+const sideWallMat = new THREE.MeshBasicMaterial({ map: createNavyBannerTex(['GRAND CLAY', 'CITY STADIUM', 'OPEN SERIES']) });
+const backWall = new THREE.Mesh(new THREE.BoxGeometry(27, 1.75, 0.4), [navyMat, navyMat, navyMat, navyMat, backWallMat, navyMat]);
+backWall.position.set(0, 0.88, -COURT_HALF_L - 4.3); scene.add(backWall);
 [-1, 1].forEach((side) => {
-  const sw = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.55, 30), [side === -1 ? sideWallMat : umpMat, side === 1 ? sideWallMat : umpMat, umpMat, umpMat, umpMat, umpMat]);
-  sw.position.set(side * 11.8, 0.78, -1); scene.add(sw);
+  const sw = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.75, 32), [side === -1 ? sideWallMat : navyMat, side === 1 ? sideWallMat : navyMat, navyMat, navyMat, navyMat, navyMat]);
+  sw.position.set(side * 12.8, 0.88, -1); scene.add(sw);
 });
 
-// Tiered concrete bleachers + PROPER SEATED SPECTATORS (Torso + Shoulders + Skin Heads!)
-const standMat = new THREE.MeshStandardMaterial({ color: 0x164e32, roughness: 0.85 });
-const seatMat = new THREE.MeshStandardMaterial({ color: 0x0f3b24, roughness: 0.9 });
+// Green-Teal Bucket-Seat Tiered Grandstands with Concrete Stair Aisles (matching photo!)
+const tealSeatTex = (() => {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 64;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#1f4f42'; ctx.fillRect(0, 0, 512, 64);
+  for (let x = 0; x < 512; x += 24) {
+    ctx.fillStyle = '#337a67';
+    ctx.fillRect(x + 2, 10, 18, 42);
+    ctx.fillStyle = '#479782';
+    ctx.fillRect(x + 4, 12, 14, 10);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = THREE.RepeatWrapping; t.repeat.set(8, 1); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+})();
+const standBaseMat = new THREE.MeshStandardMaterial({ map: tealSeatTex, roughness: 0.78 });
+const concreteMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.9 });
 const crowdSpots = [];
 
-for (let tier = 0; tier < 4; tier++) {
-  const y = 1.65 + tier * 0.95;
-  const stepZ = -COURT_HALF_L - 5.1 - tier * 1.15;
-  const bBack = new THREE.Mesh(new THREE.BoxGeometry(25, 0.95, 1.15), standMat);
-  bBack.position.set(0, y, stepZ); scene.add(bBack);
-  const bBackSeat = new THREE.Mesh(new THREE.BoxGeometry(25, 0.14, 0.55), seatMat);
-  bBackSeat.position.set(0, y + 0.52, stepZ + 0.25); scene.add(bBackSeat);
+function isAisleX(x) {
+  return Math.abs(x - (-4.2)) < 0.72 || Math.abs(x - 4.2) < 0.72;
+}
+function isAisleZ(z) {
+  return Math.abs(z - (-5.0)) < 0.72 || Math.abs(z - 3.0) < 0.72;
+}
 
-  for (let x = -11.2; x <= 11.2; x += 0.92) {
-    if (Math.random() < 0.08) continue; // natural occasional empty seat
-    crowdSpots.push({ x: x + (Math.random() - 0.5) * 0.1, y: y + 0.56, z: stepZ + 0.18, ry: 0, phase: Math.random() * 6.28 });
+for (let tier = 0; tier < 5; tier++) {
+  const y = 1.9 + tier * 0.92;
+  const stepZ = -COURT_HALF_L - 5.2 - tier * 1.12;
+  const bBack = new THREE.Mesh(new THREE.BoxGeometry(28, 0.92, 1.12), standBaseMat);
+  bBack.position.set(0, y, stepZ); scene.add(bBack);
+
+  // Concrete vertical stair aisles dividing the back grandstand
+  [-4.2, 4.2].forEach((ax) => {
+    const stair = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.94, 1.18), concreteMat);
+    stair.position.set(ax, y + 0.02, stepZ); scene.add(stair);
+  });
+
+  for (let x = -12.6; x <= 12.6; x += 0.9) {
+    if (isAisleX(x) || Math.random() < 0.32) continue; // ~68% occupancy so green-teal seats show through!
+    crowdSpots.push({ x: x + (Math.random() - 0.5) * 0.1, y: y + 0.42, z: stepZ + 0.22, ry: 0, phase: Math.random() * 6.28 });
   }
 
   [-1, 1].forEach((side) => {
-    const sx = side * (12.8 + tier * 1.15);
-    const bSide = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.95, 29), standMat);
+    const sx = side * (13.8 + tier * 1.12);
+    const bSide = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.92, 30), standBaseMat);
     bSide.position.set(sx, y, -1); scene.add(bSide);
-    for (let z = -12.2; z <= 9.2; z += 1.05) {
-      if (Math.random() < 0.1) continue;
-      crowdSpots.push({ x: sx - side * 0.15, y: y + 0.56, z: z + (Math.random() - 0.5) * 0.1, ry: -side * Math.PI / 2, phase: Math.random() * 6.28 });
+    [-5.0, 3.0].forEach((az) => {
+      const stair = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.94, 1.1), concreteMat);
+      stair.position.set(sx, y + 0.02, az); scene.add(stair);
+    });
+    for (let z = -12.8; z <= 9.6; z += 1.02) {
+      if (isAisleZ(z) || Math.random() < 0.34) continue;
+      crowdSpots.push({ x: sx - side * 0.22, y: y + 0.42, z: z + (Math.random() - 0.5) * 0.1, ry: -side * Math.PI / 2, phase: Math.random() * 6.28 });
     }
   });
 }
 
-// Stadium back roof overhang & floodlight poles for true Grand Slam vibe
-const roof = new THREE.Mesh(new THREE.BoxGeometry(27, 0.45, 5.2), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 }));
-roof.position.set(0, 6.2, -COURT_HALF_L - 7.8); scene.add(roof);
-[[-12.5, -COURT_HALF_L - 5], [12.5, -COURT_HALF_L - 5]].forEach(([fx, fz]) => {
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 9.5, 8), postMat);
-  pole.position.set(fx, 4.75, fz); scene.add(pole);
-  const lamp = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.65, 0.25), new THREE.MeshBasicMaterial({ color: 0xfefce8 }));
-  lamp.position.set(fx, 9.4, fz + 0.15); scene.add(lamp);
+// Upper blue-and-white stadium header banner flags (like the sunlit photo rim!)
+const flagColors = [0x1e3a8a, 0x1d4ed8, 0xf8fafc, 0x0d2666, 0x2563eb];
+for (let fx = -12.5; fx <= 12.5; fx += 2.8) {
+  const fl = new THREE.Mesh(
+    new THREE.BoxGeometry(2.1, 0.95, 0.18),
+    new THREE.MeshBasicMaterial({ color: flagColors[Math.abs(Math.round(fx)) % flagColors.length] })
+  );
+  fl.position.set(fx, 6.8, -COURT_HALF_L - 10.6); scene.add(fl);
+  const trim = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.14, 0.22), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  trim.position.set(fx, 6.8, -COURT_HALF_L - 10.6); scene.add(trim);
+}
+
+// Distant sunlit city skyline towers & park trees peeking over the stadium rim!
+const towerMatA = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 });
+const towerMatB = new THREE.MeshLambertMaterial({ color: 0xcbd5e1 });
+[
+  [-22, 11.5, -39, 3.8, 12, 3.5],
+  [-16, 8.5, -42, 4.4, 8, 3.8],
+  [10, 10.0, -43, 3.6, 10, 3.6],
+  [16.5, 13.5, -41, 4.0, 16, 3.8],
+  [23, 15.5, -37, 3.6, 20, 3.6]
+].forEach(([tx, ty, tz, w, h, d], idx) => {
+  const tw = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), idx % 2 === 0 ? towerMatA : towerMatB);
+  tw.position.set(tx, ty, tz); scene.add(tw);
+});
+const treeMat = new THREE.MeshLambertMaterial({ color: 0x3b7a38 });
+[[-20, 7.2, -24, 3.2], [-17.5, 7.6, -28, 3.6], [19, 7.0, -25, 3.0], [21.5, 7.4, -29, 3.3]].forEach(([tx, ty, tz, r]) => {
+  const tr = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), treeMat);
+  tr.position.set(tx, ty, tz); scene.add(tr);
 });
 
-// Seated Spectators — 2 InstancedMesh draw calls (colorful shirts + skin heads + arms!)
-const torsoGeo = new THREE.BoxGeometry(0.46, 0.52, 0.28);
+// 4 Tall Stadium Lattice-Style Floodlight Towers
+const towerPoleMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5, metalness: 0.55 });
+[[-14.5, -COURT_HALF_L - 8.5], [14.5, -COURT_HALF_L - 8.5], [-18, -4], [18, -4]].forEach(([fx, fz]) => {
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.24, 13.5, 8), towerPoleMat);
+  pole.position.set(fx, 6.75, fz); scene.add(pole);
+  const head = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.0, 0.35), new THREE.MeshStandardMaterial({ color: 0x1e293b }));
+  head.position.set(fx, 13.5, fz + 0.15); scene.add(head);
+  const lamps = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.72, 0.1), new THREE.MeshBasicMaterial({ color: 0xfefce8 }));
+  lamps.position.set(fx, 13.5, fz + 0.32); scene.add(lamps);
+});
+
+// Seated Spectators — 2 InstancedMesh draw calls (colorful shirts + heads)
+const torsoGeo = new THREE.BoxGeometry(0.45, 0.50, 0.28);
 const headGeo = new THREE.SphereGeometry(0.165, 10, 8);
 const crowdTorsoMesh = new THREE.InstancedMesh(torsoGeo, new THREE.MeshLambertMaterial({ color: 0xffffff }), crowdSpots.length);
 const crowdHeadMesh = new THREE.InstancedMesh(headGeo, new THREE.MeshLambertMaterial({ color: 0xffffff }), crowdSpots.length);
-
-const shirtColors = [0xf8fafc, 0x0ea5e9, 0xfacc15, 0xef4444, 0x10b981, 0xf97316, 0x8b5cf6, 0xfda4af, 0x1e3a8a, 0xfff1d6];
+const shirtColors = [0xf8fafc, 0x0ea5e9, 0xef4444, 0xfacc15, 0xec4899, 0x1e3a8a, 0x10b981, 0xf97316, 0x334155, 0xfff7ed];
 const skinColors = [0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0xffdbac];
 const _dummy = new THREE.Object3D();
 const _col = new THREE.Color();
-
 crowdSpots.forEach((sp, i) => {
   _col.setHex(shirtColors[i % shirtColors.length]);
   crowdTorsoMesh.setColorAt(i, _col);
@@ -542,48 +762,67 @@ crowdHeadMesh.instanceColor.needsUpdate = true;
 scene.add(crowdTorsoMesh, crowdHeadMesh);
 let crowdCheerTimer = 0;
 
-/* ── Sleek High-Detail 3D Tennis Racket (Player's Phone = Pure Bat!) ── */
+// Clay Dust Puff Pool (reused — zero GC!)
+const dustPool = [];
+for (let i = 0; i < 18; i++) {
+  const m = new THREE.Mesh(
+    new THREE.SphereGeometry(0.11, 7, 6),
+    new THREE.MeshBasicMaterial({ color: 0xe39662, transparent: true, opacity: 0, depthWrite: false })
+  );
+  scene.add(m);
+  dustPool.push({ mesh: m, vel: new THREE.Vector3(), life: 0 });
+}
+let dustCursor = 0;
+function spawnClayDust(x, y, z, count = 6, colorHex = 0xe39662) {
+  for (let i = 0; i < count; i++) {
+    const p = dustPool[dustCursor++ % dustPool.length];
+    p.mesh.material.color.setHex(colorHex);
+    p.mesh.position.set(x + (Math.random() - 0.5) * 0.25, Math.max(0.08, y), z + (Math.random() - 0.5) * 0.25);
+    p.vel.set((Math.random() - 0.5) * 2.2, 0.8 + Math.random() * 1.4, (Math.random() - 0.5) * 2.2);
+    p.life = 0.42;
+    p.mesh.scale.setScalar(0.8);
+  }
+}
+
+/* ── Sleek High-Detail 3D Tennis Racket ── */
 function createProRacket(frameHex = 0xfacc15, isPlayer = false) {
   const g = new THREE.Group();
-
-  // Contoured grip handle
   const handle = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.056, 0.064, 0.56, 12),
-    new THREE.MeshStandardMaterial({ color: isPlayer ? 0x111827 : 0x1e293b, roughness: 0.72 })
+    new THREE.CylinderGeometry(0.056, 0.064, 0.58, 12),
+    new THREE.MeshStandardMaterial({ color: isPlayer ? 0x0f172a : 0x1e293b, roughness: 0.72 })
   );
-  handle.position.y = 0.28; g.add(handle);
-  // Gold grip band
+  handle.position.y = 0.29; g.add(handle);
   const band = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.060, 0.060, 0.08, 12),
+    new THREE.CylinderGeometry(0.061, 0.061, 0.085, 12),
     new THREE.MeshBasicMaterial({ color: frameHex })
   );
-  band.position.y = 0.53; g.add(band);
+  band.position.y = 0.55; g.add(band);
 
-  // V-throat yoke
   [-1, 1].forEach((side) => {
     const arm = new THREE.Mesh(
-      new THREE.BoxGeometry(0.055, 0.34, 0.048),
-      new THREE.MeshStandardMaterial({ color: frameHex, metalness: 0.5, roughness: 0.28 })
+      new THREE.BoxGeometry(0.056, 0.34, 0.048),
+      new THREE.MeshStandardMaterial({ color: frameHex, metalness: 0.55, roughness: 0.26 })
     );
-    arm.position.set(side * 0.11, 0.70, 0);
+    arm.position.set(side * 0.11, 0.72, 0);
     arm.rotation.z = side * -0.45;
     g.add(arm);
   });
 
-  // Oval graphite/gold frame
   const rim = new THREE.Mesh(
-    new THREE.TorusGeometry(0.36, 0.042, 10, 32),
-    new THREE.MeshStandardMaterial({ color: frameHex, metalness: 0.55, roughness: 0.26, emissive: isPlayer ? frameHex : 0x000000, emissiveIntensity: isPlayer ? 0.15 : 0 })
+    new THREE.TorusGeometry(0.36, 0.044, 10, 32),
+    new THREE.MeshStandardMaterial({
+      color: frameHex, metalness: 0.55, roughness: 0.24,
+      emissive: isPlayer ? frameHex : 0x000000, emissiveIntensity: isPlayer ? 0.18 : 0
+    })
   );
   rim.scale.set(0.86, 1.18, 1);
-  rim.position.y = 1.24;
+  rim.position.y = 1.26;
   g.add(rim);
 
-  // Crisp cross-hatch string bed canvas texture
   const sc = document.createElement('canvas'); sc.width = 128; sc.height = 128;
   const sctx = sc.getContext('2d');
   sctx.clearRect(0, 0, 128, 128);
-  sctx.strokeStyle = 'rgba(255,255,255,0.85)'; sctx.lineWidth = 2.5;
+  sctx.strokeStyle = 'rgba(255,255,255,0.88)'; sctx.lineWidth = 2.6;
   for (let p = 8; p < 128; p += 10) {
     sctx.beginPath(); sctx.moveTo(p, 0); sctx.lineTo(p, 128); sctx.stroke();
     sctx.beginPath(); sctx.moveTo(0, p); sctx.lineTo(128, p); sctx.stroke();
@@ -594,9 +833,8 @@ function createProRacket(frameHex = 0xfacc15, isPlayer = false) {
     new THREE.MeshBasicMaterial({ map: sTex, transparent: true, side: THREE.DoubleSide })
   );
   strings.scale.set(0.86, 1.18, 1);
-  strings.position.y = 1.24;
+  strings.position.y = 1.26;
   g.add(strings);
-
   return g;
 }
 
@@ -604,8 +842,8 @@ function createProRacket(frameHex = 0xfacc15, isPlayer = false) {
 function createOpponent() {
   const root = new THREE.Group();
   const skin = new THREE.MeshStandardMaterial({ color: 0xe3b18d, roughness: 0.65 });
-  const kit = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 });
-  const acc = new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.45 });
+  const kit = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 });
+  const acc = new THREE.MeshStandardMaterial({ color: 0x0d2666, roughness: 0.45 });
   const hair = new THREE.MeshStandardMaterial({ color: 0x1e1b24, roughness: 0.85 });
 
   const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.085, 0.95, 8), skin);
@@ -630,47 +868,66 @@ function createOpponent() {
   const armR = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.062, 0.60, 8), skin);
   armR.position.y = -0.30; shoulderR.add(armR);
   const rHolder = new THREE.Group(); rHolder.position.set(0, -0.58, 0.18);
-  const rMesh = createProRacket(0x10b981, false);
-  rMesh.scale.setScalar(0.75);
-  rMesh.rotation.x = -0.9;
+  const rMesh = createProRacket(0x38bdf8, false);
+  rMesh.scale.setScalar(0.75); rMesh.rotation.x = -0.9;
   rHolder.add(rMesh); shoulderR.add(rHolder);
   torso.add(shoulderR);
 
   root.add(torso);
   return { root, torso, head, shoulderR };
 }
-
 const cpu = createOpponent();
 cpu.root.position.set(0, 0, CPU_Z);
 scene.add(cpu.root);
 
-/* ── Player's Clean Foreground 3D Racket (NO blocky torso — mirrors phone 1:1!) ── */
+/* ── Player's Direct Phone-Driven Foreground Racket + Whip Swing Pivot + Glow Trail ── */
 const playerRacketRoot = new THREE.Group();
 playerRacketRoot.position.set(0, 0.35, PLAYER_Z + 0.35);
 scene.add(playerRacketRoot);
 
-const playerRacketTilt = createProRacket(0xfacc15, true);
-playerRacketTilt.scale.setScalar(1.38);
-playerRacketRoot.add(playerRacketTilt);
+const playerRacketSwingPivot = new THREE.Group();
+playerRacketRoot.add(playerRacketSwingPivot);
 
-// Golden timing ring around the player racket when ball enters the swing zone!
+const playerRacketTilt = createProRacket(0xfacc15, true);
+playerRacketTilt.scale.setScalar(1.42);
+playerRacketSwingPivot.add(playerRacketTilt);
+
+// Curved glowing swoosh trail arc shown on every racket swing!
+const swingArcGeo = new THREE.RingGeometry(0.85, 1.48, 28, 1, -Math.PI * 0.48, Math.PI * 0.96);
+const swingArcMat = new THREE.MeshBasicMaterial({
+  color: 0xfef08a, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false
+});
+const swingArcMesh = new THREE.Mesh(swingArcGeo, swingArcMat);
+swingArcMesh.position.set(0, 1.35, -0.25);
+swingArcMesh.rotation.set(-0.35, 0, 0);
+playerRacketRoot.add(swingArcMesh);
+
+// Glowing timing ring around racket when incoming ball enters the swing zone
 const readyRing = new THREE.Mesh(
-  new THREE.RingGeometry(0.62, 0.72, 28),
-  new THREE.MeshBasicMaterial({ color: 0xb6f23c, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false })
+  new THREE.RingGeometry(0.68, 0.80, 28),
+  new THREE.MeshBasicMaterial({ color: 0xa3e635, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false })
 );
-readyRing.position.set(0, 1.55, 0);
+readyRing.position.set(0, 1.6, 0);
 playerRacketRoot.add(readyRing);
 
-// Incoming ball bounce ring on the grass court so timing your swing feels effortless!
-const targetRing = new THREE.Mesh(
-  new THREE.RingGeometry(0.38, 0.54, 24),
-  new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false })
+// Floor position marker right beneath your racket so you see EXACTLY where your phone is aiming!
+const floorMarker = new THREE.Mesh(
+  new THREE.RingGeometry(0.28, 0.42, 22),
+  new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.72, side: THREE.DoubleSide, depthWrite: false })
 );
-targetRing.rotation.x = -Math.PI / 2;
-targetRing.position.y = 0.03;
+floorMarker.rotation.x = -Math.PI / 2;
+floorMarker.position.set(0, 0.03, PLAYER_Z + 0.15);
+scene.add(floorMarker);
+
+// Incoming ball bounce ring on the clay court
+const targetRing = new THREE.Mesh(
+  new THREE.RingGeometry(0.38, 0.56, 24),
+  new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false })
+);
+targetRing.rotation.x = -Math.PI / 2; targetRing.position.y = 0.035;
 scene.add(targetRing);
 
-// Optic-yellow tennis ball + ground shadow disc
+// Optic-yellow tennis ball + crisp dark-brown shadow on clay
 const ballMesh = new THREE.Mesh(
   new THREE.SphereGeometry(BALL_R, 14, 12),
   new THREE.MeshBasicMaterial({ color: 0xeaff2b })
@@ -678,7 +935,7 @@ const ballMesh = new THREE.Mesh(
 scene.add(ballMesh);
 const ballShadow = new THREE.Mesh(
   new THREE.CircleGeometry(0.24, 14),
-  new THREE.MeshBasicMaterial({ color: 0x052e16, transparent: true, opacity: 0.45, depthWrite: false })
+  new THREE.MeshBasicMaterial({ color: 0x451a03, transparent: true, opacity: 0.42, depthWrite: false })
 );
 ballShadow.rotation.x = -Math.PI / 2; ballShadow.position.y = 0.02;
 scene.add(ballShadow);
@@ -697,7 +954,10 @@ const match = {
   timer: 0,
   cooldown: 0,
   youSwing: 0,
+  swingDir: 1, // +1 forehand whip, -1 backhand whip
+  swingArcAlpha: 0,
   cpuSwing: 0,
+  camPunch: 0,
   diff: 'medium'
 };
 
@@ -732,7 +992,7 @@ function prepareServe(server) {
   match.rally = 0; match.bouncedOpp = false; match.lastHitter = null;
   match.timer = server === 'cpu' ? 1.15 : 0;
   ball.vel.set(0, 0, 0);
-  sayCommentary(server === 'you' ? 'servePlayer' : 'serveCpu');
+  sayCommentary(server === 'you' ? 'serveYou' : 'serveCpu');
   updateScoreUI();
 }
 
@@ -740,7 +1000,7 @@ function awardPoint(winner, reasonKey = '') {
   if (match.phase === 'pause' || match.phase === 'over') return;
   if (winner === 'you') { match.ptsYou++; sound.crowdCheer(match.rally >= 4); }
   else match.ptsCpu++;
-  crowdCheerTimer = winner === 'you' ? 1.6 : 0.7;
+  crowdCheerTimer = winner === 'you' ? 1.7 : 0.7;
 
   if (match.ptsYou >= 4 && match.ptsYou - match.ptsCpu >= 2) {
     match.gamesYou++; match.ptsYou = 0; match.ptsCpu = 0;
@@ -799,16 +1059,20 @@ function launchShot(fromZ, toX, toZ, speedZ, fromY = 1.35) {
   ball.vel.set(vx, vy, fromZ > 0 ? -speedZ : speedZ);
 }
 
-function triggerPlayerServe(energy = 0.68) {
+function triggerPlayerServe(energy = 0.72) {
+  unlockSpeech();
   if (match.phase !== 'serve_you') return;
-  const p01 = THREE.MathUtils.clamp(energy, 0.38, 1.0);
-  const aimX = THREE.MathUtils.clamp(-phone.aimX * 4.4, -3.5, 3.5);
+  const p01 = THREE.MathUtils.clamp(energy, 0.4, 1.0);
+  const aimX = THREE.MathUtils.clamp(-phone.aimX * 4.5, -3.5, 3.5);
   const spd = THREE.MathUtils.lerp(15.2, 22.0, p01);
-  ball.pos.set(playerRacketRoot.position.x, 2.25, PLAYER_Z - 0.4);
-  launchShot(ball.pos.z, aimX, -4.6 - p01 * 2.2, spd, 2.25);
+  ball.pos.set(playerRacketRoot.position.x, 2.2, PLAYER_Z - 0.4);
+  launchShot(ball.pos.z, aimX, -4.6 - p01 * 2.2, spd, 2.2);
   match.phase = 'rally'; match.lastHitter = 'you'; match.bouncedOpp = false;
-  match.cooldown = 0.25; match.rally = 1; match.youSwing = 1;
+  match.cooldown = 0.25; match.rally = 1;
+  match.youSwing = 1.0; match.swingArcAlpha = 0.95; match.swingDir = playerRacketRoot.position.x >= 0 ? 1 : -1;
+  match.camPunch = 0.22;
   sound.hit(p01); sendToPhone({ type: 'hit', intensity: p01 });
+  spawnClayDust(ball.pos.x, ball.pos.y, ball.pos.z, 5, 0xfef08a);
   if (p01 > 0.78) sayCommentary('smash');
   updateScoreUI();
 }
@@ -822,15 +1086,15 @@ function triggerCpuServe() {
   sound.hit(0.6); updateScoreUI();
 }
 
-/* ── Phone Motion (Pure Quaternion — 1:1 with your phone!) ── */
+/* ── Phone Motion (Direct 1:1 Position + Tilt + Crisp Swing Detection!) ── */
 const phone = {
   connected: false, useMouse: false, hasOrient: false,
   packetsThisSec: 0, lastPacketAt: 0, lastSeq: -1,
   oneWayMs: null, rttMs: null,
   rawQ: new THREE.Quaternion(), yawInv: new THREE.Quaternion(), gripInv: new THREE.Quaternion(),
-  targetQ: new THREE.Quaternion(), aimX: 0, swing: 0,
-  lastSwingAt: 0, // timestamps REAL active swings (zero auto-hit!)
-  mouseX: 0, mouseSpeed: 0, prevMX: 0, prevMT: 0
+  targetQ: new THREE.Quaternion(), aimX: 0, aimY: 0, prevAimX: 0, swing: 0,
+  lastSwingAt: 0,
+  mouseX: 0, mouseY: 0, mouseSpeed: 0, prevMX: 0, prevMT: 0
 };
 const _euler = new THREE.Euler();
 const _q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5));
@@ -840,6 +1104,7 @@ const _yVec = new THREE.Vector3(0, 1, 0);
 const _fwd = new THREE.Vector3(0, 0, -1);
 
 function recenter() {
+  unlockSpeech();
   if (phone.hasOrient) {
     _fwd.set(0, 0, -1).applyQuaternion(phone.rawQ);
     phone.yawInv.setFromAxisAngle(_yVec, -Math.atan2(-_fwd.x, -_fwd.z));
@@ -851,8 +1116,11 @@ function recenter() {
 function registerSwing(energy) {
   const now = performance.now();
   phone.lastSwingAt = now;
-  match.youSwing = 1;
-  if (match.phase === 'serve_you' && now - phone.lastSwingAt < 50) {
+  match.youSwing = 1.0;
+  match.swingArcAlpha = 0.95;
+  match.swingDir = playerRacketRoot.position.x >= 0 ? 1 : -1;
+  sound.whoosh(THREE.MathUtils.clamp(energy, 0.35, 1.0));
+  if (match.phase === 'serve_you') {
     triggerPlayerServe(energy);
   }
 }
@@ -862,7 +1130,9 @@ function processMotion(pkt) {
     if (pkt.seq <= phone.lastSeq && phone.lastSeq - pkt.seq < 1000) return;
     phone.lastSeq = pkt.seq;
   }
-  phone.lastPacketAt = performance.now();
+  const now = performance.now();
+  const dtS = Math.max(0.012, (now - (phone.lastPacketAt || now)) / 1000);
+  phone.lastPacketAt = now;
   phone.packetsThisSec += 1;
 
   if (typeof pkt.b === 'number' && typeof pkt.g === 'number') {
@@ -872,14 +1142,16 @@ function processMotion(pkt) {
     if (!phone.hasOrient) { phone.hasOrient = true; recenter(); }
     phone.targetQ.copy(phone.yawInv).multiply(phone.rawQ).multiply(phone.gripInv).normalize();
     _fwd.set(0, 0, -1).applyQuaternion(phone.targetQ);
-    phone.aimX = THREE.MathUtils.clamp(_fwd.x, -0.85, 0.85);
+    phone.prevAimX = phone.aimX;
+    phone.aimX = THREE.MathUtils.clamp(_fwd.x * 1.15, -0.95, 0.95);
+    phone.aimY = THREE.MathUtils.clamp(_fwd.y, -0.45, 0.65);
   }
   const lin = Math.hypot(pkt.ax || 0, pkt.ay || 0, pkt.az || 0);
   const rot = Math.hypot(pkt.rx || 0, pkt.ry || 0, pkt.rz || 0);
-  const e = THREE.MathUtils.clamp(Math.max(lin / 14, rot / 340), 0, 1.35);
+  const aimVel = Math.abs(phone.aimX - phone.prevAimX) / dtS;
+  const e = THREE.MathUtils.clamp(Math.max(lin / 12, rot / 280, aimVel / 3.2), 0, 1.35);
   phone.swing = Math.max(e, phone.swing * 0.84);
-  // Real active swing detection (forgiving threshold so crisp wrist flicks always register!)
-  if (e > 0.25 && performance.now() - phone.lastSwingAt > 200) {
+  if (e > 0.22 && now - phone.lastSwingAt > 200) {
     registerSwing(e);
   }
 }
@@ -900,7 +1172,7 @@ function sendToPhone(obj) {
 }
 function makeRoom() {
   const ch = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  return 'LT-' + Array.from({ length: 4 }, () => ch[Math.floor(Math.random() * ch.length)]).join('');
+  return 'CT-' + Array.from({ length: 4 }, () => ch[Math.floor(Math.random() * ch.length)]).join('');
 }
 function buildCtrlUrl(id) {
   const root = window.location.pathname.replace(/\/tennis(\/index\.html|\/)?$/, '/');
@@ -915,7 +1187,7 @@ async function initRoom(id) {
   const url = buildCtrlUrl(roomId);
   roomCodeEl.textContent = roomId; urlInput.value = url;
   qrcodeEl.innerHTML = '';
-  if (window.QRCode) new window.QRCode(qrcodeEl, { text: url, width: 178, height: 178, colorDark: '#072917', colorLight: '#ffffff' });
+  if (window.QRCode) new window.QRCode(qrcodeEl, { text: url, width: 178, height: 178, colorDark: '#0d2666', colorLight: '#ffffff' });
   connPill.dataset.state = 'waiting'; connText.textContent = `Waiting • ${roomId}`;
 
   await loadIce();
@@ -930,7 +1202,7 @@ async function initRoom(id) {
       if (d.type === 'm') processMotion(d);
       else if (d.type === 'pong') { const rtt = Math.max(0, performance.now() - d.pt); phone.rttMs = phone.rttMs === null ? rtt : phone.rttMs * 0.65 + rtt * 0.35; phone.oneWayMs = phone.rttMs / 2; }
       else if (d.type === 'recenter') recenter();
-      else if (d.type === 'serve') triggerPlayerServe(0.75);
+      else if (d.type === 'serve') { registerSwing(0.8); }
     } catch {}
   };
   mDc.addEventListener('message', onMsg); cDc.addEventListener('message', onMsg);
@@ -990,37 +1262,40 @@ setInterval(() => {
 
 /* ── Mouse Fallback & UI Controls ── */
 function setMouseMode(on) { phone.useMouse = on; btnMouse.classList.toggle('active', on); }
-btnMouse.addEventListener('click', () => setMouseMode(!phone.useMouse));
+btnMouse.addEventListener('click', () => { unlockSpeech(); setMouseMode(!phone.useMouse); });
 window.addEventListener('mousemove', (e) => {
   if (!phone.useMouse && phone.connected) return;
   const nx = (e.clientX / window.innerWidth) * 2 - 1;
+  const ny = -((e.clientY / window.innerHeight) * 2 - 1);
   const now = performance.now();
   const spd = Math.abs(nx - phone.prevMX) / Math.max(0.01, (now - phone.prevMT) / 1000);
-  phone.prevMX = nx; phone.prevMT = now; phone.mouseX = nx; phone.mouseSpeed = Math.min(1.2, spd * 0.35);
+  phone.prevMX = nx; phone.prevMT = now; phone.mouseX = nx; phone.mouseY = ny; phone.mouseSpeed = Math.min(1.2, spd * 0.35);
   if (phone.useMouse) {
-    phone.aimX = -nx * 0.7;
-    phone.targetQ.setFromEuler(new THREE.Euler(-0.18, -nx * 0.55, -nx * 0.55, 'YXZ'));
+    phone.aimX = -nx * 0.92;
+    phone.aimY = THREE.MathUtils.clamp(ny * 0.45, -0.35, 0.6);
+    phone.targetQ.setFromEuler(new THREE.Euler(-0.16 + ny * 0.25, -nx * 0.52, -nx * 0.48, 'YXZ'));
     phone.swing = Math.max(phone.swing, phone.mouseSpeed);
-    if (phone.mouseSpeed > 0.42 && now - phone.lastSwingAt > 260) {
-      phone.lastSwingAt = now; match.youSwing = 1;
+    if (phone.mouseSpeed > 0.42 && now - phone.lastSwingAt > 240) {
+      registerSwing(phone.mouseSpeed);
     }
   }
 });
 renderer.domElement.addEventListener('pointerdown', () => {
+  unlockSpeech();
   if (!phone.useMouse && phone.connected) return;
   phone.swing = 0.85; registerSwing(0.85);
 });
-btnServe.addEventListener('click', () => triggerPlayerServe(0.76));
+btnServe.addEventListener('click', () => { unlockSpeech(); registerSwing(0.8); });
 btnRecenter.addEventListener('click', recenter);
-btnReset.addEventListener('click', resetMatch);
-btnRematch.addEventListener('click', resetMatch);
+btnReset.addEventListener('click', () => { unlockSpeech(); resetMatch(); });
+btnRematch.addEventListener('click', () => { unlockSpeech(); resetMatch(); });
 diffSelect.addEventListener('change', () => { match.diff = diffSelect.value; });
 btnPair.addEventListener('click', () => qrPanel.classList.toggle('hidden'));
 btnCloseQr.addEventListener('click', () => qrPanel.classList.add('hidden'));
 btnNewRoom.addEventListener('click', () => initRoom(makeRoom()));
 btnCopyUrl.addEventListener('click', async () => { try { await navigator.clipboard.writeText(urlInput.value); } catch {} });
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'Space') { e.preventDefault(); phone.swing = 0.8; registerSwing(0.8); }
+  if (e.code === 'Space') { e.preventDefault(); unlockSpeech(); phone.swing = 0.85; registerSwing(0.85); }
   if (e.code === 'KeyR') recenter();
 });
 window.addEventListener('resize', () => {
@@ -1029,7 +1304,7 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-/* ── Main Loop ── */
+/* ── Main Render & Physics Loop ── */
 let lastT = performance.now();
 function animate(now) {
   requestAnimationFrame(animate);
@@ -1038,6 +1313,7 @@ function animate(now) {
   lastT = now;
 
   if (match.cooldown > 0) match.cooldown -= dt;
+  if (match.camPunch > 0) match.camPunch = Math.max(0, match.camPunch - dt * 2.2);
 
   let ballInSwingZone = false;
 
@@ -1056,15 +1332,15 @@ function animate(now) {
     ball.vel.y += GRAVITY * dt;
     ball.pos.addScaledVector(ball.vel, dt);
 
-    // Show landing ring on player's side so timing is visual & thrilling!
+    // Show landing ring on player's side so timing & moving your racket feel super clear!
     if (ball.vel.z > 0 && !match.bouncedOpp) {
       const a = 0.5 * GRAVITY, b = ball.vel.y, c = ball.pos.y - BALL_R;
       const disc = b * b - 4 * a * c;
       if (disc >= 0) {
         const tB = (-b - Math.sqrt(disc)) / (2 * a);
         if (tB > 0 && tB < 1.5) {
-          targetRing.position.set(ball.pos.x + ball.vel.x * tB, 0.03, ball.pos.z + ball.vel.z * tB);
-          targetRing.material.opacity = 0.65;
+          targetRing.position.set(ball.pos.x + ball.vel.x * tB, 0.035, ball.pos.z + ball.vel.z * tB);
+          targetRing.material.opacity = 0.72;
         }
       }
     } else {
@@ -1076,11 +1352,12 @@ function animate(now) {
       if (ball.pos.y < NET_H + BALL_R * 0.5) awardPoint(match.lastHitter === 'you' ? 'cpu' : 'you', 'net');
     }
 
-    // Grass bounce
+    // Clay bounce + puff of terracotta dust!
     if (prevY >= BALL_R && ball.pos.y <= BALL_R && ball.vel.y < 0) {
-      ball.pos.y = BALL_R; ball.vel.y = Math.abs(ball.vel.y) * 0.78;
+      ball.pos.y = BALL_R; ball.vel.y = Math.abs(ball.vel.y) * 0.80;
       sound.bounce();
-      const inCourt = Math.abs(ball.pos.x) <= COURT_HALF_W + 0.35 && Math.abs(ball.pos.z) <= COURT_HALF_L + 0.35;
+      spawnClayDust(ball.pos.x, 0.1, ball.pos.z, 7, 0xe39662);
+      const inCourt = Math.abs(ball.pos.x) <= COURT_HALF_W + 0.5 && Math.abs(ball.pos.z) <= COURT_HALF_L + 0.45;
       if (!inCourt) {
         awardPoint(match.lastHitter === 'you' ? 'cpu' : 'you');
       } else if ((match.lastHitter === 'you' && ball.pos.z < 0) || (match.lastHitter === 'cpu' && ball.pos.z > 0)) {
@@ -1091,14 +1368,17 @@ function animate(now) {
 
     // REAL SWING-ONLY Player Hit Detection (NO auto-hit when you don't swing!)
     if (match.lastHitter === 'cpu' && ball.vel.z > 0 && match.cooldown <= 0) {
-      ballInSwingZone = ball.pos.z >= PLAYER_Z - 2.6 && ball.pos.z <= PLAYER_Z + 1.3;
-      const recentlySwung = (now - phone.lastSwingAt) <= 340;
-      if (ballInSwingZone && recentlySwung) {
-        const p01 = THREE.MathUtils.clamp(Math.max(phone.swing, 0.45), 0.42, 1.0);
-        const aimX = THREE.MathUtils.clamp(-phone.aimX * 4.8 + ball.pos.x * 0.22, -3.7, 3.7);
-        launchShot(ball.pos.z, aimX, -4.6 - p01 * 2.8, THREE.MathUtils.lerp(13.8, 21.0, p01), Math.max(1.0, ball.pos.y));
-        match.lastHitter = 'you'; match.bouncedOpp = false; match.cooldown = 0.32; match.rally++; match.youSwing = 1;
+      ballInSwingZone = ball.pos.z >= PLAYER_Z - 3.0 && ball.pos.z <= PLAYER_Z + 1.6;
+      const recentlySwung = (now - phone.lastSwingAt) <= 350;
+      const closeEnoughX = Math.abs(ball.pos.x - playerRacketRoot.position.x) <= 3.6;
+      if (ballInSwingZone && recentlySwung && closeEnoughX) {
+        const p01 = THREE.MathUtils.clamp(Math.max(phone.swing, 0.48), 0.45, 1.0);
+        const aimX = THREE.MathUtils.clamp(-phone.aimX * 4.9 + (ball.pos.x * 0.18), -3.8, 3.8);
+        launchShot(ball.pos.z, aimX, -4.6 - p01 * 2.8, THREE.MathUtils.lerp(13.8, 21.4, p01), Math.max(1.0, ball.pos.y));
+        match.lastHitter = 'you'; match.bouncedOpp = false; match.cooldown = 0.32; match.rally++;
+        match.youSwing = 1.0; match.swingArcAlpha = 1.0; match.camPunch = 0.25 * p01;
         sound.hit(p01); sendToPhone({ type: 'hit', intensity: p01 });
+        spawnClayDust(ball.pos.x, ball.pos.y, ball.pos.z, 8, 0xfef08a);
         if (p01 > 0.76) sayCommentary('smash');
         else if (match.rally >= 4 && match.rally % 2 === 0) sayCommentary('rally');
         updateScoreUI();
@@ -1108,9 +1388,9 @@ function animate(now) {
     // CPU hit
     if (match.lastHitter === 'you' && ball.vel.z < 0 && match.cooldown <= 0 && ball.pos.z <= CPU_Z + 1.2 && ball.pos.z >= CPU_Z - 1.3) {
       const d = DIFF[match.diff];
-      if (Math.abs(ball.pos.x - cpu.root.position.x) < 2.2) {
+      if (Math.abs(ball.pos.x - cpu.root.position.x) < 2.25) {
         const miss = Math.random() < d.err && match.rally > 2;
-        const tx = miss ? (Math.random() < 0.5 ? -5.0 : 5.0) : (Math.random() * 2 - 1) * d.spread;
+        const tx = miss ? (Math.random() < 0.5 ? -5.2 : 5.2) : (Math.random() * 2 - 1) * d.spread;
         launchShot(ball.pos.z, tx, 4.8 + Math.random() * 2.2, d.returnSpd, Math.max(1.0, ball.pos.y));
         match.lastHitter = 'cpu'; match.bouncedOpp = false; match.cooldown = 0.32; match.rally++; match.cpuSwing = 1;
         sound.hit(0.6); updateScoreUI();
@@ -1123,20 +1403,62 @@ function animate(now) {
     }
   }
 
-  // Player's clean foreground 3D racket tracks phone 1:1 (pure quaternion + snappy lateral slide)
-  const racketTargetX = match.phase === 'rally' && ball.vel.z > 0
-    ? THREE.MathUtils.clamp(ball.pos.x * 0.78 - phone.aimX * 1.4, -3.9, 3.9)
-    : THREE.MathUtils.clamp(phone.useMouse ? phone.mouseX * 3.8 : -phone.aimX * 3.8, -3.8, 3.8);
-  playerRacketRoot.position.x = THREE.MathUtils.lerp(playerRacketRoot.position.x, racketTargetX, Math.min(1, dt * 20));
-  match.youSwing = Math.max(0, match.youSwing - dt * 5.2);
-  playerRacketRoot.position.z = PLAYER_Z + 0.35 - Math.sin(match.youSwing * Math.PI) * 0.75;
+  // Player's racket moves DIRECTLY with YOUR phone (no overpowering auto-magnet!)
+  const directX = THREE.MathUtils.clamp(phone.useMouse ? phone.mouseX * 4.4 : -phone.aimX * 4.6, -4.4, 4.4);
+  const gentleAssist = (match.phase === 'rally' && ball.vel.z > 0) ? (ball.pos.x - directX) * 0.14 : 0;
+  const racketTargetX = THREE.MathUtils.clamp(directX + gentleAssist, -4.4, 4.4);
+  const racketTargetY = THREE.MathUtils.clamp(0.28 + phone.aimY * 0.85, 0.05, 0.95);
+  playerRacketRoot.position.x = THREE.MathUtils.lerp(playerRacketRoot.position.x, racketTargetX, Math.min(1, dt * 24));
+  playerRacketRoot.position.y = THREE.MathUtils.lerp(playerRacketRoot.position.y, racketTargetY, Math.min(1, dt * 20));
+  floorMarker.position.x = playerRacketRoot.position.x;
+
+  // Dramatic 3-phase 3D whip swing animation + glowing curved trail arc!
+  if (match.youSwing > 0) match.youSwing = Math.max(0, match.youSwing - dt * 4.4);
+  const tSw = 1 - match.youSwing; // 0 → 1 over swing duration
+  let swingRotY = 0, swingRotZ = 0, swingRotX = 0, swingLungeZ = 0;
+  if (match.youSwing > 0) {
+    const dir = match.swingDir;
+    if (tSw < 0.22) {
+      // Crisp wind-up pull back
+      const k = tSw / 0.22;
+      swingRotY = dir * -0.55 * k;
+      swingRotZ = dir * -0.25 * k;
+      swingLungeZ = 0.22 * k;
+    } else if (tSw < 0.56) {
+      // Fast snap-through whip!
+      const k = (tSw - 0.22) / 0.34;
+      swingRotY = dir * (-0.55 + 2.05 * k);
+      swingRotZ = dir * (-0.25 + 1.15 * k);
+      swingRotX = -0.52 * Math.sin(k * Math.PI);
+      swingLungeZ = 0.22 - 1.38 * k;
+    } else {
+      // Smooth follow-through return
+      const k = (tSw - 0.56) / 0.44;
+      const ease = 1 - k;
+      swingRotY = dir * 1.50 * ease;
+      swingRotZ = dir * 0.90 * ease;
+      swingLungeZ = -1.16 * ease;
+    }
+  }
+  playerRacketSwingPivot.rotation.set(swingRotX, swingRotY, swingRotZ);
+  playerRacketRoot.position.z = PLAYER_Z + 0.35 + swingLungeZ;
   playerRacketTilt.quaternion.slerp(phone.targetQ, Math.min(1, dt * 36));
-  readyRing.material.opacity = ballInSwingZone ? (0.55 + Math.sin(now * 0.025) * 0.28) : 0;
+
+  if (match.swingArcAlpha > 0) {
+    match.swingArcAlpha = Math.max(0, match.swingArcAlpha - dt * 4.8);
+    swingArcMat.opacity = match.swingArcAlpha * 0.85;
+    swingArcMesh.rotation.z = match.swingDir * (tSw * 1.8 - 0.6);
+    swingArcMesh.scale.setScalar(0.95 + tSw * 0.32);
+  } else {
+    swingArcMat.opacity = 0;
+  }
+
+  readyRing.material.opacity = ballInSwingZone ? (0.6 + Math.sin(now * 0.025) * 0.3) : 0;
 
   // CPU articulated human movement & swing
   const cpuTargetX = match.phase === 'rally' && ball.vel.z < 0
     ? THREE.MathUtils.clamp(ball.pos.x, -COURT_HALF_W, COURT_HALF_W)
-    : playerRacketRoot.position.x * 0.55;
+    : playerRacketRoot.position.x * 0.5;
   const step = DIFF[match.diff].speed * dt;
   cpu.root.position.x += THREE.MathUtils.clamp(cpuTargetX - cpu.root.position.x, -step, step);
   match.cpuSwing = Math.max(0, match.cpuSwing - dt * 5.0);
@@ -1144,10 +1466,10 @@ function animate(now) {
   cpu.head.rotation.y = THREE.MathUtils.clamp((ball.pos.x - cpu.root.position.x) * 0.14, -0.5, 0.5);
   cpu.root.position.y = Math.abs(Math.sin(now * 0.008)) * 0.04;
 
-  // Animated seated stadium crowd (shirts + heads bob gently, cheer high on points!)
+  // Animated seated stadium crowd
   if (crowdCheerTimer > 0) crowdCheerTimer = Math.max(0, crowdCheerTimer - dt);
-  const amp = crowdCheerTimer > 0 ? 0.24 : 0.035;
-  const spd = crowdCheerTimer > 0 ? 0.015 : 0.0025;
+  const amp = crowdCheerTimer > 0 ? 0.24 : 0.032;
+  const spd = crowdCheerTimer > 0 ? 0.015 : 0.0024;
   for (let i = 0; i < crowdSpots.length; i++) {
     const sp = crowdSpots[i];
     const bounce = Math.abs(Math.sin(now * spd + sp.phase)) * amp;
@@ -1162,13 +1484,27 @@ function animate(now) {
   crowdTorsoMesh.instanceMatrix.needsUpdate = true;
   crowdHeadMesh.instanceMatrix.needsUpdate = true;
 
+  // Clay dust puffs
+  for (let i = 0; i < dustPool.length; i++) {
+    const p = dustPool[i];
+    if (p.life <= 0) { p.mesh.material.opacity = 0; continue; }
+    p.life -= dt;
+    p.vel.y -= 5.0 * dt;
+    p.mesh.position.addScaledVector(p.vel, dt);
+    if (p.mesh.position.y < 0.05) p.mesh.position.y = 0.05;
+    p.mesh.scale.addScalar(dt * 1.8);
+    p.mesh.material.opacity = Math.max(0, p.life / 0.42) * 0.58;
+  }
+
   // Ball & shadow
   ballMesh.position.copy(ball.pos);
   ballShadow.position.set(ball.pos.x, 0.02, ball.pos.z);
-  ballShadow.scale.setScalar(THREE.MathUtils.clamp(1.2 - ball.pos.y * 0.12, 0.45, 1.3));
+  ballShadow.scale.setScalar(THREE.MathUtils.clamp(1.25 - ball.pos.y * 0.12, 0.45, 1.35));
 
-  camera.position.x = THREE.MathUtils.lerp(camera.position.x, ball.pos.x * 0.22, Math.min(1, dt * 3));
-  camera.lookAt(camera.position.x * 0.35, 1.0, -2.0);
+  // Subtle responsive camera pan + impact punch
+  camera.position.x = THREE.MathUtils.lerp(camera.position.x, playerRacketRoot.position.x * 0.18 + ball.pos.x * 0.14, Math.min(1, dt * 3.5));
+  camera.position.z = COURT_HALF_L + 5.25 - match.camPunch * 0.55;
+  camera.lookAt(camera.position.x * 0.35, 0.9, -2.6);
 
   phone.swing *= Math.pow(0.08, dt);
   swingFillEl.style.width = `${Math.round(Math.min(1, phone.swing) * 100)}%`;

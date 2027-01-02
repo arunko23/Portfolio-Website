@@ -2730,7 +2730,7 @@
   function openAccountModal() {
     if (!currentUser) return;
     const fleetStatus = currentUser.role === 'authorizer'
-      ? 'Approved (Active Approver)'
+      ? 'Approved (Approver)'
       : currentUser.fleet_access
         ? 'Approved'
         : currentUser.fleet_requested

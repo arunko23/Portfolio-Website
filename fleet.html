@@ -507,7 +507,7 @@
     <div class="hdr-badge-icon">🚁</div>
     <div>
       <h1>Fleet Access &amp; Approver Console</h1>
-      <p>Approve live aircraft tracking &amp; assign the active Approver role</p>
+      <p>Approve live aircraft tracking &amp; manage Approver access</p>
     </div>
   </div>
   <div class="hdr-actions">
@@ -521,7 +521,7 @@
   <div class="card" id="unlockCard" style="display:none;">
     <h2>Approver or Developer Verification</h2>
     <p class="card-sub">
-      Sign in on <a href="MapLocate.html">MapLocate</a> as the active Approver, or enter your <strong>Developer Admin Key</strong> (<code>DEVELOPER_ADMIN_KEY</code> secret in Cloudflare Pages) to manage fleet permissions and assign/change the Approver role.
+      Sign in on <a href="MapLocate.html">MapLocate</a> as an Approver, or enter your <strong>Developer Admin Key</strong> (<code>DEVELOPER_ADMIN_KEY</code> secret in Cloudflare Pages) to manage fleet permissions and grant or remove Approver access.
     </p>
     <div class="dev-unlock-row">
       <input type="password" id="devKeyInput" class="input" placeholder="Enter Developer Admin Key" />
@@ -546,7 +546,7 @@
         <div class="stat-value" id="statPending">0</div>
       </div>
       <div class="stat-card">
-        <div class="stat-label">Active Approver</div>
+        <div class="stat-label">Approvers</div>
         <div class="stat-value" id="statApprover" style="font-size:15px;margin-top:8px;">None</div>
       </div>
     </div>
@@ -776,7 +776,7 @@
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
         <div>
           <h2 style="margin-bottom:2px;">Registered Accounts</h2>
-          <p class="card-sub" style="margin-bottom:0;">Grant or revoke Live Fleet access, change the Approver role, or issue 6-digit password reset codes.</p>
+          <p class="card-sub" style="margin-bottom:0;">Grant or revoke Live Fleet access, give or remove Approver access for any number of users, or issue 6-digit password reset codes.</p>
         </div>
         <div style="display:flex;gap:8px;">
           <button type="button" class="btn" id="refreshBtn">↻ Refresh</button>
@@ -831,6 +831,8 @@
   const reportDiagBody = document.getElementById('reportDiagBody');
 
   let allUsers = [];
+  let currentUserId = null;
+  let isDevSession = false;
   const generatedCodes = {};
 
   function getTodayNptStr() {
@@ -903,6 +905,8 @@
       clearDevKeyBtn.style.display = sessionStorage.getItem(DEV_KEY_STORAGE) ? 'inline-flex' : 'none';
 
       allUsers = data.users || [];
+      currentUserId = data.currentUserId ?? null;
+      isDevSession = Boolean(data.isDeveloper);
       renderStats();
       renderUsers();
       loadPilotDuty();
@@ -918,10 +922,20 @@
     document.getElementById('statUsers').textContent = String(allUsers.length);
     const approved = allUsers.filter(u => u.role === 'authorizer' || u.fleet_access === 1).length;
     const pending = allUsers.filter(u => (u.fleet_requested === 1 && u.fleet_access !== 1) || u.reset_requested === 1).length;
-    const approver = allUsers.find(u => u.role === 'authorizer');
+    const approvers = allUsers.filter(u => u.role === 'authorizer');
     document.getElementById('statApproved').textContent = String(approved);
     document.getElementById('statPending').textContent = String(pending);
-    document.getElementById('statApprover').textContent = approver ? `${approver.name} (${approver.email})` : 'Not assigned';
+    const statApproverEl = document.getElementById('statApprover');
+    if (approvers.length === 0) {
+      statApproverEl.textContent = 'Not assigned';
+      statApproverEl.removeAttribute('title');
+    } else if (approvers.length === 1) {
+      statApproverEl.textContent = `${approvers[0].name} (${approvers[0].email})`;
+      statApproverEl.title = `${approvers[0].name} (${approvers[0].email})`;
+    } else {
+      statApproverEl.textContent = `${approvers.length} Approvers (${approvers.map(a => a.name).join(', ')})`;
+      statApproverEl.title = approvers.map(a => `${a.name} (${a.email})`).join('\n');
+    }
   }
 
   function renderUsers() {
@@ -935,9 +949,12 @@
       return;
     }
 
+    const approverCount = allUsers.filter(u => u.role === 'authorizer').length;
     usersList.innerHTML = '';
     for (const u of list) {
       const isApprover = u.role === 'authorizer';
+      const isPrimaryApprover = Boolean(u.is_primary_approver);
+      const canRemoveApprover = isApprover && !isPrimaryApprover && (isDevSession || approverCount > 1);
       const hasFleet = isApprover || u.fleet_access === 1;
       const card = document.createElement('div');
       card.className = 'user-card' + (isApprover ? ' is-approver' : '');
@@ -948,7 +965,7 @@
             <div class="user-email">${esc(u.email)}</div>
           </div>
           <div class="pills">
-            ${isApprover ? '<span class="pill approver">Active Approver</span>' : ''}
+            ${isApprover ? `<span class="pill approver">${isPrimaryApprover ? 'Primary Approver' : 'Approver'}</span>` : ''}
             ${hasFleet
               ? '<span class="pill approved">Fleet: Approved</span>'
               : u.fleet_requested === 1
@@ -963,8 +980,12 @@
             <button type="button" class="btn ${hasFleet ? 'btn-danger' : 'btn-primary'}" data-act="fleet" data-uid="${u.id}" data-grant="${hasFleet ? '0' : '1'}">
               ${hasFleet ? 'Revoke Fleet Access' : 'Approve Fleet Access'}
             </button>
-            <button type="button" class="btn btn-approver" data-act="approver" data-uid="${u.id}">
+            <button type="button" class="btn btn-approver" data-act="approver" data-uid="${u.id}" data-grant="1">
               Make Approver
+            </button>
+          ` : canRemoveApprover ? `
+            <button type="button" class="btn btn-danger" data-act="approver" data-uid="${u.id}" data-grant="0">
+              Remove Approver
             </button>
           ` : ''}
           <button type="button" class="btn" data-act="reset" data-uid="${u.id}">
@@ -985,11 +1006,22 @@
           if (act === 'fleet') {
             payload = { action: 'set-fleet-access', user_id: uid, fleet_access: btn.getAttribute('data-grant') === '1' };
           } else if (act === 'approver') {
-            if (!confirm('Transfer the Fleet Approver role to this user?')) {
-              btn.disabled = false;
-              return;
+            const grant = btn.getAttribute('data-grant') !== '0';
+            if (grant) {
+              if (!confirm('Grant Approver access to this user? Existing Approvers will keep their access, and this user can open the /fleet Approver panel.')) {
+                btn.disabled = false;
+                return;
+              }
+            } else {
+              const msg = uid === currentUserId
+                ? 'Remove your own Approver access? You will lose access to the Approver panel.'
+                : 'Remove Approver access from this user? They will still keep Live Fleet access.';
+              if (!confirm(msg)) {
+                btn.disabled = false;
+                return;
+              }
             }
-            payload = { action: 'set-approver', user_id: uid };
+            payload = { action: 'set-approver', user_id: uid, is_approver: grant };
           } else {
             payload = { action: 'generate-reset-code', user_id: uid };
           }

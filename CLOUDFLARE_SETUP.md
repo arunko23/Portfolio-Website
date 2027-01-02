@@ -224,8 +224,8 @@ async function loadSubmissionsForLocation(locationId) {
 Configure these secrets in **Cloudflare Dashboard → Pages → your project → Settings → Environment variables** (Production & Preview):
 
 ### 7.1 — Approver & Developer `/fleet` Console
-- `AUTHORIZER_EMAIL` — Email address of the active Fleet Approver (automatically gets Approver role & Live Fleet access on sign-in).
-- `DEVELOPER_ADMIN_KEY` — Developer secret key used to unlock `/fleet` at any time and assign or transfer the **Approver** role (`Make Approver`) or approve/revoke fleet access.
+- `AUTHORIZER_EMAIL` — Email address of the primary Fleet Approver (automatically gets Approver role & Live Fleet access on sign-in).
+- `DEVELOPER_ADMIN_KEY` — Developer secret key used to unlock `/fleet` at any time and grant or remove **Approver** access for multiple users (`Make Approver` / `Remove Approver`) or approve/revoke fleet access.
 
 ### 7.2 — Continue with Google (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`)
 1. In [Google Cloud Console](https://console.cloud.google.com/apis/credentials), create an **OAuth 2.0 Client ID** (Web application).

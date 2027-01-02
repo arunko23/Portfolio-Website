@@ -228,6 +228,23 @@ html, body {
 .toss-btn:hover { background: rgba(250,204,21,0.3); }
 .callout.drop { background: linear-gradient(135deg, #7c3aed, #db2777); }
 
+/* ── Dramatic Wicket Flash & Delivery Label ── */
+.wicket-flash {
+  position: fixed; inset: 0; pointer-events: none; z-index: 19; opacity: 0;
+  background: radial-gradient(circle, transparent 42%, rgba(220, 38, 38, 0.72) 100%);
+  transition: opacity 0.14s ease;
+}
+.wicket-flash.active { opacity: 1; }
+.wicket-flash.six { background: radial-gradient(circle, transparent 42%, rgba(250, 204, 21, 0.55) 100%); opacity: 1; }
+
+.delivery-tag {
+  position: fixed; top: 108px; right: 16px;
+  padding: 5px 12px; border-radius: 999px;
+  background: rgba(13, 38, 102, 0.92); border: 2px solid var(--gold);
+  font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 700;
+  color: var(--gold); z-index: 22; pointer-events: none; box-shadow: var(--shadow);
+}
+
 /* ── Callout Badge ── */
 .callout {
   position: fixed;

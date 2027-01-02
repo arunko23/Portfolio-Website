@@ -22,9 +22,9 @@ const LANG_KEY = 'games_lang';
 const BEST_KEY = 'cricket_best_score';
 
 const DIFF = {
-  easy: { label: 'Easy', rpo: 11, spd: [15.5, 19.2], swing: 0.45, spin: 0.65, wideProb: 0.07, nbProb: 0.04, pool: ['good', 'good', 'fast', 'spin'] },
-  medium: { label: 'Normal', rpo: 14, spd: [19.8, 24.5], swing: 1.05, spin: 1.45, wideProb: 0.05, nbProb: 0.03, pool: ['good', 'fast', 'short', 'spin', 'yorker'] },
-  hard: { label: 'Hard', rpo: 17, spd: [24.5, 30.2], swing: 1.75, spin: 2.30, wideProb: 0.03, nbProb: 0.025, pool: ['fast', 'yorker', 'short', 'spin', 'yorker', 'fast'] }
+  easy: { label: 'Easy', rpo: 11, spd: [16.0, 20.0], swing: 0.65, spin: 1.6, wideProb: 0.06, nbProb: 0.04, win: 0.30, sweet: 0.080, pool: ['good', 'good', 'fast', 'spin'] },
+  medium: { label: 'Normal', rpo: 14, spd: [21.5, 26.5], swing: 1.45, spin: 3.6, wideProb: 0.045, nbProb: 0.03, win: 0.24, sweet: 0.062, pool: ['good', 'fast', 'short', 'spin', 'yorker'] },
+  hard: { label: 'Hard', rpo: 17, spd: [27.5, 33.8], swing: 2.35, spin: 5.8, wideProb: 0.025, nbProb: 0.025, win: 0.19, sweet: 0.046, pool: ['fast', 'yorker', 'short', 'spin', 'yorker', 'fast', 'spin'] }
 };
 
 /* ── Live Bilingual Cricket Commentary (EN + नेपाली) ── */
@@ -125,6 +125,8 @@ const lbwImpactEl = document.getElementById('lbw-impact');
 const lbwWicketsEl = document.getElementById('lbw-wickets');
 const calloutEl = document.getElementById('callout');
 const bowlPickerEl = document.getElementById('bowl-picker');
+const wicketFlashEl = document.getElementById('wicket-flash');
+const deliveryTagEl = document.getElementById('delivery-tag');
 
 const langEnBtn = document.getElementById('lang-en');
 const langNeBtn = document.getElementById('lang-ne');
@@ -239,6 +241,35 @@ const sound = {
     g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(big ? 0.24 : 0.12, t + 0.12);
     g.gain.exponentialRampToValueAtTime(0.001, t + (big ? 1.15 : 0.55));
     n.connect(f).connect(g).connect(ctx.destination); n.start(t); n.stop(t + 1.2);
+  },
+  padThud() {
+    const ctx = this.ensure(); if (!ctx) return;
+    const t = ctx.currentTime; const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'sine'; o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.12);
+    g.gain.setValueAtTime(0.32, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+    o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + 0.15);
+  },
+  catchSlap() {
+    const ctx = this.ensure(); if (!ctx || !this.noiseBuf) return;
+    const t = ctx.currentTime; const n = ctx.createBufferSource(); n.buffer = this.noiseBuf;
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.setValueAtTime(1800, t);
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.28, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+    n.connect(f).connect(g).connect(ctx.destination); n.start(t); n.stop(t + 0.09);
+  },
+  reviewTone(pitch = 480) {
+    const ctx = this.ensure(); if (!ctx) return;
+    const t = ctx.currentTime; const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'triangle'; o.frequency.setValueAtTime(pitch, t);
+    g.gain.setValueAtTime(0.11, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+    o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + 0.19);
+  },
+  groan() {
+    const ctx = this.ensure(); if (!ctx) return;
+    const t = ctx.currentTime; const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(220, t); o.frequency.linearRampToValueAtTime(125, t + 0.45);
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(480, t);
+    g.gain.setValueAtTime(0.08, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.48);
+    o.connect(f).connect(g).connect(ctx.destination); o.start(t); o.stop(t + 0.5);
   }
 };
 btnMute.addEventListener('click', () => {
@@ -543,6 +574,17 @@ swingArc.position.set(0, 1.25, -0.2); swingArc.rotation.x = -0.35; batRoot.add(s
 const pitchRing = new THREE.Mesh(new THREE.RingGeometry(0.26, 0.44, 22), new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }));
 pitchRing.rotation.x = -Math.PI / 2; pitchRing.position.y = 0.03; scene.add(pitchRing);
 
+// Crisp directional aim guide on the pitch showing EXACTLY where your bat face points!
+const aimGuideGeo = new THREE.PlaneGeometry(0.14, 4.6);
+aimGuideGeo.translate(0, 2.3, 0);
+const aimGuide = new THREE.Mesh(
+  aimGuideGeo,
+  new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false })
+);
+aimGuide.rotation.x = -Math.PI / 2;
+aimGuide.position.set(0, 0.035, BATTER_Z - 0.15);
+scene.add(aimGuide);
+
 const ballMesh = new THREE.Mesh(new THREE.SphereGeometry(BALL_R, 14, 12), new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.35 }));
 ballMesh.add(new THREE.Mesh(new THREE.TorusGeometry(BALL_R + 0.002, 0.011, 6, 18), new THREE.MeshBasicMaterial({ color: 0xffffff })));
 scene.add(ballMesh);
@@ -594,8 +636,20 @@ const state = {
   recent: [],
   phase: 'setup', // setup | idle | runup | bowled | hit | throw | pause | handoff | over
   timer: 0, hitStop: 0, batSwing: 0, swingArcA: 0, impactFlash: 0, camPunch: 0,
-  simTime: 0, hitMade: false, lastShotBig: false, activeFielder: null
+  simTime: 0, hitMade: false, lastShotBig: false, activeFielder: null,
+  appealTimer: 0, focusX: 0, focusZ: -4.5, celebrateFielder: null
 };
+let flashTimer = null, dtTagTimer = null;
+function triggerFlash(isSix = false, ms = 420) {
+  wicketFlashEl.className = isSix ? 'wicket-flash six' : 'wicket-flash active';
+  if (flashTimer) clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => { wicketFlashEl.className = 'wicket-flash'; }, ms);
+}
+function showDeliveryTag(txt) {
+  deliveryTagEl.textContent = txt; deliveryTagEl.hidden = false;
+  if (dtTagTimer) clearTimeout(dtTagTimer);
+  dtTagTimer = setTimeout(() => { deliveryTagEl.hidden = true; }, 1900);
+}
 
 let shotFbTimer = null, lbwTimer = null, calloutT = null;
 function showShotFeedback(delta, label, kmh, isLoft) {
@@ -606,16 +660,33 @@ function showShotFeedback(delta, label, kmh, isLoft) {
   if (shotFbTimer) clearTimeout(shotFbTimer);
   shotFbTimer = setTimeout(() => { shotFeedbackEl.hidden = true; }, 2400);
 }
-function showLbwReview(pitchOk, impactOk, wicketsOk) {
-  lbwPitchEl.textContent = `PITCH: ${pitchOk ? 'IN LINE' : 'OUTSIDE LEG'}`;
-  lbwPitchEl.className = `lbw-chip ${pitchOk ? 'ok' : ''}`;
-  lbwImpactEl.textContent = `IMPACT: ${impactOk ? 'IN LINE' : 'OUTSIDE'}`;
-  lbwImpactEl.className = `lbw-chip ${impactOk ? 'ok' : ''}`;
-  lbwWicketsEl.textContent = `WICKETS: ${wicketsOk ? 'HITTING' : 'MISSING'}`;
-  lbwWicketsEl.className = `lbw-chip ${wicketsOk ? 'ok' : ''}`;
+function showDramaticLbw(pitchOk, impactOk, wicketsOk, isOut) {
+  // Dramatic 3-step Hawkeye Ball-Tracking reveal!
+  lbwPitchEl.textContent = 'PITCH: ...'; lbwPitchEl.className = 'lbw-chip';
+  lbwImpactEl.textContent = 'IMPACT: ...'; lbwImpactEl.className = 'lbw-chip';
+  lbwWicketsEl.textContent = 'WICKETS: ...'; lbwWicketsEl.className = 'lbw-chip';
   lbwBarEl.hidden = false;
+  sound.reviewTone(420);
+  setTimeout(() => {
+    lbwPitchEl.textContent = `PITCH: ${pitchOk ? 'IN LINE' : 'OUTSIDE LEG'}`;
+    lbwPitchEl.className = `lbw-chip ${pitchOk ? 'ok' : ''}`;
+    sound.reviewTone(540);
+  }, 320);
+  setTimeout(() => {
+    lbwImpactEl.textContent = `IMPACT: ${impactOk ? 'IN LINE' : 'OUTSIDE'}`;
+    lbwImpactEl.className = `lbw-chip ${impactOk ? 'ok' : ''}`;
+    sound.reviewTone(660);
+  }, 660);
+  setTimeout(() => {
+    lbwWicketsEl.textContent = `WICKETS: ${wicketsOk ? 'HITTING!' : 'MISSING'}`;
+    lbwWicketsEl.className = `lbw-chip ${wicketsOk ? 'ok' : ''}`;
+    if (isOut) {
+      sound.reviewTone(240);
+      triggerFlash(false, 650);
+    }
+  }, 1020);
   if (lbwTimer) clearTimeout(lbwTimer);
-  lbwTimer = setTimeout(() => { lbwBarEl.hidden = true; }, 3200);
+  lbwTimer = setTimeout(() => { lbwBarEl.hidden = true; }, 3800);
 }
 function showCallout(txt, cls = '', ms = 1200) {
   calloutEl.textContent = txt; calloutEl.className = `callout ${cls}`.trim(); calloutEl.hidden = false;
@@ -720,18 +791,26 @@ function releaseDelivery() {
   const isWide = cfg.mode !== 'friend' && Math.random() < d.wideProb;
   const isNoBall = !isWide && cfg.mode !== 'friend' && Math.random() < d.nbProb;
 
-  let bounceZ = 5.4, ringCol = 0xfacc15, spinX = 0, swingX = (Math.random() - 0.5) * d.swing * 2.2;
-  if (type === 'yorker') { bounceZ = 8.4; ringCol = 0xef4444; }
-  else if (type === 'short') { bounceZ = 1.4; ringCol = 0xf97316; }
-  else if (type === 'fast') { bounceZ = 6.2; ringCol = 0x38bdf8; }
-  else if (type === 'spin') { bounceZ = 4.5; ringCol = 0xa3e635; spinX = (Math.random() < 0.5 ? -1 : 1) * (2.2 + d.spin * 1.6); swingX = 0; }
+  let bounceZ = 5.4, ringCol = 0xfacc15, spinX = 0, swingX = (Math.random() - 0.5) * d.swing * 2.4;
+  let tagText = 'GOOD LENGTH';
+  if (type === 'yorker') { bounceZ = 8.45; ringCol = 0xef4444; tagText = 'TOE-CRUSHING YORKER'; }
+  else if (type === 'short') { bounceZ = 1.3; ringCol = 0xf97316; tagText = 'SHARP BOUNCER'; }
+  else if (type === 'fast') { bounceZ = 6.2; ringCol = 0x38bdf8; tagText = 'EXPRESS FAST'; }
+  else if (type === 'spin') {
+    const legSpin = Math.random() < 0.5;
+    bounceZ = 4.4; ringCol = 0xa3e635;
+    spinX = (legSpin ? -1 : 1) * (d.spin + Math.random() * 1.4);
+    swingX = 0; tagText = legSpin ? 'LEG SPIN' : 'OFF SPIN';
+  } else if (Math.abs(swingX) > 1.2) {
+    tagText = swingX > 0 ? 'OUTSWINGER' : 'INSWINGER';
+  }
 
   const targetX = isWide
     ? (Math.random() < 0.5 ? -1.12 : 1.12)
-    : (Math.random() - 0.5) * (type === 'good' || type === 'yorker' ? 0.36 : 0.62);
+    : (Math.random() - 0.5) * (type === 'good' || type === 'yorker' ? 0.34 : 0.62);
 
   const startPos = new THREE.Vector3(0.45, 2.08, BOWLER_Z + 0.35);
-  const finalSpd = type === 'fast' ? spd + 3.0 : (type === 'spin' ? Math.max(12.5, spd - 3.6) : spd);
+  const finalSpd = type === 'fast' ? spd + 3.8 : (type === 'spin' ? Math.max(12.8, spd - 5.2) : spd);
   const tB = Math.abs(bounceZ - startPos.z) / finalSpd;
   const vy = (BALL_R - startPos.y - 0.5 * GRAVITY * tB * tB) / tB;
   const vx = (targetX - startPos.x) / tB;
@@ -741,9 +820,10 @@ function releaseDelivery() {
   ball.isWide = isWide; ball.isNoBall = isNoBall; ball.checkedLBW = false; ball.isEdge = false;
   ball.tHit = state.simTime + (Math.abs(BATTER_Z - startPos.z) / finalSpd);
   pitchRing.position.set(targetX, 0.03, bounceZ);
-  pitchRing.material.color.setHex(ringCol); pitchRing.material.opacity = 0.8;
+  pitchRing.material.color.setHex(ringCol); pitchRing.material.opacity = 0.85;
   state.phase = 'bowled';
-  sound.whoosh(0.6);
+  showDeliveryTag(`${tagText} · ${Math.round(finalSpd * 3.6)} km/h`);
+  sound.whoosh(0.65);
   if (isNoBall) showCallout('NO BALL!', 'out', 700);
 }
 
@@ -771,11 +851,15 @@ function recordOutcome(runs, isWkt = false, kind = 'normal', chipText = null) {
     showCallout('FREE HIT! NOT OUT', 'four', 1250); sayCommentary('freeHitSave');
   } else if (isWkt) {
     state.wkts += 1; state.recent.push('W');
-    state.batters[state.striker] = { r: 0, b: 0 }; // bring in next batter!
-    sound.stumps(); sound.crowdCheer(true); crowdCheerTimer = 2.0;
-    umpire.signal = 'out'; umpire.timer = 2.2;
-    const wLabel = kind === 'lbw' ? 'OUT! LBW!' : (kind === 'caught' ? 'OUT! CAUGHT!' : 'BOWLED OUT!');
-    showCallout(wLabel, 'out', 1450);
+    state.batters[state.striker] = { r: 0, b: 0 };
+    if (kind === 'caught') sound.catchSlap();
+    else sound.stumps();
+    sound.crowdCheer(true); crowdCheerTimer = 2.6; state.appealTimer = 1.6;
+    triggerFlash(false, 600);
+    umpire.signal = 'out'; umpire.timer = 2.5;
+    const catcherName = state.celebrateFielder ? state.celebrateFielder.name.toUpperCase() : '';
+    const wLabel = kind === 'lbw' ? 'OUT! LBW!' : (kind === 'caught' ? `CAUGHT! (${catcherName})` : 'BOWLED OUT!');
+    showCallout(wLabel, 'out', 1750);
     sayCommentary(kind === 'lbw' ? 'lbw' : (kind === 'caught' ? 'caught' : 'bowled'));
     sendToPhone({ type: 'bomb' });
   } else {
@@ -784,6 +868,7 @@ function recordOutcome(runs, isWkt = false, kind = 'normal', chipText = null) {
     state.recent.push(chipText || String(runs));
     if (runs === 6) {
       state.sixes++; sound.crowdCheer(true); launchFireworks(2); crowdCheerTimer = 2.5;
+      triggerFlash(true, 450);
       umpire.signal = 'six'; umpire.timer = 2.1;
       showCallout(lang === 'ne' ? 'छक्का! ६ रन!' : 'MASSIVE SIX!', 'six', 1300); sayCommentary('six');
     } else if (runs === 4) {
@@ -836,7 +921,7 @@ function classifyShot(dirX, isLoft, isEdge) {
   return isLoft ? 'STRAIGHT LOFT' : 'STRAIGHT DRIVE';
 }
 
-function registerBatSwing(power, source = 'phone') {
+function registerBatSwing(power, source = 'phone', swingYawDir = 0) {
   const now = performance.now();
   const p01 = THREE.MathUtils.clamp(power, 0.2, 1.0);
   phone.lastSwingAt = now; phone.swing = Math.max(phone.swing, p01);
@@ -846,27 +931,30 @@ function registerBatSwing(power, source = 'phone') {
   if (state.phase === 'idle') { startNextBall(); return; }
   if (state.phase !== 'bowled' || state.hitMade) return;
 
+  const d = DIFF[cfg.diff];
   const lag = source === 'phone' ? 0.04 : 0;
   const delta = (state.simTime - ball.tHit) - lag;
-  if (Math.abs(delta) > 0.29) {
-    if (delta < -0.29 && delta > -0.78) { showCallout('TOO EARLY', '', 600); showShotFeedback(-0.28, 'TOO EARLY', 0, false); }
+  if (Math.abs(delta) > d.win) {
+    if (delta < -d.win && delta > -0.78) { showCallout('TOO EARLY', '', 600); showShotFeedback(-0.28, 'TOO EARLY', 0, false); }
     return;
   }
 
+  // TRUE BAT-DIRECTION PHYSICS: bat yaw aim (75%) + wrist swing vector + timing nuance!
   state.hitMade = true;
   const absD = Math.abs(delta);
-  const isEdge = absD > 0.19;
-  const isSweet = absD < 0.064;
-  const timingQ = isSweet ? 1.0 : Math.max(0.22, 1 - absD / 0.27);
+  const isEdge = absD > d.win * 0.68;
+  const isSweet = absD < d.sweet;
+  const timingQ = isSweet ? 1.0 : Math.max(0.20, 1 - absD / d.win);
   const yawAim = phone.useMouse ? phone.mouseX : phone.aimX;
   const pitchAim = phone.useMouse ? (phone.loftKey !== 0 ? phone.loftKey : phone.mouseY) : phone.aimY;
-  const dirAngle = THREE.MathUtils.clamp(yawAim * 0.72 + delta * 2.1, -1.08, 1.08);
+  // Combine where bat face points + real gyro swing whip direction so ball goes WHERE you hit it!
+  const batDirAngle = THREE.MathUtils.clamp(yawAim * 1.10 + swingYawDir * 0.28 + delta * 0.85, -1.25, 1.25);
   const isLoft = !isEdge && (pitchAim >= 0.14 || p01 >= 0.85);
-  const exitSpeed = isEdge ? 9.5 + p01 * 5.0 : THREE.MathUtils.lerp(16.0, 35.5, timingQ * 0.56 + p01 * 0.44);
-  const vy = isEdge ? 5.8 + Math.random() * 2.5 : (isLoft ? THREE.MathUtils.lerp(9.6, 16.5, p01 * 0.6 + timingQ * 0.4) : THREE.MathUtils.lerp(1.4, 3.6, p01));
+  const exitSpeed = isEdge ? 10.0 + p01 * 5.0 : THREE.MathUtils.lerp(16.5, 36.5, timingQ * 0.54 + p01 * 0.46);
+  const vy = isEdge ? 6.2 + Math.random() * 2.5 : (isLoft ? THREE.MathUtils.lerp(9.6, 16.8, p01 * 0.6 + timingQ * 0.4) : THREE.MathUtils.lerp(1.4, 3.6, p01));
   const horizSpd = Math.sqrt(Math.max(25, exitSpeed * exitSpeed - vy * vy * 0.45));
-  const vx = isEdge ? (Math.random() < 0.5 ? 6.5 : -6.5) : Math.sin(dirAngle) * horizSpd;
-  const vz = isEdge ? 5.5 : -Math.cos(dirAngle) * horizSpd; // edges pop up near WK/Slip!
+  const vx = isEdge ? (Math.sign(yawAim || 1) * (5.5 + Math.random() * 4.5)) : Math.sin(batDirAngle) * horizSpd;
+  const vz = isEdge ? (Math.random() < 0.45 ? 4.8 : -4.2) : -Math.cos(batDirAngle) * horizSpd;
 
   ball.vel.set(vx, vy, vz); ball.hitStart.copy(ball.pos);
   ball.hitBounces = 0; ball.hitResolved = false; ball.isEdge = isEdge;
@@ -898,13 +986,18 @@ function processMotion(pkt) {
   const lin = Math.hypot(pkt.ax || 0, pkt.ay || 0, pkt.az || 0);
   phone.swing = Math.max(THREE.MathUtils.clamp(Math.max(w / 1000, lin / 15), 0, 1), phone.swing * 0.86);
   if (!gyroSwing.active) {
-    if ((w > 200 || lin > 9.5) && now - gyroSwing.lastFireAt > 260) { gyroSwing.active = true; gyroSwing.peakW = w; gyroSwing.peakLin = lin; gyroSwing.startAt = now; }
+    if ((w > 200 || lin > 9.5) && now - gyroSwing.lastFireAt > 260) {
+      gyroSwing.active = true; gyroSwing.peakW = w; gyroSwing.peakLin = lin;
+      gyroSwing.peakRy = pkt.ry || 0; gyroSwing.startAt = now;
+    }
     return;
   }
-  if (w > gyroSwing.peakW) gyroSwing.peakW = w; if (lin > gyroSwing.peakLin) gyroSwing.peakLin = lin;
+  if (w > gyroSwing.peakW) { gyroSwing.peakW = w; gyroSwing.peakRy = pkt.ry || 0; }
+  if (lin > gyroSwing.peakLin) gyroSwing.peakLin = lin;
   if (w < gyroSwing.peakW * 0.78 || now - gyroSwing.startAt > 165) {
     const p = THREE.MathUtils.clamp(Math.max((gyroSwing.peakW - 160) / 860, (gyroSwing.peakLin - 6.5) / 14), 0.22, 1.0);
-    gyroSwing.active = false; gyroSwing.lastFireAt = now; registerBatSwing(p, 'phone');
+    const swingYawDir = Math.abs(gyroSwing.peakRy || 0) > 60 ? THREE.MathUtils.clamp(-(gyroSwing.peakRy || 0) / 500, -1, 1) : 0;
+    gyroSwing.active = false; gyroSwing.lastFireAt = now; registerBatSwing(p, 'phone', swingYawDir);
   }
 }
 
@@ -1083,9 +1176,14 @@ function animate(now) {
         const impactOk = Math.abs(ball.pos.x) <= 0.25;
         const wicketsOk = Math.abs(predX) <= 0.23 && predY >= 0 && predY <= 0.80;
         if (pitchOk && impactOk && wicketsOk) {
-          showLbwReview(pitchOk, impactOk, wicketsOk);
+          sound.padThud();
+          state.appealTimer = 2.0;
+          state.camPunch = 0.35;
+          showCallout('HOWZAT!!', 'out', 950);
+          showDramaticLbw(pitchOk, impactOk, wicketsOk, !ball.isNoBall);
           if (ball.isNoBall) recordOutcome(0, false, 'noball');
           else recordOutcome(0, true, 'lbw');
+          state.timer = 2.6;
         }
       }
     }
@@ -1129,17 +1227,22 @@ function animate(now) {
         f.root.lookAt(ball.pos.x, 0, ball.pos.z);
         f.legL.rotation.x = Math.sin(now * 0.025) * 0.7; f.legR.rotation.x = -Math.sin(now * 0.025) * 0.7;
       }
-      // Aerial catch / DROP check!
-      if (!ball.hitResolved && !ball.catchChecked && ball.hitBounces === 0 && ball.pos.y > 0.35 && ball.pos.y < 3.0 && dist < f.catchR) {
+      // Aerial catch / DROP check with dramatic reaction!
+      if (!ball.hitResolved && !ball.catchChecked && ball.hitBounces === 0 && ball.pos.y > 0.35 && ball.pos.y < 3.4 && dist < f.catchR) {
         ball.catchChecked = true;
         const speed = ball.vel.length();
-        const catchProb = THREE.MathUtils.clamp(0.90 - speed * 0.016 - dist * 0.08 - Math.abs(ball.pos.y - 1.5) * 0.12, 0.25, 0.90);
+        const catchProb = THREE.MathUtils.clamp(0.92 - speed * 0.015 - dist * 0.07 - Math.abs(ball.pos.y - 1.5) * 0.11, 0.28, 0.92);
         if (Math.random() < catchProb) {
-          ball.hitResolved = true; f.root.rotation.x = 0.2;
+          ball.hitResolved = true; ball.vel.set(0, 0, 0);
+          state.celebrateFielder = f;
+          f.armL.rotation.z = 2.8; f.armR.rotation.z = -2.8;
+          state.focusX = f.root.position.x * 0.35; state.focusZ = f.root.position.z * 0.55;
           if (ball.isNoBall) recordOutcome(1, false, 'noball');
           else recordOutcome(0, true, 'caught');
+          state.timer = 2.4;
         } else {
-          showCallout('DROPPED!', 'drop', 1000); sayCommentary('dropped');
+          sound.groan();
+          showCallout(`DROPPED BY ${f.name.toUpperCase()}!`, 'drop', 1200); sayCommentary('dropped');
           ball.vel.multiplyScalar(0.35); ball.vel.y = 2.8; f.diving = 0.6;
         }
       }
@@ -1238,7 +1341,26 @@ function animate(now) {
     ballTrail[i].material.opacity = showTr ? (1 - i / TRAIL_N) * (state.phase === 'hit' ? 0.65 : 0.25) : 0;
   }
 
+  // Live aim guide shows where your bat face is aimed before you swing!
+  const aimAng = THREE.MathUtils.clamp((phone.useMouse ? phone.mouseX : phone.aimX) * 1.10, -1.25, 1.25);
+  aimGuide.position.x = batRoot.position.x;
+  aimGuide.rotation.z = -aimAng;
+  aimGuide.material.opacity = state.phase === 'bowled' || state.phase === 'runup' || state.phase === 'idle' ? 0.42 : 0;
+
+  // Dramatic LBW / catch appeal arms raised!
+  if (state.appealTimer > 0) {
+    state.appealTimer = Math.max(0, state.appealTimer - dt);
+    bowler.armR.rotation.z = -2.7; bowler.armL.rotation.z = 2.7;
+    fielders.forEach((ff) => { if (!ff.diving) { ff.armL.rotation.z = 2.6; ff.armR.rotation.z = -2.6; } });
+  } else {
+    bowler.armR.rotation.z = 0; bowler.armL.rotation.z = 0;
+    fielders.forEach((ff) => { if (ff !== state.celebrateFielder) { ff.armL.rotation.z = 0; ff.armR.rotation.z = 0; } });
+  }
+
+  // Smooth dramatic camera pan toward catch/wicket or back to pitch
+  if (state.phase !== 'hit' && state.phase !== 'pause') { state.focusX = 0; state.focusZ = -4.5; state.celebrateFielder = null; }
   camera.position.z = BATTER_Z + 4.5 - state.camPunch * 0.45;
+  camera.lookAt(THREE.MathUtils.lerp(0, state.focusX, 0.4), 0.9, THREE.MathUtils.lerp(-4.5, state.focusZ, 0.35));
   phone.swing *= Math.pow(0.08, dt); swingFillEl.style.width = `${Math.round(Math.min(1, phone.swing) * 100)}%`;
   renderer.render(scene, camera);
 }

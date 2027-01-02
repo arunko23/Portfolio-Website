@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Phone Table Tennis — Games</title>
+  <link rel="icon" type="image/svg+xml" href="../favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+
+  <!-- Three.js ES module import map -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+      }
+    }
+  </script>
+  <!-- PeerJS (WebRTC pairing) & QRCode generator -->
+  <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+</head>
+
+<body>
+  <!-- Full-screen 3D canvas container -->
+  <div id="scene-container" aria-label="3D Table Tennis Court"></div>
+
+  <!-- Top HUD: Navigation, Scoreboard, Connection Pill -->
+  <header class="hud-top">
+    <div class="hud-left">
+      <a href="../index.html" class="brand-chip" title="Back to Portfolio">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M19 12H5"></path>
+          <path d="m12 19-7-7 7-7"></path>
+        </svg>
+        <span>Games</span>
+      </a>
+      <div class="status-pill" id="connection-pill" data-state="waiting">
+        <span class="status-dot"></span>
+        <span id="connection-text">Initializing room…</span>
+      </div>
+    </div>
+
+    <div class="scoreboard" aria-live="polite">
+      <div class="score-side score-cpu">
+        <span class="score-label">CPU</span>
+        <span class="serve-dot" id="serve-dot-cpu" title="CPU serving"></span>
+        <span class="score-value" id="score-cpu">0</span>
+      </div>
+      <div class="score-center">
+        <span class="rally-badge" id="rally-badge">RALLY 0</span>
+        <span class="match-info" id="match-info">FIRST TO 11</span>
+      </div>
+      <div class="score-side score-player">
+        <span class="score-value" id="score-player">0</span>
+        <span class="serve-dot active" id="serve-dot-player" title="Your serve"></span>
+        <span class="score-label">YOU</span>
+      </div>
+    </div>
+
+    <div class="hud-right">
+      <select id="difficulty-select" class="hud-select" aria-label="Opponent difficulty">
+        <option value="easy">Easy</option>
+        <option value="medium" selected>Medium</option>
+        <option value="hard">Hard</option>
+      </select>
+      <button id="btn-pair" class="hud-btn" type="button" title="Show QR Code">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+          <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+          <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+          <path d="M14 14h3v3h-3z"></path>
+          <path d="M20 14h1v1"></path>
+          <path d="M14 20h1v1"></path>
+          <path d="M18 18h3v3h-3z"></path>
+        </svg>
+        <span>Phone QR</span>
+      </button>
+      <button id="btn-mute" class="hud-btn hud-icon-btn" type="button" title="Toggle Sound" aria-label="Toggle Sound">
+        <svg id="icon-sound-on" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+          <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+          <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+        </svg>
+        <svg id="icon-sound-off" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" hidden>
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+          <line x1="23" y1="9" x2="17" y2="15"></line>
+          <line x1="17" y1="9" x2="23" y2="15"></line>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Center callout banner (points, serve prompts, spin/power feedback) -->
+  <div id="callout" class="callout" hidden>
+    <div id="callout-main" class="callout-main"></div>
+    <div id="callout-sub" class="callout-sub"></div>
+  </div>
+
+  <!-- Shot feedback chip (last shot speed & spin) -->
+  <div id="shot-telemetry" class="shot-telemetry" hidden>
+    <span id="shot-power">0 km/h</span>
+    <span class="dot-sep">•</span>
+    <span id="shot-spin">Flat</span>
+  </div>
+
+  <!-- Bottom HUD: Live Phone Bat Telemetry + Action Controls -->
+  <footer class="hud-bottom">
+    <div class="telemetry-card">
+      <div class="telemetry-item">
+        <span class="t-label">INPUT</span>
+        <span class="t-val" id="input-mode-label">Phone / Mouse</span>
+      </div>
+      <div class="telemetry-item">
+        <span class="t-label">RATE</span>
+        <span class="t-val" id="sensor-hz">0 Hz</span>
+      </div>
+      <div class="telemetry-item">
+        <span class="t-label">TILT</span>
+        <span class="t-val" id="bat-tilt-readout">0° / 0°</span>
+      </div>
+      <div class="telemetry-item power-item">
+        <span class="t-label">SWING</span>
+        <div class="power-bar-track">
+          <div class="power-bar-fill" id="swing-bar-fill"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="bottom-actions">
+      <button id="btn-serve" class="action-btn action-primary" type="button">Serve (Space)</button>
+      <button id="btn-recenter-host" class="action-btn" type="button" title="Recenter bat angle">Recenter</button>
+      <button id="btn-mouse-toggle" class="action-btn" type="button" title="Toggle mouse control fallback">Use Mouse</button>
+      <button id="btn-reset" class="action-btn" type="button" title="Restart match">New Match</button>
+    </div>
+  </footer>
+
+  <!-- QR Pairing Drawer / Card -->
+  <aside id="qr-panel" class="qr-panel" aria-label="Pair your phone controller">
+    <div class="qr-header">
+      <div>
+        <h2>Pair Phone Bat</h2>
+        <p class="qr-subtitle">Scan with your phone camera — no app needed</p>
+      </div>
+      <button id="btn-close-qr" class="close-btn" type="button" aria-label="Hide QR panel">&times;</button>
+    </div>
+
+    <div class="qr-box-wrap">
+      <div id="qrcode" class="qr-box"></div>
+    </div>
+
+    <div class="room-meta">
+      <div class="room-code-row">
+        <span class="room-code-label">ROOM</span>
+        <code id="room-code" class="room-code">------</code>
+        <button id="btn-new-room" class="mini-btn" type="button" title="Generate new room">New</button>
+      </div>
+      <div class="room-link-row">
+        <input id="controller-url-input" class="url-input" type="text" readonly aria-label="Controller URL">
+        <button id="btn-copy-url" class="mini-btn" type="button">Copy</button>
+      </div>
+    </div>
+
+    <ol class="qr-steps">
+      <li>Scan the QR code (requires HTTPS for motion sensors).</li>
+      <li>Tap <strong>Start</strong> on your phone to allow motion access.</li>
+      <li>Hold like a bat, face the screen, and tap <strong>Recenter</strong>.</li>
+      <li>Swing faster for power; tilt angle for direction &amp; spin.</li>
+    </ol>
+
+    <div id="qr-footer-status" class="qr-footer-status">
+      Waiting for phone to connect via WebRTC…
+    </div>
+  </aside>
+
+  <!-- Match Over Modal -->
+  <div id="gameover-modal" class="modal-backdrop" hidden>
+    <div class="modal-card">
+      <p class="modal-eyebrow">MATCH COMPLETE</p>
+      <h2 id="gameover-title">You Win!</h2>
+      <p id="gameover-score" class="modal-score">11 — 7</p>
+      <div class="modal-stats">
+        <div>
+          <span class="stat-num" id="stat-best-rally">0</span>
+          <span class="stat-lbl">Longest Rally</span>
+        </div>
+        <div>
+          <span class="stat-num" id="stat-top-speed">0</span>
+          <span class="stat-lbl">Top Shot km/h</span>
+        </div>
+      </div>
+      <button id="btn-rematch" class="action-btn action-primary modal-cta" type="button">Play Again</button>
+    </div>
+  </div>
+
+  <script type="module" src="game.js"></script>
+</body>
+
+</html>

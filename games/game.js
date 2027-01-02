@@ -246,13 +246,13 @@ btnMute.addEventListener('click', () => {
 });
 
 /* ============================================================================
-   Three.js Scene Setup
+   Three.js Scene Setup — Asian Games Hangzhou Tournament Arena Theme
    ============================================================================ */
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0c1424);
-scene.fog = new THREE.Fog(0x0c1424, 9, 22);
+scene.background = new THREE.Color(0x28206f);
+scene.fog = new THREE.Fog(0x28206f, 11, 28);
 
-const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.05, 40);
+const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.05, 45);
 camera.position.set(0, 1.88, 3.02);
 camera.lookAt(0, 0.84, -0.35);
 
@@ -262,125 +262,333 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.08;
+renderer.toneMappingExposure = 1.06;
 sceneContainer.appendChild(renderer.domElement);
 
-// Arena lighting
-const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.88);
+// Bright, crisp indoor stadium lighting
+const hemiLight = new THREE.HemisphereLight(0xf3f0ff, 0x9c3f41, 1.08);
 scene.add(hemiLight);
 
-const keyLight = new THREE.DirectionalLight(0xfff7ed, 1.75);
-keyLight.position.set(2.4, 5.2, 2.8);
+const keyLight = new THREE.DirectionalLight(0xffffff, 1.85);
+keyLight.position.set(2.2, 6.0, 2.6);
 keyLight.castShadow = true;
 keyLight.shadow.mapSize.set(2048, 2048);
 keyLight.shadow.camera.near = 1;
-keyLight.shadow.camera.far = 14;
-keyLight.shadow.camera.left = -3;
-keyLight.shadow.camera.right = 3;
-keyLight.shadow.camera.top = 3;
-keyLight.shadow.camera.bottom = -3;
+keyLight.shadow.camera.far = 16;
+keyLight.shadow.camera.left = -4;
+keyLight.shadow.camera.right = 4;
+keyLight.shadow.camera.top = 4;
+keyLight.shadow.camera.bottom = -4;
 keyLight.shadow.bias = -0.0005;
 scene.add(keyLight);
 
-const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.65);
-rimLight.position.set(-3.0, 2.8, -3.5);
+const rimLight = new THREE.DirectionalLight(0xc4b5fd, 0.72);
+rimLight.position.set(-3.2, 3.0, -3.8);
 scene.add(rimLight);
 
-const overheadGlow = new THREE.PointLight(0xe0f2fe, 0.9, 10);
-overheadGlow.position.set(0, 3.1, 0);
+const overheadGlow = new THREE.PointLight(0xffffff, 1.15, 14);
+overheadGlow.position.set(0, 3.4, 0);
 scene.add(overheadGlow);
 
-/* ── Floor & Arena Backdrop ── */
+/* ── Coral-Red Tournament Court Floor ── */
 function createFloorTexture() {
   const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 512;
+  c.width = 1024;
+  c.height = 1024;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#11192b';
-  ctx.fillRect(0, 0, 512, 512);
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
-  ctx.lineWidth = 2;
-  for (let i = 0; i <= 512; i += 64) {
-    ctx.beginPath();
-    ctx.moveTo(i, 0);
-    ctx.lineTo(i, 512);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(0, i);
-    ctx.lineTo(512, i);
-    ctx.stroke();
+
+  // Vibrant coral-red / terracotta tournament rubber mat
+  const grad = ctx.createRadialGradient(512, 480, 120, 512, 512, 740);
+  grad.addColorStop(0, '#de6963');
+  grad.addColorStop(0.65, '#ce5854');
+  grad.addColorStop(1, '#b64947');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 1024, 1024);
+
+  // Subtle matte vinyl grain
+  ctx.fillStyle = 'rgba(255,255,255,0.025)';
+  for (let i = 0; i < 6500; i++) {
+    ctx.fillRect(Math.random() * 1024, Math.random() * 1024, 2, 2);
   }
+  ctx.fillStyle = 'rgba(0,0,0,0.02)';
+  for (let i = 0; i < 3500; i++) {
+    ctx.fillRect(Math.random() * 1024, Math.random() * 1024, 2, 2);
+  }
+
+  // Court subtle border decal
+  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(215, 220, 594, 584);
+
+  // Subtle floor lettering behind table
+  ctx.save();
+  ctx.fillStyle = 'rgba(255,255,255,0.22)';
+  ctx.font = '800 32px Inter, Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('TABLE TENNIS ARENA', 512, 268);
+  ctx.restore();
+
   const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(8, 8);
+  tex.anisotropy = 8;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
 const floor = new THREE.Mesh(
-  new THREE.PlaneGeometry(24, 24),
-  new THREE.MeshStandardMaterial({ map: createFloorTexture(), roughness: 0.85, metalness: 0.05 })
+  new THREE.PlaneGeometry(18, 18),
+  new THREE.MeshStandardMaterial({ map: createFloorTexture(), roughness: 0.88, metalness: 0.02 })
 );
 floor.rotation.x = -Math.PI / 2;
 floor.receiveShadow = true;
 scene.add(floor);
 
-// Court surround barrier
-const courtRingMat = new THREE.MeshStandardMaterial({ color: 0x162238, roughness: 0.7, metalness: 0.1 });
-const backBarrier = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.72, 0.08), courtRingMat);
-backBarrier.position.set(0, 0.36, -3.55);
+/* ── Royal Purple Surround Barriers (Hangzhou Aesthetic) ── */
+function createBarrierTexture(labelLeft, labelRight) {
+  const c = document.createElement('canvas');
+  c.width = 1024;
+  c.height = 160;
+  const ctx = c.getContext('2d');
+
+  const g = ctx.createLinearGradient(0, 0, 1024, 160);
+  g.addColorStop(0, '#3e3091');
+  g.addColorStop(0.5, '#4c3ca8');
+  g.addColorStop(1, '#392a87');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 1024, 160);
+
+  // Soft lavender top trim line
+  ctx.fillStyle = 'rgba(224, 215, 255, 0.55)';
+  ctx.fillRect(0, 0, 1024, 6);
+
+  // Stylized wave motif
+  ctx.strokeStyle = 'rgba(216, 206, 255, 0.25)';
+  ctx.lineWidth = 4;
+  for (let w = 0; w < 3; w++) {
+    ctx.beginPath();
+    for (let x = 0; x <= 1024; x += 16) {
+      const y = 115 + Math.sin(x * 0.015 + w * 0.7) * 14 + w * 10;
+      if (x === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+
+  // Divider panel seams
+  ctx.fillStyle = 'rgba(20, 14, 60, 0.35)';
+  ctx.fillRect(510, 0, 4, 160);
+
+  // Clean original arena typography
+  ctx.fillStyle = 'rgba(241, 238, 255, 0.78)';
+  ctx.font = '800 38px Inter, Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(labelLeft, 256, 94);
+  ctx.fillText(labelRight, 768, 94);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.anisotropy = 4;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+const backBarrierMat = new THREE.MeshStandardMaterial({
+  map: createBarrierTexture('TABLE TENNIS', 'CHAMPIONSHIP'),
+  roughness: 0.65,
+  metalness: 0.08
+});
+const sideBarrierMat = new THREE.MeshStandardMaterial({
+  map: createBarrierTexture('ARENA COURT', 'PHONE BAT'),
+  roughness: 0.65,
+  metalness: 0.08
+});
+const barrierEdgeMat = new THREE.MeshStandardMaterial({ color: 0x302375, roughness: 0.7 });
+
+const backBarrier = new THREE.Mesh(
+  new THREE.BoxGeometry(6.8, 0.74, 0.09),
+  [barrierEdgeMat, barrierEdgeMat, barrierEdgeMat, barrierEdgeMat, backBarrierMat, barrierEdgeMat]
+);
+backBarrier.position.set(0, 0.37, -3.55);
 backBarrier.receiveShadow = true;
+backBarrier.castShadow = true;
 scene.add(backBarrier);
 
-const leftBarrier = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.72, 7.1), courtRingMat);
-leftBarrier.position.set(-3.2, 0.36, 0);
+const leftBarrier = new THREE.Mesh(
+  new THREE.BoxGeometry(0.09, 0.74, 7.2),
+  [sideBarrierMat, barrierEdgeMat, barrierEdgeMat, barrierEdgeMat, barrierEdgeMat, barrierEdgeMat]
+);
+leftBarrier.position.set(-3.4, 0.37, 0);
+leftBarrier.receiveShadow = true;
 scene.add(leftBarrier);
 
-const rightBarrier = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.72, 7.1), courtRingMat);
-rightBarrier.position.set(3.2, 0.36, 0);
+const rightBarrier = new THREE.Mesh(
+  new THREE.BoxGeometry(0.09, 0.74, 7.2),
+  [barrierEdgeMat, sideBarrierMat, barrierEdgeMat, barrierEdgeMat, barrierEdgeMat, barrierEdgeMat]
+);
+rightBarrier.position.set(3.4, 0.37, 0);
+rightBarrier.receiveShadow = true;
 scene.add(rightBarrier);
 
-// Subtle accent stripe on far barrier
-const stripe = new THREE.Mesh(
-  new THREE.BoxGeometry(6.42, 0.05, 0.09),
-  new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
-);
-stripe.position.set(0, 0.69, -3.55);
-scene.add(stripe);
+/* ── Tall Indigo-Purple Stadium Backdrop Walls & Center Tunnel ── */
+function createBackdropTexture(side) {
+  const c = document.createElement('canvas');
+  c.width = 1024;
+  c.height = 512;
+  const ctx = c.getContext('2d');
 
-/* ── Table Tennis Table ── */
+  const g = ctx.createLinearGradient(0, 0, 0, 512);
+  g.addColorStop(0, '#36268c');
+  g.addColorStop(0.55, '#2b2078');
+  g.addColorStop(1, '#20185f');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 1024, 512);
+
+  // Subtle top arena glow band
+  const band = ctx.createLinearGradient(0, 0, 1024, 0);
+  band.addColorStop(0, 'rgba(167, 139, 250, 0.14)');
+  band.addColorStop(0.5, 'rgba(221, 214, 254, 0.24)');
+  band.addColorStop(1, 'rgba(167, 139, 250, 0.14)');
+  ctx.fillStyle = band;
+  ctx.fillRect(0, 0, 1024, 20);
+
+  if (side === 'left') {
+    ctx.fillStyle = 'rgba(230, 224, 255, 0.36)';
+    ctx.font = '800 88px Inter, Arial, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('ASIAN', 64, 210);
+    ctx.fillText('ARENA', 64, 305);
+  } else {
+    // Stylized wave crest emblem (inspired by Hangzhou curves, original artwork)
+    ctx.save();
+    ctx.strokeStyle = 'rgba(226, 220, 255, 0.42)';
+    ctx.lineWidth = 6;
+    for (let r = 0; r < 5; r++) {
+      ctx.beginPath();
+      ctx.arc(270, 290, 62 + r * 20, Math.PI * 1.05, Math.PI * 1.88);
+      ctx.stroke();
+    }
+    ctx.restore();
+    ctx.fillStyle = 'rgba(230, 224, 255, 0.4)';
+    ctx.font = '700 50px Inter, Arial, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('TABLE TENNIS', 440, 225);
+    ctx.font = '600 32px Inter, Arial, sans-serif';
+    ctx.fillStyle = 'rgba(205, 194, 255, 0.38)';
+    ctx.fillText('GRAND FINALS', 440, 275);
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+const backdropLeft = new THREE.Mesh(
+  new THREE.PlaneGeometry(7.2, 4.4),
+  new THREE.MeshBasicMaterial({ map: createBackdropTexture('left') })
+);
+backdropLeft.position.set(-4.65, 2.2, -5.8);
+scene.add(backdropLeft);
+
+const backdropRight = new THREE.Mesh(
+  new THREE.PlaneGeometry(7.2, 4.4),
+  new THREE.MeshBasicMaterial({ map: createBackdropTexture('right') })
+);
+backdropRight.position.set(4.65, 2.2, -5.8);
+scene.add(backdropRight);
+
+// Dark central arena tunnel
+const tunnel = new THREE.Mesh(
+  new THREE.PlaneGeometry(2.3, 4.4),
+  new THREE.MeshBasicMaterial({ color: 0x090814 })
+);
+tunnel.position.set(0, 2.2, -5.85);
+scene.add(tunnel);
+
+/* ── Official Props: Left Umpire Chair & Right Purple Score Desk ── */
+const umpireGroup = new THREE.Group();
+const frameDarkMat = new THREE.MeshStandardMaterial({ color: 0x1e2028, roughness: 0.5, metalness: 0.6 });
+const purplePropMat = new THREE.MeshStandardMaterial({ color: 0x433291, roughness: 0.58, metalness: 0.1 });
+[[-0.22, -0.22], [0.22, -0.22], [-0.22, 0.22], [0.22, 0.22]].forEach(([lx, lz]) => {
+  const ul = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.02, 0.92, 8), frameDarkMat);
+  ul.position.set(lx, 0.46, lz);
+  ul.castShadow = true;
+  umpireGroup.add(ul);
+});
+const seat = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.08, 0.48), purplePropMat);
+seat.position.set(0, 0.92, 0);
+umpireGroup.add(seat);
+const backrest = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.42, 0.48), purplePropMat);
+backrest.position.set(-0.22, 1.15, 0);
+umpireGroup.add(backrest);
+umpireGroup.position.set(-2.65, 0, -0.15);
+scene.add(umpireGroup);
+
+const deskGroup = new THREE.Group();
+const deskBody = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.72, 0.88), purplePropMat);
+deskBody.position.set(0, 0.36, 0);
+deskBody.castShadow = true;
+deskBody.receiveShadow = true;
+deskGroup.add(deskBody);
+const deskCanvas = document.createElement('canvas');
+deskCanvas.width = 128;
+deskCanvas.height = 128;
+const dctx = deskCanvas.getContext('2d');
+dctx.fillStyle = '#3b2c82';
+dctx.fillRect(0, 0, 128, 128);
+dctx.fillStyle = '#f8fafc';
+dctx.font = '800 72px Inter, Arial, sans-serif';
+dctx.textAlign = 'center';
+dctx.textBaseline = 'middle';
+dctx.fillText('5', 64, 66);
+const deskNumTex = new THREE.CanvasTexture(deskCanvas);
+deskNumTex.colorSpace = THREE.SRGBColorSpace;
+const deskNumPlate = new THREE.Mesh(
+  new THREE.PlaneGeometry(0.32, 0.32),
+  new THREE.MeshBasicMaterial({ map: deskNumTex })
+);
+deskNumPlate.position.set(0, 0.42, 0.445);
+deskGroup.add(deskNumPlate);
+const deskTablet = new THREE.Mesh(
+  new THREE.BoxGeometry(0.28, 0.18, 0.04),
+  new THREE.MeshStandardMaterial({ color: 0x0f172a, emissive: 0x1e293b, roughness: 0.3 })
+);
+deskTablet.position.set(0, 0.81, 0);
+deskTablet.rotation.x = -0.35;
+deskGroup.add(deskTablet);
+deskGroup.position.set(2.55, 0, 0.1);
+scene.add(deskGroup);
+
+/* ── Hangzhou Charcoal-Black Table with Sculpted Gold Arch Pedestal Legs ── */
 function createTableTexture() {
   const c = document.createElement('canvas');
   c.width = 1024;
   c.height = 1792;
   const ctx = c.getContext('2d');
 
-  // Classic ITTF tournament blue gradient
+  // Sleek matte charcoal-black tournament top (matching the Hangzhou photo)
   const grad = ctx.createLinearGradient(0, 0, 1024, 1792);
-  grad.addColorStop(0, '#0f4c81');
-  grad.addColorStop(0.5, '#155fa0');
-  grad.addColorStop(1, '#0d4473');
+  grad.addColorStop(0, '#23262b');
+  grad.addColorStop(0.5, '#2b2e34');
+  grad.addColorStop(1, '#1e2025');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 1024, 1792);
 
-  // Very subtle micro-grain
-  ctx.fillStyle = 'rgba(255,255,255,0.015)';
-  for (let i = 0; i < 4000; i++) {
+  // Subtle matte anti-glare grain
+  ctx.fillStyle = 'rgba(255,255,255,0.012)';
+  for (let i = 0; i < 4500; i++) {
     ctx.fillRect(Math.random() * 1024, Math.random() * 1792, 2, 2);
   }
 
-  // White boundary lines (2cm proportional)
-  const lw = 22;
+  // Crisp bright white outer boundary lines
+  const lw = 24;
   ctx.strokeStyle = '#f8fafc';
   ctx.lineWidth = lw;
   ctx.strokeRect(lw / 2, lw / 2, 1024 - lw, 1792 - lw);
 
-  // Center line
+  // White center line
   ctx.fillStyle = '#f8fafc';
   ctx.fillRect(1024 / 2 - 5, lw, 10, 1792 - lw * 2);
 
-  // Midline seam
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
+  // Subtle center seam under the net
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
   ctx.fillRect(0, 1792 / 2 - 3, 1024, 6);
 
   const tex = new THREE.CanvasTexture(c);
@@ -394,10 +602,10 @@ scene.add(tableGroup);
 
 const tableTopMat = new THREE.MeshStandardMaterial({
   map: createTableTexture(),
-  roughness: 0.44,
-  metalness: 0.04
+  roughness: 0.48,
+  metalness: 0.06
 });
-const tableSideMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.55, metalness: 0.25 });
+const tableSideMat = new THREE.MeshStandardMaterial({ color: 0x17191d, roughness: 0.5, metalness: 0.25 });
 
 const tableTopMesh = new THREE.Mesh(
   new THREE.BoxGeometry(TABLE_WIDTH, TABLE_THICKNESS, TABLE_LENGTH),
@@ -408,47 +616,79 @@ tableTopMesh.receiveShadow = true;
 tableTopMesh.castShadow = true;
 tableGroup.add(tableTopMesh);
 
-// Apron frame
-const apron = new THREE.Mesh(
-  new THREE.BoxGeometry(TABLE_WIDTH - 0.14, 0.06, TABLE_LENGTH - 0.14),
-  new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.3 })
+// Thin crisp white/silver underside accent trim
+const apronTrim = new THREE.Mesh(
+  new THREE.BoxGeometry(TABLE_WIDTH + 0.008, 0.012, TABLE_LENGTH + 0.008),
+  new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.4, metalness: 0.3 })
 );
-apron.position.set(0, TABLE_TOP_Y - TABLE_THICKNESS - 0.03, 0);
+apronTrim.position.set(0, TABLE_TOP_Y - TABLE_THICKNESS + 0.006, 0);
+tableGroup.add(apronTrim);
+
+// Dark recessed under-frame
+const apron = new THREE.Mesh(
+  new THREE.BoxGeometry(TABLE_WIDTH - 0.16, 0.075, TABLE_LENGTH - 0.22),
+  new THREE.MeshStandardMaterial({ color: 0x16181c, roughness: 0.6, metalness: 0.35 })
+);
+apron.position.set(0, TABLE_TOP_Y - TABLE_THICKNESS - 0.038, 0);
 tableGroup.add(apron);
 
-// Four legs + crossbars
-const legMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4, metalness: 0.65 });
-const legPositions = [
-  [-TABLE_HALF_W + 0.16, -TABLE_HALF_L + 0.32],
-  [TABLE_HALF_W - 0.16, -TABLE_HALF_L + 0.32],
-  [-TABLE_HALF_W + 0.16, TABLE_HALF_L - 0.32],
-  [TABLE_HALF_W - 0.16, TABLE_HALF_L - 0.32]
-];
-const legH = TABLE_TOP_Y - TABLE_THICKNESS;
-legPositions.forEach(([lx, lz]) => {
-  const leg = new THREE.Mesh(new THREE.BoxGeometry(0.05, legH, 0.05), legMat);
-  leg.position.set(lx, legH / 2, lz);
-  leg.castShadow = true;
-  leg.receiveShadow = true;
-  tableGroup.add(leg);
+// Sculpted champagne-gold arched pedestal base (signature Hangzhou table silhouette)
+const goldBaseMat = new THREE.MeshStandardMaterial({
+  color: 0xc8b257,
+  roughness: 0.34,
+  metalness: 0.68
 });
 
-const sideBarL = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, TABLE_LENGTH - 0.64), legMat);
-sideBarL.position.set(-TABLE_HALF_W + 0.16, 0.28, 0);
-tableGroup.add(sideBarL);
-const sideBarR = sideBarL.clone();
-sideBarR.position.x = TABLE_HALF_W - 0.16;
-tableGroup.add(sideBarR);
+function createGoldArchSide() {
+  const s = new THREE.Shape();
+  s.moveTo(-0.92, 0);
+  s.lineTo(-0.68, 0);
+  s.quadraticCurveTo(0, 0.44, 0.68, 0);
+  s.lineTo(0.92, 0);
+  s.quadraticCurveTo(0.82, 0.46, 0.56, 0.67);
+  s.lineTo(-0.56, 0.67);
+  s.quadraticCurveTo(-0.82, 0.46, -0.92, 0);
+  const geo = new THREE.ExtrudeGeometry(s, {
+    depth: 0.09,
+    bevelEnabled: true,
+    bevelSegments: 2,
+    steps: 1,
+    bevelSize: 0.012,
+    bevelThickness: 0.012
+  });
+  const mesh = new THREE.Mesh(geo, goldBaseMat);
+  mesh.rotation.y = Math.PI / 2;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
 
-/* ── Net & Posts ── */
+const leftArch = createGoldArchSide();
+leftArch.position.set(-TABLE_HALF_W + 0.16, 0, 0);
+tableGroup.add(leftArch);
+
+const rightArch = createGoldArchSide();
+rightArch.position.set(TABLE_HALF_W - 0.25, 0, 0);
+tableGroup.add(rightArch);
+
+// Center dark structural spine connecting both gold arches
+const centerSpine = new THREE.Mesh(
+  new THREE.BoxGeometry(TABLE_WIDTH - 0.38, 0.28, 0.18),
+  new THREE.MeshStandardMaterial({ color: 0x1b1d22, roughness: 0.55, metalness: 0.4 })
+);
+centerSpine.position.set(0, 0.52, 0);
+centerSpine.castShadow = true;
+tableGroup.add(centerSpine);
+
+/* ── Net & Posts (Charcoal mesh with crisp white tape) ── */
 function createNetTexture() {
   const c = document.createElement('canvas');
   c.width = 256;
   c.height = 64;
   const ctx = c.getContext('2d');
   ctx.clearRect(0, 0, 256, 64);
-  ctx.strokeStyle = 'rgba(226, 232, 240, 0.62)';
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(20, 20, 28, 0.72)';
+  ctx.lineWidth = 2.5;
   for (let x = 0; x < 256; x += 8) {
     ctx.beginPath();
     ctx.moveTo(x, 0);
@@ -485,7 +725,7 @@ netMesh.position.set(0, TABLE_TOP_Y + NET_HEIGHT / 2, 0);
 tableGroup.add(netMesh);
 
 const postGeo = new THREE.CylinderGeometry(0.014, 0.014, NET_HEIGHT + 0.04, 12);
-const postMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.8, roughness: 0.25 });
+const postMat = new THREE.MeshStandardMaterial({ color: 0x1e2026, metalness: 0.65, roughness: 0.35 });
 const postL = new THREE.Mesh(postGeo, postMat);
 postL.position.set(-NET_WIDTH / 2, TABLE_TOP_Y + NET_HEIGHT / 2 - 0.01, 0);
 tableGroup.add(postL);
@@ -869,11 +1109,15 @@ renderer.domElement.addEventListener('pointerdown', () => {
 });
 
 /* ============================================================================
-   WebRTC Pairing (PeerJS) & QR Code Generation
+   WebRTC Pairing — Same-Origin Cloudflare Signaling (/tt-signal) + PeerJS Fallback
    ============================================================================ */
 let peer = null;
 let dataConn = null;
+let nativePc = null;
+let nativeDc = null;
+let signalPollTimer = null;
 let currentRoomId = '';
+let activeTransport = 'auto'; // 'cf-signal' | 'peerjs'
 
 function generateRoomId() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -904,12 +1148,12 @@ function renderQrCode(url) {
       text: url,
       width: 196,
       height: 196,
-      colorDark: '#0f172a',
+      colorDark: '#20185f',
       colorLight: '#ffffff',
       correctLevel: window.QRCode.CorrectLevel.M
     });
   } else {
-    qrcodeEl.innerHTML = `<div style="color:#0f172a;font-size:12px;text-align:center;padding:12px;">QR library unavailable.<br>Open the link below on your phone.</div>`;
+    qrcodeEl.innerHTML = `<div style="color:#20185f;font-size:12px;text-align:center;padding:12px;">QR library unavailable.<br>Open the link below on your phone.</div>`;
   }
 }
 
@@ -925,22 +1169,80 @@ function setConnectionUI(status, text) {
     qrFooterStatus.textContent = text;
   } else {
     qrFooterStatus.classList.remove('connected');
-    qrFooterStatus.textContent = 'Waiting for phone to connect via WebRTC…';
+    qrFooterStatus.textContent = activeTransport === 'cf-signal'
+      ? 'Ready via same-origin WebRTC — scan QR to pair!'
+      : 'Waiting for phone to connect via WebRTC…';
     inputModeLabel.textContent = phone.useMouseFallback ? 'Mouse' : 'Phone / Mouse';
   }
 }
 
-function sendToPhone(payload) {
-  if (dataConn && dataConn.open) {
-    try {
-      dataConn.send(payload);
-    } catch {
-      // ignore transient send error
-    }
+function handlePhoneMessage(data) {
+  if (!data || typeof data !== 'object') return;
+  if (data.type === 'm') {
+    processMotionSample(data);
+  } else if (data.type === 'recenter') {
+    recenterPhone();
+  } else if (data.type === 'serve') {
+    if (state.phase === 'serve_player') triggerPlayerServe(0.58);
+  } else if (data.type === 'sensor_ready') {
+    showCallout('Sensors Active', 'Swing fast for power • Tilt for spin', 1600);
   }
 }
 
-function initPeerRoom(roomId) {
+function onPhoneConnected() {
+  phone.connected = true;
+  phone.hasOrientation = false;
+  setMouseMode(false);
+  setConnectionUI('connected', `Phone Connected (${currentRoomId})`);
+  sendToPhone({ type: 'welcome', roomId: currentRoomId, server: state.server });
+  showCallout('Phone Bat Connected!', 'Tap Start & Recenter on your phone', 2200);
+  setTimeout(() => {
+    if (phone.connected) qrPanel.classList.add('hidden');
+  }, 900);
+}
+
+function sendToPhone(payload) {
+  if (nativeDc && nativeDc.readyState === 'open') {
+    try { nativeDc.send(JSON.stringify(payload)); } catch {}
+    return;
+  }
+  if (dataConn && dataConn.open) {
+    try { dataConn.send(payload); } catch {}
+  }
+}
+
+function waitForIceComplete(pc, timeoutMs = 1800) {
+  if (pc.iceGatheringState === 'complete') return Promise.resolve();
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      pc.removeEventListener('icegatheringstatechange', onChange);
+      clearTimeout(t);
+      resolve();
+    };
+    const onChange = () => {
+      if (pc.iceGatheringState === 'complete') finish();
+    };
+    const t = setTimeout(finish, timeoutMs);
+    pc.addEventListener('icegatheringstatechange', onChange);
+  });
+}
+
+function teardownConnections() {
+  if (signalPollTimer) {
+    clearInterval(signalPollTimer);
+    signalPollTimer = null;
+  }
+  if (nativeDc) {
+    try { nativeDc.close(); } catch {}
+    nativeDc = null;
+  }
+  if (nativePc) {
+    try { nativePc.close(); } catch {}
+    nativePc = null;
+  }
   if (dataConn) {
     try { dataConn.close(); } catch {}
     dataConn = null;
@@ -949,30 +1251,127 @@ function initPeerRoom(roomId) {
     try { peer.destroy(); } catch {}
     peer = null;
   }
+}
 
-  phone.connected = false;
-  phone.hasOrientation = false;
-  currentRoomId = roomId || generateRoomId();
+async function detectCfSignal() {
+  try {
+    const res = await fetch('/tt-signal?ping=1', { cache: 'no-store' });
+    if (!res.ok) return false;
+    const data = await res.json();
+    return Boolean(data && data.ok);
+  } catch {
+    return false;
+  }
+}
 
-  const url = buildControllerUrl(currentRoomId);
-  roomCodeEl.textContent = currentRoomId;
-  controllerUrlInput.value = url;
-  renderQrCode(url);
-  setConnectionUI('waiting', `Room ${currentRoomId} • Scan QR`);
+async function startCfSignalRoom(roomId) {
+  activeTransport = 'cf-signal';
+  setConnectionUI('waiting', `Creating room • ${roomId}`);
 
-  if (typeof window.Peer !== 'function') {
-    setConnectionUI('error', 'PeerJS failed to load');
+  const pc = new RTCPeerConnection(ICE_CONFIG);
+  nativePc = pc;
+  const dc = pc.createDataChannel('tt-bat', { ordered: true });
+  nativeDc = dc;
+
+  let answerApplied = false;
+  let roomSeq = 0;
+
+  dc.addEventListener('open', () => {
+    if (nativeDc !== dc) return;
+    if (signalPollTimer) {
+      clearInterval(signalPollTimer);
+      signalPollTimer = null;
+    }
+    onPhoneConnected();
+  });
+
+  dc.addEventListener('message', (ev) => {
+    try {
+      handlePhoneMessage(JSON.parse(ev.data));
+    } catch {}
+  });
+
+  dc.addEventListener('close', () => {
+    if (nativeDc !== dc) return;
+    phone.connected = false;
+    setConnectionUI('waiting', `Phone disconnected • ${roomId}`);
+    // Re-publish a fresh offer so phone can tap Retry immediately
+    startCfSignalRoom(roomId);
+  });
+
+  pc.addEventListener('iceconnectionstatechange', () => {
+    if (nativePc !== pc) return;
+    const s = pc.iceConnectionState;
+    if (s === 'checking' && !phone.connected) {
+      setConnectionUI('waiting', `Linking phone… (${roomId})`);
+    } else if (s === 'failed' && !phone.connected) {
+      setConnectionUI('error', `Network blocked • Retry on phone`);
+      setTimeout(() => {
+        if (nativePc === pc && !phone.connected) startCfSignalRoom(roomId);
+      }, 1500);
+    }
+  });
+
+  try {
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    await waitForIceComplete(pc, 2000);
+
+    const res = await fetch('/tt-signal', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'host',
+        room: roomId,
+        offer: pc.localDescription
+      })
+    });
+    const saved = await res.json();
+    if (!res.ok || !saved.ok) {
+      throw new Error(saved.error || 'Signal host failed');
+    }
+    roomSeq = saved.seq || 0;
+    setConnectionUI('waiting', `Waiting • ${roomId}`);
+  } catch (err) {
+    console.warn('cf-signal unavailable, falling back to PeerJS:', err);
+    startPeerJsRoom(roomId);
     return;
   }
 
-  const peerId = `${PEER_PREFIX}${currentRoomId}`;
+  // Poll same-origin /tt-signal for the phone's WebRTC answer
+  signalPollTimer = setInterval(async () => {
+    if (nativePc !== pc || phone.connected) return;
+    try {
+      const r = await fetch(`/tt-signal?room=${encodeURIComponent(roomId)}`, { cache: 'no-store' });
+      if (!r.ok) return;
+      const data = await r.json();
+      if (!data.ok || data.seq !== roomSeq) return;
+      if (data.answer && !answerApplied) {
+        answerApplied = true;
+        setConnectionUI('waiting', `Phone linking… (${roomId})`);
+        await pc.setRemoteDescription(data.answer);
+      }
+    } catch {
+      // keep polling quietly
+    }
+  }, 650);
+}
+
+function startPeerJsRoom(roomId) {
+  activeTransport = 'peerjs';
+  if (typeof window.Peer !== 'function') {
+    setConnectionUI('error', 'WebRTC signaling unavailable');
+    return;
+  }
+
+  const peerId = `${PEER_PREFIX}${roomId}`;
   peer = new window.Peer(peerId, {
     debug: 0,
     config: ICE_CONFIG
   });
 
   peer.on('open', () => {
-    setConnectionUI('waiting', `Waiting • ${currentRoomId}`);
+    setConnectionUI('waiting', `Waiting • ${roomId}`);
   });
 
   peer.on('connection', (conn) => {
@@ -980,7 +1379,7 @@ function initPeerRoom(roomId) {
       try { dataConn.close(); } catch {}
     }
     dataConn = conn;
-    setConnectionUI('waiting', `Phone linking… (${currentRoomId})`);
+    setConnectionUI('waiting', `Phone linking… (${roomId})`);
     qrFooterStatus.textContent = 'Phone reached laptop — finishing WebRTC handshake…';
 
     const attachIceMonitor = () => {
@@ -990,7 +1389,7 @@ function initPeerRoom(roomId) {
         if (dataConn !== conn) return;
         const s = pc.iceConnectionState;
         if (s === 'checking') {
-          setConnectionUI('waiting', `Checking network… (${currentRoomId})`);
+          setConnectionUI('waiting', `Checking network… (${roomId})`);
         } else if (s === 'failed') {
           setConnectionUI('error', `ICE failed • retry on phone`);
         } else if (s === 'disconnected' && !conn.open) {
@@ -1001,44 +1400,21 @@ function initPeerRoom(roomId) {
     attachIceMonitor();
     setTimeout(attachIceMonitor, 400);
 
-    conn.on('open', () => {
-      phone.connected = true;
-      phone.hasOrientation = false;
-      setMouseMode(false);
-      setConnectionUI('connected', `Phone Connected (${currentRoomId})`);
-      sendToPhone({ type: 'welcome', roomId: currentRoomId, server: state.server });
-      showCallout('Phone Bat Connected!', 'Tap Start & Recenter on your phone', 2200);
-      // Automatically tuck QR panel away after a brief beat so the table is wide open
-      setTimeout(() => {
-        if (phone.connected) qrPanel.classList.add('hidden');
-      }, 900);
-    });
-
-    conn.on('data', (data) => {
-      if (!data || typeof data !== 'object') return;
-      if (data.type === 'm') {
-        processMotionSample(data);
-      } else if (data.type === 'recenter') {
-        recenterPhone();
-      } else if (data.type === 'serve') {
-        if (state.phase === 'serve_player') triggerPlayerServe(0.58);
-      } else if (data.type === 'sensor_ready') {
-        showCallout('Sensors Active', 'Swing fast for power • Tilt for spin', 1600);
-      }
-    });
+    conn.on('open', onPhoneConnected);
+    conn.on('data', handlePhoneMessage);
 
     conn.on('close', () => {
       if (dataConn === conn) {
         dataConn = null;
         phone.connected = false;
-        setConnectionUI('waiting', `Phone disconnected • ${currentRoomId}`);
+        setConnectionUI('waiting', `Phone disconnected • ${roomId}`);
       }
     });
 
     conn.on('error', () => {
       if (dataConn === conn) {
         phone.connected = false;
-        setConnectionUI('waiting', `Reconnecting • ${currentRoomId}`);
+        setConnectionUI('waiting', `Reconnecting • ${roomId}`);
       }
     });
   });
@@ -1056,6 +1432,26 @@ function initPeerRoom(roomId) {
       try { peer.reconnect(); } catch {}
     }
   });
+}
+
+async function initPeerRoom(roomId) {
+  teardownConnections();
+  phone.connected = false;
+  phone.hasOrientation = false;
+  currentRoomId = roomId || generateRoomId();
+
+  const url = buildControllerUrl(currentRoomId);
+  roomCodeEl.textContent = currentRoomId;
+  controllerUrlInput.value = url;
+  renderQrCode(url);
+  setConnectionUI('waiting', `Room ${currentRoomId} • Initializing…`);
+
+  const hasCfSignal = await detectCfSignal();
+  if (hasCfSignal) {
+    startCfSignalRoom(currentRoomId);
+  } else {
+    startPeerJsRoom(currentRoomId);
+  }
 }
 
 /* ============================================================================

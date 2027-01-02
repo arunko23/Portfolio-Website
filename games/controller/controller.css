@@ -1,10 +1,10 @@
 :root {
-  --bg: #0b1120;
-  --surface: rgba(15, 23, 42, 0.86);
-  --border: rgba(148, 163, 184, 0.24);
+  --bg: #241c67;
+  --surface: rgba(34, 24, 92, 0.88);
+  --border: rgba(216, 206, 255, 0.28);
   --text: #f8fafc;
-  --muted: #94a3b8;
-  --accent: #38bdf8;
+  --muted: #c4b5fd;
+  --accent: #d8c05f;
   --green: #22c55e;
   --amber: #f59e0b;
   --red: #ef4444;
@@ -22,7 +22,7 @@ body {
   width: 100%;
   height: 100dvh;
   overflow: hidden;
-  background: radial-gradient(circle at 50% 15%, #172554 0%, #0b1120 72%);
+  background: radial-gradient(circle at 50% 15%, #4635a3 0%, #241c67 58%, #9e3d3d 140%);
   color: var(--text);
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   touch-action: manipulation;
@@ -435,8 +435,9 @@ body {
 .btn-serve {
   height: 54px;
   font-size: 15px;
-  background: linear-gradient(135deg, #f97316, #ea580c);
-  border-color: rgba(253, 186, 116, 0.4);
+  background: linear-gradient(135deg, #d8c05f, #b89834);
+  border-color: rgba(254, 240, 138, 0.45);
+  color: #1b1340;
 }
 
 .tip-footer {

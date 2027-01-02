@@ -485,10 +485,8 @@ async function connectToRoom(roomId, isAutoRetry = false) {
     return;
   }
 
-  peer = new window.Peer(undefined, {
-    debug: 0,
-    config: ICE_CONFIG
-  });
+  // Clean PeerJS defaults (matches AngryMobRemote approach) for static hosts like Netlify
+  peer = new window.Peer();
 
   peer.on('open', () => {
     const hostId = `${PEER_PREFIX}${cleanRoom}`;

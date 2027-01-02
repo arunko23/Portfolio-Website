@@ -120,53 +120,100 @@ const statTopSpeed = document.getElementById('stat-top-speed');
 const btnRematch = document.getElementById('btn-rematch');
 
 /* ============================================================================
-   Procedural Web Audio SFX
+   Procedural Web Audio SFX (Layered wood/rubber hit, plastic bounce, applause)
    ============================================================================ */
 const sound = {
   ctx: null,
+  noiseBuf: null,
   muted: false,
   ensure() {
     if (this.muted) return null;
     if (!this.ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
-      if (AC) this.ctx = new AC();
+      if (AC) {
+        this.ctx = new AC();
+        // Pre-build reusable short white noise buffer for rubber snap, whoosh & applause
+        const len = Math.floor(this.ctx.sampleRate * 0.6);
+        this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const ch = this.noiseBuf.getChannelData(0);
+        for (let i = 0; i < len; i++) ch[i] = Math.random() * 2 - 1;
+      }
     }
     if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
     return this.ctx;
   },
-  paddleHit(power01 = 0.5) {
+  paddleHit(power01 = 0.5, spinMag = 0) {
     const ctx = this.ensure();
     if (!ctx) return;
     const t = ctx.currentTime;
+    // 1) Woody blade "pok" resonance
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'triangle';
-    const base = 240 + power01 * 170;
-    osc.frequency.setValueAtTime(base * 1.45, t);
-    osc.frequency.exponentialRampToValueAtTime(base * 0.55, t + 0.055);
-    gain.gain.setValueAtTime(0.24 + power01 * 0.22, t);
-    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.075);
+    const base = 260 + power01 * 210;
+    osc.frequency.setValueAtTime(base * 1.55, t);
+    osc.frequency.exponentialRampToValueAtTime(base * 0.52, t + 0.048);
+    gain.gain.setValueAtTime(0.22 + power01 * 0.24, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.068);
     osc.connect(gain).connect(ctx.destination);
     osc.start(t);
-    osc.stop(t + 0.08);
+    osc.stop(t + 0.075);
+
+    // 2) Crisp rubber snap / spin brush noise burst
+    if (this.noiseBuf) {
+      const n = ctx.createBufferSource();
+      n.buffer = this.noiseBuf;
+      const filt = ctx.createBiquadFilter();
+      filt.type = 'bandpass';
+      filt.frequency.setValueAtTime(1600 + power01 * 1400 + Math.min(800, spinMag * 12), t);
+      filt.Q.setValueAtTime(2.2, t);
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.08 + power01 * 0.14 + Math.min(0.08, spinMag * 0.0012), t);
+      ng.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
+      n.connect(filt).connect(ng).connect(ctx.destination);
+      n.start(t);
+      n.stop(t + 0.052);
+    }
+  },
+  whoosh(power01 = 0.5) {
+    const ctx = this.ensure();
+    if (!ctx || !this.noiseBuf) return;
+    const t = ctx.currentTime;
+    const n = ctx.createBufferSource();
+    n.buffer = this.noiseBuf;
+    const filt = ctx.createBiquadFilter();
+    filt.type = 'bandpass';
+    filt.frequency.setValueAtTime(420, t);
+    filt.frequency.exponentialRampToValueAtTime(980 + power01 * 500, t + 0.09);
+    filt.Q.setValueAtTime(1.4, t);
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.001, t);
+    ng.gain.linearRampToValueAtTime(0.04 + power01 * 0.05, t + 0.03);
+    ng.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+    n.connect(filt).connect(ng).connect(ctx.destination);
+    n.start(t);
+    n.stop(t + 0.14);
   },
   tableBounce(speed = 3) {
     const ctx = this.ensure();
     if (!ctx) return;
     const t = ctx.currentTime;
-    const vol = THREE.MathUtils.clamp(speed / 9, 0.06, 0.28);
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(980, t);
-    osc.frequency.exponentialRampToValueAtTime(520, t + 0.032);
-    gain.gain.setValueAtTime(vol, t);
-    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.04);
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(t);
-    osc.stop(t + 0.045);
+    const vol = THREE.MathUtils.clamp(speed / 8.5, 0.07, 0.30);
+    // Authentic hollow celluloid ping-pong ball dual resonance
+    [1180, 2420].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.62, t + 0.026);
+      gain.gain.setValueAtTime(idx === 0 ? vol : vol * 0.42, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.034);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.04);
+    });
   },
   netClip() {
     const ctx = this.ensure();
@@ -174,14 +221,14 @@ const sound = {
     const t = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    osc.type = 'square';
-    osc.frequency.setValueAtTime(165, t);
-    osc.frequency.exponentialRampToValueAtTime(80, t + 0.07);
-    gain.gain.setValueAtTime(0.09, t);
-    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(220, t);
+    osc.frequency.exponentialRampToValueAtTime(95, t + 0.065);
+    gain.gain.setValueAtTime(0.14, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.075);
     osc.connect(gain).connect(ctx.destination);
     osc.start(t);
-    osc.stop(t + 0.085);
+    osc.stop(t + 0.08);
   },
   point(won) {
     const ctx = this.ensure();
@@ -192,14 +239,30 @@ const sound = {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sine';
-      const st = t + i * 0.075;
+      const st = t + i * 0.07;
       osc.frequency.setValueAtTime(freq, st);
-      gain.gain.setValueAtTime(0.11, st);
-      gain.gain.exponentialRampToValueAtTime(0.001, st + 0.22);
+      gain.gain.setValueAtTime(0.10, st);
+      gain.gain.exponentialRampToValueAtTime(0.001, st + 0.24);
       osc.connect(gain).connect(ctx.destination);
       osc.start(st);
-      osc.stop(st + 0.24);
+      osc.stop(st + 0.26);
     });
+    // Soft arena applause swell when player scores!
+    if (won && this.noiseBuf) {
+      const n = ctx.createBufferSource();
+      n.buffer = this.noiseBuf;
+      const filt = ctx.createBiquadFilter();
+      filt.type = 'bandpass';
+      filt.frequency.setValueAtTime(1150, t);
+      filt.Q.setValueAtTime(0.8, t);
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.001, t);
+      ng.gain.linearRampToValueAtTime(0.045, t + 0.08);
+      ng.gain.exponentialRampToValueAtTime(0.001, t + 0.55);
+      n.connect(filt).connect(ng).connect(ctx.destination);
+      n.start(t);
+      n.stop(t + 0.58);
+    }
   },
   victory(won) {
     const ctx = this.ensure();
@@ -270,9 +333,21 @@ const rimLight = new THREE.DirectionalLight(0xc4b5fd, 0.72);
 rimLight.position.set(-3.2, 3.0, -3.8);
 scene.add(rimLight);
 
-const overheadGlow = new THREE.PointLight(0xffffff, 1.15, 14);
+const overheadGlow = new THREE.PointLight(0xffffff, 1.35, 16);
 overheadGlow.position.set(0, 3.4, 0);
 scene.add(overheadGlow);
+
+// Suspended arena LED light rig bars (broadcast stadium look)
+const lightBarMat = new THREE.MeshBasicMaterial({ color: 0xf5f3ff });
+const rigFrameMat = new THREE.MeshStandardMaterial({ color: 0x1e1b3a, roughness: 0.5, metalness: 0.6 });
+[-0.85, 0.85].forEach((bx) => {
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.05, 3.2), lightBarMat);
+  bar.position.set(bx, 3.55, 0);
+  scene.add(bar);
+  const housing = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.08, 3.3), rigFrameMat);
+  housing.position.set(bx, 3.61, 0);
+  scene.add(housing);
+});
 
 /* ── Coral-Red Tournament Court Floor ── */
 function createFloorTexture() {
@@ -586,8 +661,8 @@ scene.add(tableGroup);
 
 const tableTopMat = new THREE.MeshStandardMaterial({
   map: createTableTexture(),
-  roughness: 0.48,
-  metalness: 0.06
+  roughness: 0.36,
+  metalness: 0.12
 });
 const tableSideMat = new THREE.MeshStandardMaterial({ color: 0x17191d, roughness: 0.5, metalness: 0.25 });
 
@@ -1146,7 +1221,10 @@ const _zee = new THREE.Vector3(0, 0, 1);
 const _yAxis = new THREE.Vector3(0, 1, 0);
 const _tmpQuat = new THREE.Quaternion();
 const _tmpEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+const _batNormal = new THREE.Vector3(0, 0, -1);
+const _batRight = new THREE.Vector3(1, 0, 0);
 
+// Pure quaternion orientation helper (YXZ + X-axis -90° + screenOrientation)
 function deviceAnglesToQuat(alphaDeg, betaDeg, gammaDeg, screenOrientDeg = 0, out = new THREE.Quaternion()) {
   const alpha = THREE.MathUtils.degToRad(alphaDeg || 0);
   const beta = THREE.MathUtils.degToRad(betaDeg || 0);
@@ -1162,14 +1240,23 @@ function deviceAnglesToQuat(alphaDeg, betaDeg, gammaDeg, screenOrientDeg = 0, ou
   return out;
 }
 
+function updateDerivedBatAngles() {
+  // Derive yaw/pitch/roll from quaternion face vectors for HUD telemetry (never clamps the quaternion!)
+  _batNormal.set(0, 0, -1).applyQuaternion(phone.batQuat);
+  _batRight.set(1, 0, 0).applyQuaternion(phone.batQuat);
+  phone.batYaw = Math.atan2(-_batNormal.x, -_batNormal.z);
+  phone.batPitch = Math.asin(THREE.MathUtils.clamp(_batNormal.y, -0.99, 0.99));
+  phone.batRoll = Math.asin(THREE.MathUtils.clamp(_batRight.y, -0.99, 0.99));
+}
+
 function recenterPhone() {
   if (phone.hasOrientation) {
-    // Extract current world heading (yaw around Y) to point straight at the table
+    // Zero heading around world vertical Y so neutral grip always faces opponent
     const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(phone.rawQuat);
     const yaw = Math.atan2(-forward.x, -forward.z);
     phone.yawRefInv.setFromAxisAngle(_yAxis, -yaw);
 
-    // Remaining comfortable tilt/grip becomes neutral upright paddle pose
+    // Store comfortable resting grip angle inverse so neutral phone = vertical paddle
     const noYaw = phone.yawRefInv.clone().multiply(phone.rawQuat);
     phone.gripRefInv.copy(noYaw).invert();
   } else {
@@ -1191,16 +1278,9 @@ function processMotionSample(pkt) {
       recenterPhone();
     }
 
-    // Apply yaw zeroing & grip recenter in world (table) space
-    _tmpQuat.copy(phone.yawRefInv).multiply(phone.rawQuat).multiply(phone.gripRefInv);
-    _tmpEuler.setFromQuaternion(_tmpQuat, 'YXZ');
-
-    // Clamp to sensible wrist angles so bat never flips backward
-    const maxAngle = THREE.MathUtils.degToRad(58);
-    phone.batYaw = THREE.MathUtils.clamp(_tmpEuler.y, -maxAngle, maxAngle);
-    phone.batPitch = THREE.MathUtils.clamp(_tmpEuler.x, -maxAngle, maxAngle);
-    phone.batRoll = THREE.MathUtils.clamp(_tmpEuler.z, -maxAngle, maxAngle);
-    phone.batQuat.setFromEuler(new THREE.Euler(phone.batPitch, phone.batYaw, phone.batRoll, 'YXZ'));
+    // Pure quaternion recenter — NO Euler round-trip or gimbal flipping!
+    phone.batQuat.copy(phone.yawRefInv).multiply(phone.rawQuat).multiply(phone.gripRefInv).normalize();
+    updateDerivedBatAngles();
   }
 
   // Compute swing speed energy from peak linear acceleration + gyro rotation rate
@@ -1214,12 +1294,12 @@ function processMotionSample(pkt) {
   const linMag = Math.hypot(ax, ay, az);          // m/s^2 (gravity removed when available)
   const rotMag = Math.hypot(rx, ry, rz);          // deg/s
 
-  // Blend linear swing acceleration + wrist snap angular velocity
-  const combined = Math.max(linMag / 22, rotMag / 520);
-  const energy = THREE.MathUtils.clamp(combined, 0, 1.35);
+  // More forgiving swing curve so natural wrist flicks register cleanly every time
+  const combined = Math.max(linMag / 17.5, rotMag / 430);
+  const energy = THREE.MathUtils.clamp(combined, 0, 1.4);
 
   phone.swingHistory.push({ t: now, energy, linMag, rotMag, az });
-  const cutoff = now - 210;
+  const cutoff = now - 260;
   while (phone.swingHistory.length && phone.swingHistory[0].t < cutoff) {
     phone.swingHistory.shift();
   }
@@ -1229,18 +1309,21 @@ function processMotionSample(pkt) {
   phone.lastAy = ay;
   phone.lastAz = az;
 
-  // Live bat lateral/vertical offset driven directly by phone tilt & arm motion!
-  const targetOffX = THREE.MathUtils.clamp(-Math.sin(phone.batYaw) * 0.82 - Math.sin(phone.batRoll) * 0.35 + ax * 0.018, -0.78, 0.78);
-  const targetOffY = THREE.MathUtils.clamp(Math.sin(phone.batPitch) * 0.24 + ay * 0.01, -0.18, 0.28);
-  phone.liveOffsetX = THREE.MathUtils.lerp(phone.liveOffsetX, targetOffX, 0.48);
-  phone.liveOffsetY = THREE.MathUtils.lerp(phone.liveOffsetY, targetOffY, 0.42);
+  // Live bat lateral/vertical offset driven directly by 3D bat face normal & arm motion!
+  _batNormal.set(0, 0, -1).applyQuaternion(phone.batQuat);
+  _batRight.set(1, 0, 0).applyQuaternion(phone.batQuat);
+  const targetOffX = THREE.MathUtils.clamp(_batNormal.x * 0.88 - _batRight.y * 0.28 + ax * 0.02, -0.82, 0.82);
+  const targetOffY = THREE.MathUtils.clamp(_batNormal.y * 0.30 + ay * 0.012, -0.20, 0.30);
+  phone.liveOffsetX = THREE.MathUtils.lerp(phone.liveOffsetX, targetOffX, 0.52);
+  phone.liveOffsetY = THREE.MathUtils.lerp(phone.liveOffsetY, targetOffY, 0.45);
 
   // Trigger a visible live forehand/backhand whip-swing whenever you swing your phone!
-  if (energy > 0.30 && now - phone.lastSwingTriggerAt > 240) {
+  if (energy > 0.24 && now - phone.lastSwingTriggerAt > 230) {
     phone.lastSwingTriggerAt = now;
     state.playerSwingDir = ax >= 0 ? 1 : -1;
-    state.playerManualSwing = Math.max(state.playerManualSwing, THREE.MathUtils.clamp(energy, 0.5, 1.0));
-    if (state.phase === 'serve_player' && energy > 0.42) {
+    state.playerManualSwing = Math.max(state.playerManualSwing, THREE.MathUtils.clamp(energy, 0.48, 1.0));
+    sound.whoosh(energy * 0.7);
+    if (state.phase === 'serve_player' && energy > 0.34) {
       triggerPlayerServe(getPeakSwingEnergy());
     }
   }
@@ -1251,10 +1334,10 @@ function getPeakSwingEnergy() {
   let peak = phone.useMouseFallback ? phone.mouseVelMag : 0;
   for (let i = phone.swingHistory.length - 1; i >= 0; i--) {
     const s = phone.swingHistory[i];
-    if (now - s.t > 200) break;
+    if (now - s.t > 260) break;
     if (s.energy > peak) peak = s.energy;
   }
-  return THREE.MathUtils.clamp(peak, 0, 1.3);
+  return THREE.MathUtils.clamp(peak, 0, 1.35);
 }
 
 // Compute Hz readout once per second
@@ -1627,10 +1710,7 @@ function startPeerJsRoom(roomId) {
   }
 
   const peerId = `${PEER_PREFIX}${roomId}`;
-  peer = new window.Peer(peerId, {
-    debug: 0,
-    config: ICE_CONFIG
-  });
+  peer = new window.Peer(peerId);
 
   peer.on('open', () => {
     setConnectionUI('waiting', `Waiting • ${roomId}`);
@@ -1896,7 +1976,7 @@ function triggerPlayerServe(swingEnergy = 0.55) {
   const kmh = ball.vel.length() * 3.6 * 2.1; // scaled for sporty ping-pong feel
   if (kmh > state.topSpeedKmh) state.topSpeedKmh = kmh;
   showShotTelemetry(kmh, spinX, spinY);
-  sound.paddleHit(power01);
+  sound.paddleHit(power01, Math.hypot(spinX, spinY));
   sendToPhone({ type: 'hit', intensity: Math.max(0.35, power01), role: 'serve' });
   updateScoreboard();
 }
@@ -1946,15 +2026,21 @@ function executePlayerReturn(swingEnergy, isBlock = false) {
     ? 4.35
     : THREE.MathUtils.lerp(4.9, 9.6, power01);
 
-  // Bat angle sets aim direction & spin!
-  // Closed bat (batPitch < 0) => topspin (negative wx, dives onto table fast!)
-  // Open bat   (batPitch > 0) => backspin (positive wx, floats & slows on bounce!)
-  const spinX = THREE.MathUtils.clamp(phone.batPitch * (58 + power01 * 32) - power01 * 16, -75, 60);
-  const spinY = THREE.MathUtils.clamp(phone.batRoll * 55 + phone.batYaw * 16, -55, 55);
+  // Bat face normal (pure quaternion — zero Euler gimbal lock!) drives direction & spin!
+  _batNormal.set(0, 0, -1).applyQuaternion(phone.batQuat);
+  _batRight.set(1, 0, 0).applyQuaternion(phone.batQuat);
 
-  // Target point on opponent side driven by bat yaw (plus mild ball position bias)
-  const yawAim = -Math.sin(phone.batYaw) * 1.35;
-  const targetX = THREE.MathUtils.clamp(ball.pos.x * 0.28 + yawAim, -0.92, 0.92);
+  // Closed bat (normal.y < 0) => topspin (negative wx, dives onto table!)
+  // Open bat   (normal.y > 0) => backspin (positive wx, floats & checks on bounce!)
+  const faceLoft = THREE.MathUtils.clamp(_batNormal.y, -0.78, 0.78);
+  const faceAimX = THREE.MathUtils.clamp(_batNormal.x, -0.82, 0.82);
+  const faceRoll = THREE.MathUtils.clamp(_batRight.y, -0.75, 0.75);
+
+  const spinX = THREE.MathUtils.clamp(faceLoft * (68 + power01 * 34) - power01 * 18, -78, 64);
+  const spinY = THREE.MathUtils.clamp(faceRoll * 58 - faceAimX * 18, -55, 55);
+
+  // Target point on opponent side driven directly by where the bat face points!
+  const targetX = THREE.MathUtils.clamp(ball.pos.x * 0.24 + faceAimX * 1.15, -0.88, 0.88);
   // Stronger swing lands deeper; topspin lets you drive deeper while still dipping in!
   const targetZ = THREE.MathUtils.clamp(
     -0.62 - power01 * 0.48 + (spinX < 0 ? 0.04 : -0.06),
@@ -1969,14 +2055,14 @@ function executePlayerReturn(swingEnergy, isBlock = false) {
   const effG = GRAVITY + MAGNUS_COEFF * (-spinX * vz0) * 0.92;
 
   // Pitch slightly adjusts arc height (open bat lifts slightly higher, very closed bat drives lower)
-  const pitchLiftBias = THREE.MathUtils.clamp(phone.batPitch * 0.18, -0.18, 0.24);
+  const pitchLiftBias = THREE.MathUtils.clamp(faceLoft * 0.18, -0.18, 0.24);
   let vy = (TABLE_TOP_Y + BALL_RADIUS - ball.pos.y - 0.5 * effG * tFlight * tFlight) / tFlight + pitchLiftBias;
 
   // Ensure sensible net clearance on normal angles, but let extreme tilts hit net or go long
   const tToNet = ball.pos.z / targetSpeedZ;
   const yAtNet = ball.pos.y + vy * tToNet + 0.5 * effG * tToNet * tToNet;
   const minClear = TABLE_TOP_Y + NET_HEIGHT + BALL_RADIUS + 0.055;
-  if (yAtNet < minClear && phone.batPitch > -0.62) {
+  if (yAtNet < minClear && faceLoft > -0.58) {
     vy += (minClear - yAtNet) / Math.max(0.12, tToNet);
   }
 
@@ -2006,7 +2092,7 @@ function executePlayerReturn(swingEnergy, isBlock = false) {
   const kmh = ball.vel.length() * 3.6 * 2.1;
   if (kmh > state.topSpeedKmh) state.topSpeedKmh = kmh;
   showShotTelemetry(kmh, spinX, spinY);
-  sound.paddleHit(power01);
+  sound.paddleHit(power01, Math.hypot(spinX, spinY));
   sendToPhone({ type: 'hit', intensity: isBlock ? 0.28 : Math.max(0.35, power01), role: 'player' });
   updateScoreboard();
 }
@@ -2118,13 +2204,21 @@ function stepPhysics(dt) {
     const frac = Math.abs(_prevPos.z) / (Math.abs(_prevPos.z) + Math.abs(ball.pos.z) + 1e-6);
     const yAtNet = THREE.MathUtils.lerp(_prevPos.y, ball.pos.y, frac);
     const xAtNet = THREE.MathUtils.lerp(_prevPos.x, ball.pos.x, frac);
-    if (Math.abs(xAtNet) <= NET_WIDTH / 2 + BALL_RADIUS && yAtNet <= TABLE_TOP_Y + NET_HEIGHT + BALL_RADIUS * 0.65) {
+    const netTopY = TABLE_TOP_Y + NET_HEIGHT;
+    if (Math.abs(xAtNet) <= NET_WIDTH / 2 + BALL_RADIUS && yAtNet <= netTopY + BALL_RADIUS * 0.65) {
       sound.netClip();
-      // Let it tumble weakly
-      ball.vel.z *= -0.18;
-      ball.vel.y = Math.max(ball.vel.y * 0.25, 0.2);
-      awardPoint(state.lastHitter === 'player' ? 'cpu' : 'player', 'Net fault');
-      return;
+      // Realistic lucky net-cord tip if ball grazes the very top tape!
+      if (yAtNet >= netTopY - 0.008 && Math.abs(ball.vel.z) > 2.2) {
+        ball.vel.z *= 0.62;
+        ball.vel.y = Math.max(1.15, ball.vel.y + 0.95);
+        ball.spin.multiplyScalar(0.5);
+        showCallout('NET!', 'Lucky clip!', 650);
+      } else {
+        ball.vel.z *= -0.18;
+        ball.vel.y = Math.max(ball.vel.y * 0.25, 0.2);
+        awardPoint(state.lastHitter === 'player' ? 'cpu' : 'player', 'Net fault');
+        return;
+      }
     }
   }
 
@@ -2184,22 +2278,21 @@ function stepPhysics(dt) {
     }
   }
 
-  // Player paddle hit window (auto-moves to ball; active swing gives power, passive block still returns!)
+  // Player paddle hit window (generous & forgiving, auto-moves to ball; active swing gives power, passive block still returns!)
   if (state.lastHitter === 'cpu' && ball.vel.z > 0 && state.hitCooldown <= 0) {
-    const inPlayerZ = ball.pos.z >= PLAYER_Z - 0.36 && ball.pos.z <= PLAYER_Z + 0.22;
+    const inPlayerZ = ball.pos.z >= PLAYER_Z - 0.46 && ball.pos.z <= PLAYER_Z + 0.28;
     if (inPlayerZ && state.bounceOppHalf) {
       const swingPeak = getPeakSwingEnergy();
-      const activeSwing = swingPeak >= 0.36;
+      const activeSwing = swingPeak >= 0.24;
       const reachedPlane = _prevPos.z < PLAYER_Z - 0.02 && ball.pos.z >= PLAYER_Z - 0.02;
 
       if (activeSwing || reachedPlane) {
         const isBlock = !activeSwing;
-        // Very wild ball far out of reach can still pass if player didn't swing
         const reachDist = Math.hypot(
           ball.pos.x - playerPaddleRoot.position.x,
           ball.pos.y - playerPaddleRoot.position.y
         );
-        if (reachDist < 0.42 || activeSwing) {
+        if (reachDist < 0.56 || activeSwing) {
           executePlayerReturn(swingPeak, isBlock);
           return;
         }
@@ -2207,12 +2300,13 @@ function stepPhysics(dt) {
     }
   }
 
-  // CPU paddle hit window (tracked directly against the human opponent's live hand/paddle!)
+  // CPU paddle hit window (fair reach so crisp angled shots score real winners!)
   if (state.lastHitter === 'player' && ball.vel.z < 0 && state.hitCooldown <= 0) {
     const inCpuZ = ball.pos.z <= CPU_Z + 0.18 && ball.pos.z >= CPU_Z - 0.22;
     if (inCpuZ && state.bounceOppHalf) {
+      const fairReach = state.difficulty === 'easy' ? 0.45 : state.difficulty === 'medium' ? 0.51 : 0.56;
       const reachX = Math.abs(ball.pos.x - cpuAvatar.position.x);
-      if (reachX <= 0.56) {
+      if (reachX <= fairReach) {
         executeCpuReturn();
         return;
       }
@@ -2275,8 +2369,10 @@ function updatePaddles(dt) {
   playerPaddleRoot.position.z = PLAYER_Z - swingCurve * 0.28;
   playerPaddleRoot.position.x += Math.sin((swingPhase - 0.5) * Math.PI) * 0.08 * state.playerSwingDir;
 
-  // Player bat tilt glued crisply to phone orientation (ultra-responsive!)
-  playerPaddleTilt.quaternion.slerp(phone.batQuat, Math.min(1, dt * 34));
+  // Adaptive quaternion slerp: silky-smooth when holding steady, instant on fast wrist snaps!
+  const qAngle = playerPaddleTilt.quaternion.angleTo(phone.batQuat);
+  const slerpRate = qAngle > 0.22 ? 36 : 16;
+  playerPaddleTilt.quaternion.slerp(phone.batQuat, Math.min(1, dt * slerpRate));
   // Subtle whip pitch during active stroke
   playerPaddleTilt.rotation.x -= swingCurve * 0.22;
 

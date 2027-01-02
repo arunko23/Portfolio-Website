@@ -898,6 +898,17 @@ torsoMesh.position.set(0, 0.26, 0);
 torsoMesh.castShadow = true;
 cpuTorsoPivot.add(torsoMesh);
 
+const neckMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.062, 0.09, 12), skinMat);
+neckMesh.position.set(0, 0.54, 0);
+cpuTorsoPivot.add(neckMesh);
+
+// Rounded jersey shoulder sleeves
+const sleeveL = new THREE.Mesh(new THREE.SphereGeometry(0.068, 12, 10), jerseyMat);
+sleeveL.position.set(0.21, 0.44, 0);
+const sleeveR = sleeveL.clone();
+sleeveR.position.x = -0.21;
+cpuTorsoPivot.add(sleeveL, sleeveR);
+
 // Coral shoulder accent stripe
 const chestStripe = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.075, 0.225), trimCoralMat);
 chestStripe.position.set(0, 0.44, 0);
@@ -1856,6 +1867,7 @@ function triggerPlayerServe(swingEnergy = 0.55) {
     TABLE_TOP_Y + BALL_RADIUS - vy * tToBounce - 0.5 * GRAVITY * tToBounce * tToBounce
   );
   ball.pos.set(startX, startY, TABLE_HALF_L - 0.04);
+  resetTrail(ball.pos);
 
   // Direction from bat yaw
   const aimX = THREE.MathUtils.clamp(-Math.sin(phone.batYaw) * 1.15, -0.66, 0.66);

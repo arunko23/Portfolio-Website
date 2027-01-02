@@ -459,6 +459,28 @@ body {
   margin-top: 2px;
 }
 
+.mobile-controller-cta {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border-radius: 11px;
+  background: linear-gradient(135deg, #22c55e, #16a34a);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 800;
+  text-decoration: none;
+  box-shadow: 0 6px 18px rgba(34, 197, 94, 0.35);
+}
+
+@media (max-width: 720px), (pointer: coarse) {
+  .mobile-controller-cta {
+    display: flex;
+  }
+}
+
 .close-btn {
   width: 28px;
   height: 28px;

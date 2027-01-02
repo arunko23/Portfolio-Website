@@ -175,6 +175,43 @@ body {
   font-size: 14px;
 }
 
+.retry-bar {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  font-size: 12px;
+  line-height: 1.4;
+  color: #fde68a;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.retry-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.retry-btn {
+  flex: 1;
+  height: 36px;
+  border-radius: 9px;
+  border: none;
+  background: #f59e0b;
+  color: #0f172a;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.retry-btn.secondary {
+  background: rgba(30, 41, 59, 0.9);
+  color: #f8fafc;
+  border: 1px solid var(--border);
+}
+
 /* ── Score Strip ── */
 .score-strip {
   display: grid;

@@ -3,6 +3,32 @@
    ============================================================================ */
 const PEER_PREFIX = 'arunk-tt-';
 const SEND_INTERVAL_MS = 1000 / 60; // ~60 packets/sec
+const CONNECT_TIMEOUT_MS = 10000;
+
+const ICE_CONFIG = {
+  iceCandidatePoolSize: 2,
+  iceServers: [
+    { urls: 'stun:stun.cloudflare.com:3478' },
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:openrelay.metered.ca:80' },
+    {
+      urls: 'turn:openrelay.metered.ca:80',
+      username: 'openrelayproject',
+      credential: 'openrelayproject'
+    },
+    {
+      urls: 'turn:openrelay.metered.ca:443',
+      username: 'openrelayproject',
+      credential: 'openrelayproject'
+    },
+    {
+      urls: 'turn:openrelay.metered.ca:443?transport=tcp',
+      username: 'openrelayproject',
+      credential: 'openrelayproject'
+    }
+  ]
+};
 
 const connPill = document.getElementById('conn-pill');
 const connLabel = document.getElementById('conn-label');
@@ -11,6 +37,10 @@ const httpsWarning = document.getElementById('https-warning');
 const manualJoin = document.getElementById('manual-join');
 const roomInput = document.getElementById('room-input');
 const btnJoin = document.getElementById('btn-join');
+const retryBar = document.getElementById('retry-bar');
+const retryTip = document.getElementById('retry-tip');
+const btnRetry = document.getElementById('btn-retry');
+const btnChangeRoom = document.getElementById('btn-change-room');
 
 const scoreCpuEl = document.getElementById('score-cpu');
 const scorePlayerEl = document.getElementById('score-player');
@@ -43,6 +73,11 @@ let sendTimer = null;
 let wakeLock = null;
 let seq = 0;
 let sentCountThisSec = 0;
+let connectTimer = null;
+let retryCount = 0;
+let userHasInteracted = false;
+
+window.addEventListener('pointerdown', () => { userHasInteracted = true; }, { once: true });
 
 // Latest orientation angles
 const orient = { alpha: 0, beta: 90, gamma: 0 };
@@ -69,6 +104,7 @@ function setConnState(state, text) {
 }
 
 function vibrate(pattern) {
+  if (!userHasInteracted) return;
   if (typeof navigator.vibrate === 'function') {
     try { navigator.vibrate(pattern); } catch {}
   }
@@ -113,19 +149,46 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
+function normalizeRoomCode(raw) {
+  const clean = (raw || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+  if (!clean) return '';
+  if (/^[A-Z0-9]{4}$/.test(clean)) return `TT-${clean}`;
+  return clean;
+}
+
+function clearConnectTimer() {
+  if (connectTimer) {
+    clearTimeout(connectTimer);
+    connectTimer = null;
+  }
+}
+
+function showTroubleshoot(message) {
+  retryTip.textContent = message;
+  retryBar.hidden = false;
+}
+
 /* ── WebRTC Pairing (PeerJS) ── */
-function connectToRoom(roomId) {
-  const cleanRoom = (roomId || '').trim().toUpperCase();
+function connectToRoom(roomId, isAutoRetry = false) {
+  const cleanRoom = normalizeRoomCode(roomId);
   if (!cleanRoom) {
     manualJoin.hidden = false;
     setConnState('error', 'No room code');
     return;
   }
 
+  if (!isAutoRetry) retryCount = 0;
+  clearConnectTimer();
+  retryBar.hidden = true;
+
   currentRoom = cleanRoom;
   roomDisplay.textContent = cleanRoom;
+  roomInput.value = cleanRoom;
   manualJoin.hidden = true;
-  setConnState('connecting', 'Connecting…');
+  setConnState('connecting', isAutoRetry ? 'Retrying…' : '1/3 Signaling…');
+  statusMsg.innerHTML = isAutoRetry
+    ? 'Trying alternate WebRTC relay connection…'
+    : 'Connecting to signaling server…';
 
   if (conn) {
     try { conn.close(); } catch {}
@@ -139,25 +202,64 @@ function connectToRoom(roomId) {
   if (typeof window.Peer !== 'function') {
     setConnState('error', 'PeerJS failed');
     statusMsg.textContent = 'Could not load PeerJS library. Check your connection.';
+    showTroubleshoot('PeerJS CDN failed to load. Check internet connection and tap Retry.');
     return;
   }
 
+  // Timeout watchdog so pairing never hangs silently on "Connecting…" forever
+  connectTimer = setTimeout(() => {
+    if (conn && conn.open) return;
+    if (retryCount < 1) {
+      retryCount += 1;
+      connectToRoom(cleanRoom, true);
+    } else {
+      setConnState('error', 'Timed out');
+      statusMsg.innerHTML = 'Could not finish WebRTC connection to laptop.';
+      showTroubleshoot('Laptop not reachable. Keep the laptop tab open, use the same Wi-Fi (or disable VPN), and open in Safari/Chrome.');
+    }
+  }, CONNECT_TIMEOUT_MS);
+
   peer = new window.Peer(undefined, {
     debug: 0,
-    config: {
-      iceServers: [
-        { urls: 'stun:stun.l.google.com:19302' },
-        { urls: 'stun:stun1.l.google.com:19302' },
-        { urls: 'stun:global.stun.twilio.com:3478' }
-      ]
-    }
+    config: ICE_CONFIG
   });
 
   peer.on('open', () => {
     const hostId = `${PEER_PREFIX}${cleanRoom}`;
-    conn = peer.connect(hostId, { reliable: true, serialization: 'json' });
+    setConnState('connecting', '2/3 Reaching laptop…');
+    statusMsg.innerHTML = `Found signaling server — reaching room <strong>${cleanRoom}</strong>…`;
+
+    // On auto-retry, use default DataChannel options for broader WebView compatibility
+    const opts = isAutoRetry ? { reliable: true } : { reliable: true, serialization: 'json' };
+    conn = peer.connect(hostId, opts);
+
+    const monitorIce = () => {
+      const pc = conn && conn.peerConnection;
+      if (!pc) return;
+      pc.addEventListener('iceconnectionstatechange', () => {
+        if (!conn || conn.open) return;
+        const s = pc.iceConnectionState;
+        if (s === 'checking') {
+          setConnState('connecting', '3/3 Linking WebRTC…');
+          statusMsg.innerHTML = 'Negotiating peer-to-peer / relay link…';
+        } else if (s === 'failed') {
+          clearConnectTimer();
+          if (retryCount < 1) {
+            retryCount += 1;
+            connectToRoom(cleanRoom, true);
+          } else {
+            setConnState('error', 'Network blocked');
+            showTroubleshoot('Direct & relay path blocked. Try same Wi-Fi, turn off VPN/Private Relay, or open in Safari/Chrome.');
+          }
+        }
+      });
+    };
+    monitorIce();
+    setTimeout(monitorIce, 350);
 
     conn.on('open', () => {
+      clearConnectTimer();
+      retryBar.hidden = true;
       setConnState('connected', 'Connected');
       btnRecenter.disabled = false;
       btnServe.disabled = false;
@@ -193,24 +295,41 @@ function connectToRoom(roomId) {
     });
 
     conn.on('close', () => {
+      clearConnectTimer();
       setConnState('error', 'Disconnected');
-      statusMsg.innerHTML = 'Connection closed. Re-scan QR on laptop or reload.';
-      btnRecenter.disabled = true;
+      statusMsg.innerHTML = 'Connection closed. Tap Retry or re-scan QR on laptop.';
+      btnRecenter.disabled = !sensorsRunning;
       btnServe.disabled = true;
+      showTroubleshoot('Disconnected from laptop. Make sure the laptop tab is still open and tap Retry.');
     });
 
     conn.on('error', () => {
+      clearConnectTimer();
       setConnState('error', 'Connection error');
+      showTroubleshoot('WebRTC data channel error. Tap Retry to reconnect.');
     });
   });
 
   peer.on('error', (err) => {
+    clearConnectTimer();
     if (err && err.type === 'peer-unavailable') {
       setConnState('error', 'Room not found');
       statusMsg.innerHTML = `Room <strong>${cleanRoom}</strong> not found. Check the laptop QR code.`;
       manualJoin.hidden = false;
+      showTroubleshoot('The laptop room may have refreshed. Re-scan the latest QR or enter the code shown on the laptop.');
+    } else if (err && (err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error')) {
+      setConnState('error', 'Server unreachable');
+      showTroubleshoot('Could not reach PeerJS signaling server. Check internet or try disabling ad-blocker/VPN.');
     } else {
       setConnState('error', `WebRTC: ${err ? err.type : 'error'}`);
+      showTroubleshoot('Pairing error. Tap Retry or open this page in Safari/Chrome.');
+    }
+  });
+
+  peer.on('disconnected', () => {
+    if (conn && conn.open) return;
+    if (peer && !peer.destroyed) {
+      try { peer.reconnect(); } catch {}
     }
   });
 }
@@ -396,6 +515,18 @@ btnServe.addEventListener('click', () => {
   vibrate(28);
 });
 
+btnRetry.addEventListener('click', () => {
+  if (currentRoom) connectToRoom(currentRoom, false);
+  else manualJoin.hidden = false;
+});
+
+btnChangeRoom.addEventListener('click', () => {
+  clearConnectTimer();
+  manualJoin.hidden = false;
+  retryBar.hidden = true;
+  roomInput.focus();
+});
+
 btnJoin.addEventListener('click', () => {
   connectToRoom(roomInput.value);
 });
@@ -404,9 +535,10 @@ roomInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') connectToRoom(roomInput.value);
 });
 
-/* ── Boot from URL query param ?room=TT-XXXX ── */
+/* ── Boot from URL query param ?room=TT-XXXX (or #room=TT-XXXX fallback) ── */
 const params = new URLSearchParams(window.location.search);
-const initialRoom = params.get('room');
+const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+const initialRoom = params.get('room') || hashParams.get('room');
 if (initialRoom) {
   connectToRoom(initialRoom);
 } else {

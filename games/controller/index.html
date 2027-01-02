@@ -36,7 +36,7 @@
       Motion sensors require <strong>HTTPS</strong>. Open this page via an HTTPS URL (e.g. Netlify or Cloudflare Pages).
     </div>
 
-    <!-- Manual Room Join (shown if URL has no ?room=...) -->
+    <!-- Manual Room Join (shown if URL has no ?room=... or connection fails) -->
     <section id="manual-join" class="manual-join" hidden>
       <label for="room-input">Enter Room Code shown on laptop</label>
       <div class="manual-row">
@@ -44,6 +44,15 @@
         <button id="btn-join" type="button">Join</button>
       </div>
     </section>
+
+    <!-- Retry / Troubleshoot Bar (shown when pairing times out or fails) -->
+    <div id="retry-bar" class="retry-bar" hidden>
+      <span id="retry-tip">Still connecting? Make sure the laptop page is open and try Safari/Chrome.</span>
+      <div class="retry-actions">
+        <button id="btn-retry" type="button" class="retry-btn">Retry</button>
+        <button id="btn-change-room" type="button" class="retry-btn secondary">Change Room</button>
+      </div>
+    </div>
 
     <!-- Live Score Strip -->
     <section class="score-strip" aria-live="polite">

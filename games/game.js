@@ -26,6 +26,31 @@ const CPU_Z = -(TABLE_HALF_L + 0.08);    // -1.45
 const WIN_SCORE = 11;
 const PEER_PREFIX = 'arunk-tt-';
 
+const ICE_CONFIG = {
+  iceCandidatePoolSize: 2,
+  iceServers: [
+    { urls: 'stun:stun.cloudflare.com:3478' },
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:openrelay.metered.ca:80' },
+    {
+      urls: 'turn:openrelay.metered.ca:80',
+      username: 'openrelayproject',
+      credential: 'openrelayproject'
+    },
+    {
+      urls: 'turn:openrelay.metered.ca:443',
+      username: 'openrelayproject',
+      credential: 'openrelayproject'
+    },
+    {
+      urls: 'turn:openrelay.metered.ca:443?transport=tcp',
+      username: 'openrelayproject',
+      credential: 'openrelayproject'
+    }
+  ]
+};
+
 const DIFFICULTY = {
   easy: {
     name: 'Easy',
@@ -943,13 +968,7 @@ function initPeerRoom(roomId) {
   const peerId = `${PEER_PREFIX}${currentRoomId}`;
   peer = new window.Peer(peerId, {
     debug: 0,
-    config: {
-      iceServers: [
-        { urls: 'stun:stun.l.google.com:19302' },
-        { urls: 'stun:stun1.l.google.com:19302' },
-        { urls: 'stun:global.stun.twilio.com:3478' }
-      ]
-    }
+    config: ICE_CONFIG
   });
 
   peer.on('open', () => {
@@ -961,6 +980,26 @@ function initPeerRoom(roomId) {
       try { dataConn.close(); } catch {}
     }
     dataConn = conn;
+    setConnectionUI('waiting', `Phone linking… (${currentRoomId})`);
+    qrFooterStatus.textContent = 'Phone reached laptop — finishing WebRTC handshake…';
+
+    const attachIceMonitor = () => {
+      const pc = conn.peerConnection;
+      if (!pc) return;
+      pc.addEventListener('iceconnectionstatechange', () => {
+        if (dataConn !== conn) return;
+        const s = pc.iceConnectionState;
+        if (s === 'checking') {
+          setConnectionUI('waiting', `Checking network… (${currentRoomId})`);
+        } else if (s === 'failed') {
+          setConnectionUI('error', `ICE failed • retry on phone`);
+        } else if (s === 'disconnected' && !conn.open) {
+          setConnectionUI('waiting', `Network interrupted…`);
+        }
+      });
+    };
+    attachIceMonitor();
+    setTimeout(attachIceMonitor, 400);
 
     conn.on('open', () => {
       phone.connected = true;

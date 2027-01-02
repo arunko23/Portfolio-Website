@@ -20,7 +20,26 @@ const ICE_CONFIG = {
   iceServers: [
     { urls: 'stun:stun.cloudflare.com:3478' },
     { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' }
+    {
+      urls: 'turn:standard.relay.metered.ca:443',
+      username: 'openrelayproject',
+      credential: 'openrelayproject'
+    },
+    {
+      urls: 'turn:standard.relay.metered.ca:443?transport=tcp',
+      username: 'openrelayproject',
+      credential: 'openrelayproject'
+    },
+    {
+      urls: 'turns:standard.relay.metered.ca:443?transport=tcp',
+      username: 'openrelayproject',
+      credential: 'openrelayproject'
+    },
+    {
+      urls: 'turn:a.relay.metered.ca:443?transport=tcp',
+      username: 'openrelayproject',
+      credential: 'openrelayproject'
+    }
   ]
 };
 
@@ -1070,8 +1089,10 @@ const phone = {
   liveSwingEnergy: 0,
   lastSwingAt: 0,
   lastPacketAt: 0,
+  lastMotionSeq: -1,
   oneWayMs: null,
   rttMs: null,
+  icePath: '',
   mouseX: 0,
   mouseY: 0,
   prevMouseX: 0,
@@ -1113,6 +1134,11 @@ function recenterBlade() {
 }
 
 function processMotionSample(pkt) {
+  // Never process stale/out-of-order motion packets!
+  if (typeof pkt.seq === 'number') {
+    if (pkt.seq <= phone.lastMotionSeq && phone.lastMotionSeq - pkt.seq < 1000) return;
+    phone.lastMotionSeq = pkt.seq;
+  }
   const now = performance.now();
   phone.lastPacketAt = now;
   phone.packetsThisSec += 1;
@@ -1144,11 +1170,14 @@ let fpsFrames = 0;
 let fpsValue = 0;
 let lastFpsSample = performance.now();
 
-// Periodic clock-free RTT/2 ping so we accurately measure phone <-> laptop delay
+// Periodic clock-free RTT/2 ping right on the motion channel (falls back to ctrl)
 setInterval(() => {
-  if (phone.connected) {
-    sendToPhone({ type: 'ping', pt: performance.now() });
+  if (!phone.connected) return;
+  const pkt = JSON.stringify({ type: 'ping', pt: performance.now() });
+  if (motionDc && motionDc.readyState === 'open') {
+    try { motionDc.send(pkt); return; } catch {}
   }
+  sendToPhone({ type: 'ping', pt: performance.now() });
 }, 500);
 
 setInterval(() => {
@@ -1259,7 +1288,9 @@ function setConnUI(status, text) {
   qrFooter.textContent = status === 'connected'
     ? 'Blade connected! Tap Start & Recenter on your phone.'
     : (status === 'error' ? text : 'Waiting for phone blade…');
-  inputLabelEl.textContent = phone.useMouse ? 'Mouse' : (status === 'connected' ? 'Phone Blade' : 'Phone / Mouse');
+  inputLabelEl.textContent = phone.useMouse
+    ? 'Mouse'
+    : (status === 'connected' ? (relayMode ? 'Relay' : (phone.icePath ? `P2P (${phone.icePath})` : 'P2P')) : 'None');
 }
 
 function sendToPhone(payload) {
@@ -1294,10 +1325,29 @@ function handlePhoneMessage(data) {
 function onPhoneConnected(viaRelay = false) {
   phone.connected = true;
   phone.hasOrientation = false;
+  phone.lastMotionSeq = -1;
   relayMode = viaRelay;
   setMouseMode(false);
   setConnUI('connected', viaRelay ? `${currentRoomId} · Relay` : `${currentRoomId} · P2P`);
   setTimeout(() => { if (phone.connected) qrPanel.classList.add('hidden'); }, 700);
+  if (!viaRelay && nativePc && nativePc.getStats) {
+    setTimeout(async () => {
+      try {
+        const stats = await nativePc.getStats();
+        let pair = null;
+        stats.forEach((r) => {
+          if (r.type === 'candidate-pair' && (r.nominated || r.selected) && r.state === 'succeeded') pair = r;
+        });
+        if (pair) {
+          const local = stats.get(pair.localCandidateId);
+          if (local && local.candidateType) {
+            phone.icePath = local.candidateType;
+            inputLabelEl.textContent = `P2P (${local.candidateType})`;
+          }
+        }
+      } catch {}
+    }, 1200);
+  }
 }
 
 function waitForIceComplete(pc, ms = 1100) {
@@ -1379,7 +1429,7 @@ async function startCfSignalRoom(roomId) {
   try {
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
-    await waitForIceComplete(pc, 1100);
+    await waitForIceComplete(pc, 2800);
     const res = await fetch('/tt-signal', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'host', room: roomId, offer: pc.localDescription })

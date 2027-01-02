@@ -4,17 +4,36 @@
    non-blocking HTTPS Relay fallback, pure iOS+Android motion permissions.
    ============================================================================ */
 const PEER_PREFIX = 'arunk-nmb-';
-const SEND_INTERVAL_MS = 1000 / 60; // 60 Hz over WebRTC
-const RELAY_PUSH_MS = 75;           // non-blocking single-in-flight relay fallback
-const WEBRTC_WAIT_MS = 8000;        // give direct P2P generous time before Relay!
-const CONNECT_TIMEOUT_MS = 16000;
+const SEND_INTERVAL_MS = 1000 / 60; // 60 Hz newest-only over unordered WebRTC
+const RELAY_PUSH_MS = 75;           // emergency fallback only if P2P/TURN completely blocked
+const WEBRTC_WAIT_MS = 12000;       // give P2P + 58ms TURN relay time before falling back
+const CONNECT_TIMEOUT_MS = 18000;
 
 const ICE_CONFIG = {
   iceCandidatePoolSize: 2,
   iceServers: [
     { urls: 'stun:stun.cloudflare.com:3478' },
     { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' }
+    {
+      urls: 'turn:standard.relay.metered.ca:443',
+      username: 'openrelayproject',
+      credential: 'openrelayproject'
+    },
+    {
+      urls: 'turn:standard.relay.metered.ca:443?transport=tcp',
+      username: 'openrelayproject',
+      credential: 'openrelayproject'
+    },
+    {
+      urls: 'turns:standard.relay.metered.ca:443?transport=tcp',
+      username: 'openrelayproject',
+      credential: 'openrelayproject'
+    },
+    {
+      urls: 'turn:a.relay.metered.ca:443?transport=tcp',
+      username: 'openrelayproject',
+      credential: 'openrelayproject'
+    }
   ]
 };
 
@@ -77,6 +96,10 @@ function vibrate(pattern) {
 function handleHostMessage(data) {
   if (!data || typeof data !== 'object') return;
   if (data.type === 'ping') {
+    const reply = JSON.stringify({ type: 'pong', pt: data.pt });
+    if (motionDc && motionDc.readyState === 'open') {
+      try { motionDc.send(reply); return; } catch {}
+    }
     sendCtrl({ type: 'pong', pt: data.pt });
     return;
   }
@@ -111,9 +134,12 @@ function clearConnectTimer() {
 
 function sendMotion(pkt) {
   if (motionDc && motionDc.readyState === 'open') {
+    // NEVER queue old motion data: drop this tick if SCTP buffer isn't empty!
+    if (motionDc.bufferedAmount > 0) return false;
     try { motionDc.send(JSON.stringify(pkt)); return true; } catch {}
   }
   if (conn && conn.open) {
+    if (conn.dataChannel && conn.dataChannel.bufferedAmount > 0) return false;
     try { conn.send(pkt); return true; } catch {}
   }
   if (relayActive && currentRoom) {
@@ -241,6 +267,7 @@ async function tryCfSignal(roomId) {
     const dc = ev.channel;
     if (dc.label === 'motion') {
       motionDc = dc;
+      dc.addEventListener('message', (msg) => { try { handleHostMessage(JSON.parse(msg.data)); } catch {} });
       if (dc.readyState === 'open') onHostConnected(false);
       else dc.addEventListener('open', () => { if (motionDc === dc) onHostConnected(false); });
     } else {
@@ -257,7 +284,7 @@ async function tryCfSignal(roomId) {
   await pc.setRemoteDescription(data.offer);
   const answer = await pc.createAnswer();
   await pc.setLocalDescription(answer);
-  await waitForIceComplete(pc, 1100);
+  await waitForIceComplete(pc, 2800);
 
   const post = await fetch('/tt-signal', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },

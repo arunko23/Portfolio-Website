@@ -101,7 +101,7 @@ body {
 .hub-main {
   position: relative;
   z-index: 10;
-  max-width: 1040px;
+  max-width: 1180px;
   margin: 0 auto;
   padding: 36px 22px 48px;
   display: flex;
@@ -141,8 +141,8 @@ body {
 .games-grid {
   width: 100%;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 24px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 22px;
 }
 
 .game-card {
@@ -168,8 +168,39 @@ body {
 }
 
 .card-tennis:hover {
-  border-color: var(--lime);
-  box-shadow: 0 28px 60px rgba(16, 185, 129, 0.32);
+  border-color: #f97316;
+  box-shadow: 0 28px 60px rgba(249, 115, 22, 0.30);
+}
+
+.card-cricket:hover {
+  border-color: #38bdf8;
+  box-shadow: 0 28px 60px rgba(56, 189, 248, 0.32);
+}
+
+.art-cricket {
+  background: linear-gradient(180deg, #1d4ed8 0%, #60a5fa 36%, #2f9142 36%, #166534 100%);
+}
+
+.pitch-deco {
+  position: absolute;
+  bottom: 0;
+  left: 38%;
+  right: 38%;
+  height: 62%;
+  background: #d6b27f;
+  border-top: 3px solid rgba(255, 255, 255, 0.78);
+  transform: perspective(180px) rotateX(32deg);
+  pointer-events: none;
+}
+
+.tag-cricket {
+  background: rgba(56, 189, 248, 0.2);
+  color: #bae6fd;
+}
+
+.cta-cricket {
+  background: linear-gradient(135deg, #0284c7, #1d4ed8);
+  box-shadow: 0 10px 24px rgba(29, 78, 216, 0.38);
 }
 
 .card-art {
@@ -187,7 +218,7 @@ body {
 }
 
 .art-tennis {
-  background: linear-gradient(180deg, #0ea5e9 0%, #0284c7 34%, #15803d 34%, #166534 100%);
+  background: linear-gradient(180deg, #2563eb 0%, #60a5fa 34%, #c65a28 34%, #a54319 100%);
 }
 
 .court-lines-deco {
@@ -296,8 +327,9 @@ body {
   color: rgba(255, 241, 214, 0.6);
 }
 
-@media (max-width: 760px) {
+@media (max-width: 980px) {
   .games-grid {
     grid-template-columns: 1fr;
+    max-width: 460px;
   }
 }

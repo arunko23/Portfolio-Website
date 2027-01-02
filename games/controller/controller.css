@@ -373,3 +373,45 @@ body.mode-tennis .controls {
   color: #0b3d24;
   box-shadow: 0 10px 24px rgba(250, 204, 21, 0.32);
 }
+
+/* ── Cricket Bat Mode Theme (auto-enabled for ?mode=cricket / CK- rooms) ── */
+body.mode-cricket {
+  background: radial-gradient(circle at 50% 18%, #1d4ed8 0%, #0d2666 56%, #071436 100%);
+}
+
+body.mode-cricket .chef-blade {
+  width: 66px;
+  height: 172px;
+  border-radius: 10px 10px 16px 16px;
+  border: 3px solid #92400e;
+  background: linear-gradient(90deg, #e7c288 0%, #f6dfb8 48%, #c99755 100%);
+  box-shadow: 0 0 22px rgba(250, 204, 21, 0.28), 0 12px 28px rgba(0, 0, 0, 0.45);
+}
+
+body.mode-cricket .chef-bolster {
+  width: 24px;
+  height: 16px;
+  border-radius: 6px 6px 0 0;
+  background: #b45309;
+}
+
+body.mode-cricket .chef-handle {
+  width: 20px;
+  height: 68px;
+  background: repeating-linear-gradient(180deg, #0f172a 0 6px, #38bdf8 6px 9px);
+  border-color: #f8fafc;
+}
+
+body.mode-cricket .chef-handle span {
+  display: none;
+}
+
+body.mode-cricket .controls {
+  grid-template-columns: 1.2fr 1fr 0.9fr;
+}
+
+body.mode-cricket .btn-serve {
+  background: linear-gradient(135deg, #f97316, #ea580c);
+  color: #ffffff;
+  box-shadow: 0 10px 24px rgba(249, 115, 22, 0.35);
+}

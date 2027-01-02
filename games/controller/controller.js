@@ -68,13 +68,22 @@ const btnServe = document.getElementById('btn-serve');
 const tipEl = document.querySelector('.tip');
 
 const urlParamsInit = new URLSearchParams(window.location.search);
-const isTennisMode = (urlParamsInit.get('mode') === 'tennis') || ((urlParamsInit.get('room') || '').toUpperCase().startsWith('LT-'));
-if (isTennisMode) {
+const roomParamUpper = (urlParamsInit.get('room') || '').toUpperCase();
+const isTennisMode = (urlParamsInit.get('mode') === 'tennis') || roomParamUpper.startsWith('LT-') || roomParamUpper.startsWith('CT-');
+const isCricketMode = (urlParamsInit.get('mode') === 'cricket') || roomParamUpper.startsWith('CK-');
+if (isCricketMode) {
+  document.body.classList.add('mode-cricket');
+  document.title = 'Phone Bat — Grand Cricket Arena';
+  btnServe.hidden = false;
+  btnServe.textContent = 'Next Ball';
+  if (tipEl) tipEl.innerHTML = 'Hold like a cricket bat facing the pitch &amp; tap <strong>Recenter</strong>.';
+  if (roomInput) roomInput.placeholder = 'CK-AB12';
+} else if (isTennisMode) {
   document.body.classList.add('mode-tennis');
-  document.title = 'Phone Racket — Grand Lawn Tennis';
+  document.title = 'Phone Racket — Grand Clay Tennis';
   btnServe.hidden = false;
   if (tipEl) tipEl.innerHTML = 'Hold like a tennis racket facing the court &amp; tap <strong>Recenter</strong>.';
-  if (roomInput) roomInput.placeholder = 'LT-AB12';
+  if (roomInput) roomInput.placeholder = 'CT-AB12';
 }
 
 const isLocal = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
@@ -127,7 +136,7 @@ function handleHostMessage(data) {
     vibrate(Math.round(25 + Math.min(1, data.intensity || 0.6) * 40));
     flashOverlay.classList.remove('bomb');
     flashOverlay.classList.add('hit');
-    bladeHint.textContent = isTennisMode ? 'SMASH!' : 'SLICE!';
+    bladeHint.textContent = isCricketMode ? 'CRACK!' : (isTennisMode ? 'SMASH!' : 'SLICE!');
     setTimeout(() => flashOverlay.classList.remove('hit'), 120);
     setTimeout(() => { if (sensorsRunning) bladeHint.textContent = 'READY'; }, 280);
   } else if (data.type === 'score') {

@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=JetBrains+Mono:wght@600;700&family=Noto+Sans+Devanagari:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=3">
+  <link rel="stylesheet" href="styles.css?v=4">
 
   <script type="importmap">
     {
@@ -51,10 +51,12 @@
         <span class="sb-target" id="target-val">TARGET 30</span>
       </div>
       <div class="sb-need">
-        <span class="sb-need-lbl" id="need-lbl" data-en="TO WIN" data-ne="जित्न बाँकी">TO WIN</span>
+        <span class="sb-need-lbl" id="need-lbl">TO WIN</span>
         <span class="sb-need-val" id="need-val">30 off 12</span>
+        <span class="sb-rrr" id="rrr-val">RRR 15.0</span>
       </div>
-      <div class="sb-balls" id="this-over" aria-label="Recent balls"></div>
+      <div class="sb-batters" id="batters-val">B1* 0(0) · B2 0(0)</div>
+      <div class="sb-balls" id="this-over" aria-label="Last 6 balls"></div>
     </div>
 
     <!-- Language Toggle, Voice, QR, Sound -->
@@ -85,10 +87,11 @@
   <!-- Live Broadcast Commentary Ticker -->
   <div class="commentary-bar" id="commentary-bar" aria-live="polite">
     <span class="live-dot">LIVE</span>
-    <span class="commentary-text" id="commentary-text">Welcome to Grand Cricket Arena! Pick your mode and swing!</span>
+    <span id="free-hit-badge" class="free-hit-badge" hidden>FREE HIT</span>
+    <span class="commentary-text" id="commentary-text">Welcome to Grand Cricket Arena! Pick overs, wickets &amp; toss to begin!</span>
   </div>
 
-  <!-- Live Shot Timing Meter & Shot Analysis Pill (Stage 1: Batting) -->
+  <!-- Live Shot Timing Meter & Shot Analysis Pill -->
   <div id="shot-feedback" class="shot-feedback" hidden>
     <div class="timing-row">
       <span class="tm-end">EARLY</span>
@@ -101,10 +104,20 @@
     <div id="shot-meta" class="shot-meta">STRAIGHT DRIVE · SWEET · 122 km/h</div>
   </div>
 
-  <!-- Quick Event Callout (SIX!, FOUR!, OUT!, etc.) -->
+  <!-- LBW Ball-Tracking Review Bar -->
+  <div id="lbw-bar" class="lbw-bar" hidden>
+    <span class="lbw-title">LBW REVIEW</span>
+    <div class="lbw-checks">
+      <span id="lbw-pitch" class="lbw-chip">PITCH: IN LINE</span>
+      <span id="lbw-impact" class="lbw-chip">IMPACT: IN LINE</span>
+      <span id="lbw-wickets" class="lbw-chip">WICKETS: HITTING</span>
+    </div>
+  </div>
+
+  <!-- Quick Event Callout (SIX!, FOUR!, OUT!, LBW!, DROPPED!) -->
   <div id="callout" class="callout" hidden></div>
 
-  <!-- Friend Bowler Picker (visible in Friend mode!) -->
+  <!-- Friend Bowler Picker -->
   <div id="bowl-picker" class="bowl-picker" hidden>
     <span class="bp-lbl" data-en="P2 BOWL:" data-ne="बलिङ:">P2 BOWL:</span>
     <button type="button" class="bp-btn active" data-ball="good">Good</button>
@@ -112,6 +125,58 @@
     <button type="button" class="bp-btn" data-ball="short">Short</button>
     <button type="button" class="bp-btn" data-ball="yorker">Yorker</button>
     <button type="button" class="bp-btn" data-ball="spin">Spin</button>
+  </div>
+
+  <!-- Match Setup & Toss Modal -->
+  <div id="setup-modal" class="modal-backdrop">
+    <div class="modal-card setup-card">
+      <p class="eyebrow" data-en="MATCH SETUP &amp; TOSS" data-ne="म्याच सेटअप र टस">MATCH SETUP &amp; TOSS</p>
+      <h2 data-en="Grand Cricket Arena" data-ne="ग्रान्ड क्रिकेट एरिना">Grand Cricket Arena</h2>
+
+      <div class="setup-grid">
+        <div class="sg-row">
+          <span class="sg-lbl" data-en="MODE" data-ne="मोड">MODE</span>
+          <div class="seg-group" id="seg-mode">
+            <button type="button" class="seg-btn active" data-v="solo">Solo vs CPU</button>
+            <button type="button" class="seg-btn" data-v="friend">Play with Friend</button>
+          </div>
+        </div>
+        <div class="sg-row">
+          <span class="sg-lbl" data-en="OVERS" data-ne="ओभर">OVERS</span>
+          <div class="seg-group" id="seg-overs">
+            <button type="button" class="seg-btn active" data-v="2">2 OV</button>
+            <button type="button" class="seg-btn" data-v="5">5 OV</button>
+            <button type="button" class="seg-btn" data-v="10">10 OV</button>
+          </div>
+        </div>
+        <div class="sg-row">
+          <span class="sg-lbl" data-en="WICKETS" data-ne="विकेट">WICKETS</span>
+          <div class="seg-group" id="seg-wkts">
+            <button type="button" class="seg-btn active" data-v="3">3 WKT</button>
+            <button type="button" class="seg-btn" data-v="5">5 WKT</button>
+            <button type="button" class="seg-btn" data-v="10">10 WKT</button>
+          </div>
+        </div>
+        <div class="sg-row">
+          <span class="sg-lbl" data-en="LEVEL" data-ne="लेभल">LEVEL</span>
+          <div class="seg-group" id="seg-diff">
+            <button type="button" class="seg-btn" data-v="easy">Easy</button>
+            <button type="button" class="seg-btn active" data-v="medium">Normal</button>
+            <button type="button" class="seg-btn" data-v="hard">Hard</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="toss-box">
+        <span id="toss-result" class="toss-result" data-en="Call Heads or Tails for the Toss!" data-ne="टसको लागि हेड वा टेल छान्नुहोस्!">Call Heads or Tails for the Toss!</span>
+        <div class="toss-btns">
+          <button type="button" id="btn-heads" class="toss-btn">🪙 Heads</button>
+          <button type="button" id="btn-tails" class="toss-btn">🪙 Tails</button>
+        </div>
+      </div>
+
+      <button id="btn-start-match" class="play-cta" type="button" data-en="Start Match" data-ne="खेल सुरु गर्नुहोस्">Start Match</button>
+    </div>
   </div>
 
   <!-- Innings Handoff / Match Result Modal -->
@@ -130,7 +195,7 @@
     </div>
   </div>
 
-  <!-- Bottom HUD: Telemetry + Mode & Controls -->
+  <!-- Bottom HUD: Telemetry + Controls -->
   <footer class="hud-bottom">
     <div class="telemetry-bar">
       <div class="t-item">
@@ -152,19 +217,10 @@
     </div>
 
     <div class="bottom-actions">
-      <select id="mode-select" class="action-select" aria-label="Game Mode">
-        <option value="solo">Solo Chase (Target)</option>
-        <option value="friend">Play with Friend</option>
-      </select>
-      <select id="difficulty" class="action-select" aria-label="Bowling Level">
-        <option value="easy">Easy</option>
-        <option value="medium" selected>Normal</option>
-        <option value="hard">Hard</option>
-      </select>
       <button id="btn-bowl" class="action-btn primary" type="button" data-en="Bowl (Space)" data-ne="बल फाल (Space)">Bowl (Space)</button>
       <button id="btn-recenter" class="action-btn" type="button" data-en="Recenter" data-ne="रिसेन्टर">Recenter</button>
       <button id="btn-mouse" class="action-btn" type="button" data-en="Use Mouse" data-ne="माउस प्रयोग">Use Mouse</button>
-      <button id="btn-reset" class="action-btn" type="button" data-en="New Match" data-ne="नयाँ खेल">New Match</button>
+      <button id="btn-reset" class="action-btn" type="button" data-en="Setup" data-ne="सेटअप">Setup</button>
     </div>
   </footer>
 
@@ -193,7 +249,7 @@
     <p id="qr-footer" class="qr-footer" data-en="Waiting for phone bat…" data-ne="फोन ब्याटको प्रतीक्षामा…">Waiting for phone bat…</p>
   </aside>
 
-  <script type="module" src="cricket.js?v=3"></script>
+  <script type="module" src="cricket.js?v=4"></script>
 </body>
 
 </html>

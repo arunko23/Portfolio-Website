@@ -326,10 +326,10 @@ trailGeo.setAttribute('color', new THREE.BufferAttribute(trailColors, 3));
 const trailMat = new THREE.MeshBasicMaterial({
   vertexColors: true,
   transparent: true,
-  opacity: 0.92,
+  opacity: 0.72,
   side: THREE.DoubleSide,
   depthWrite: false,
-  blending: THREE.AdditiveBlending
+  blending: THREE.NormalBlending
 });
 const trailMesh = new THREE.Mesh(trailGeo, trailMat);
 trailMesh.frustumCulled = false;
@@ -337,21 +337,37 @@ scene.add(trailMesh);
 
 const _tipWorld = new THREE.Vector3();
 const _baseWorld = new THREE.Vector3();
-const _cHot = new THREE.Color(0xffffff);
+const _cHot = new THREE.Color(0x0284c7);
 const _cCyan = new THREE.Color(0x38bdf8);
-const _cGold = new THREE.Color(0xfbbf24);
+const _cGold = new THREE.Color(0xf97316);
 const _cMix = new THREE.Color();
 
 function updateSwordTrail(dt, swingIntensity) {
+  swordRoot.updateMatrixWorld(true);
   swordTilt.localToWorld(_tipWorld.copy(bladeTipLocal));
   swordTilt.localToWorld(_baseWorld.copy(bladeBaseLocal));
+
+  // Subdivide fast jumps so trail stays a silky-smooth continuous ribbon!
+  if (trailPoints.length > 0) {
+    const prev = trailPoints[0];
+    const dist = prev.tip.distanceTo(_tipWorld);
+    const steps = Math.min(4, Math.floor(dist / 0.38));
+    for (let s = 1; s <= steps; s++) {
+      const k = s / (steps + 1);
+      trailPoints.unshift({
+        tip: prev.tip.clone().lerp(_tipWorld, k),
+        base: prev.base.clone().lerp(_baseWorld, k),
+        energy: Math.min(1, swingIntensity)
+      });
+    }
+  }
 
   trailPoints.unshift({
     tip: _tipWorld.clone(),
     base: _baseWorld.clone(),
     energy: Math.min(1, swingIntensity)
   });
-  if (trailPoints.length > TRAIL_SAMPLES) trailPoints.pop();
+  while (trailPoints.length > TRAIL_SAMPLES) trailPoints.pop();
 
   let ptr = 0;
   for (let i = 0; i < TRAIL_SAMPLES - 1; i++) {
@@ -366,42 +382,34 @@ function updateSwordTrail(dt, swingIntensity) {
       continue;
     }
 
-    const fadeA = Math.pow(1 - i / TRAIL_SAMPLES, 1.4) * Math.max(0.18, a.energy);
-    const fadeB = Math.pow(1 - (i + 1) / TRAIL_SAMPLES, 1.4) * Math.max(0.18, b.energy);
-    const tipColor = a.energy > 0.65 ? _cMix.copy(_cGold).lerp(_cHot, 0.45) : _cMix.copy(_cCyan).lerp(_cHot, 0.35);
-    const rA = tipColor.r * fadeA;
-    const gA = tipColor.g * fadeA;
-    const bA = tipColor.b * fadeA;
-    const rB = tipColor.r * fadeB;
-    const gB = tipColor.g * fadeB;
-    const bB = tipColor.b * fadeB;
+    const fadeA = Math.pow(1 - i / TRAIL_SAMPLES, 1.35) * Math.max(0.14, a.energy);
+    const fadeB = Math.pow(1 - (i + 1) / TRAIL_SAMPLES, 1.35) * Math.max(0.14, b.energy);
+    const cA = a.energy > 0.62 ? _cMix.copy(_cGold) : _cMix.copy(_cCyan).lerp(_cHot, 0.25);
+    const cB = b.energy > 0.62 ? _cGold : _cCyan;
 
-    // Quad made of 2 triangles between (a.base, a.tip) and (b.base, b.tip)
-    const verts = [
-      a.base, a.tip, b.tip,
-      a.base, b.tip, b.base
-    ];
+    const verts = [a.base, a.tip, b.tip, a.base, b.tip, b.base];
     const cols = [
-      [rA * 0.25, gA * 0.25, bA * 0.25], [rA, gA, bA], [rB, gB, bB],
-      [rA * 0.25, gA * 0.25, bA * 0.25], [rB, gB, bB], [rB * 0.25, gB * 0.25, bB * 0.25]
+      [cA.r * 0.9, cA.g * 0.9, cA.b * 0.9], [cA.r, cA.g, cA.b], [cB.r, cB.g, cB.b],
+      [cA.r * 0.9, cA.g * 0.9, cA.b * 0.9], [cB.r, cB.g, cB.b], [cB.r * 0.9, cB.g * 0.9, cB.b * 0.9]
     ];
-
     for (let v = 0; v < 6; v++) {
+      const f = (v === 2 || v === 4 || v === 5) ? fadeB : fadeA;
       trailPositions[ptr] = verts[v].x;
       trailPositions[ptr + 1] = verts[v].y;
       trailPositions[ptr + 2] = verts[v].z;
-      trailColors[ptr] = cols[v][0];
-      trailColors[ptr + 1] = cols[v][1];
-      trailColors[ptr + 2] = cols[v][2];
+      trailColors[ptr] = THREE.MathUtils.lerp(1.0, cols[v][0], f);
+      trailColors[ptr + 1] = THREE.MathUtils.lerp(0.97, cols[v][1], f);
+      trailColors[ptr + 2] = THREE.MathUtils.lerp(0.88, cols[v][2], f);
       ptr++;
     }
   }
   trailGeo.attributes.position.needsUpdate = true;
   trailGeo.attributes.color.needsUpdate = true;
+  trailMat.opacity = Math.min(0.8, 0.08 + Math.min(1, swingIntensity) * 0.72);
 
-  // Blade edge glows bright when swinging!
-  steelMat.emissiveIntensity = 0.08 + Math.min(1, swingIntensity) * 0.65;
-  steelMat.emissive.setHex(swingIntensity > 0.65 ? 0xf59e0b : 0x0ea5e9);
+  // Gleaming mirror-steel blade with subtle energy rim (never flat yellow!)
+  steelMat.emissiveIntensity = 0.05 + Math.min(1, swingIntensity) * 0.28;
+  steelMat.emissive.setHex(swingIntensity > 0.65 ? 0xf59e0b : 0x38bdf8);
 }
 
 /* ============================================================================

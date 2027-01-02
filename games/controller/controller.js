@@ -76,6 +76,10 @@ function vibrate(pattern) {
 
 function handleHostMessage(data) {
   if (!data || typeof data !== 'object') return;
+  if (data.type === 'ping') {
+    sendCtrl({ type: 'pong', pt: data.pt });
+    return;
+  }
   if (data.type === 'hit') {
     if (typeof data.score === 'number') scoreValEl.textContent = String(data.score);
     vibrate(Math.round(25 + Math.min(1, data.intensity || 0.6) * 40));

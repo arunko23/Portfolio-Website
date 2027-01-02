@@ -171,16 +171,28 @@
   <footer class="hud-bottom">
     <div class="telemetry-bar">
       <div class="t-item">
-        <span class="t-lbl">INPUT</span>
-        <span class="t-val" id="input-label">Phone / Mouse</span>
+        <span class="t-lbl">FPS</span>
+        <span class="t-val" id="fps-val">--</span>
+      </div>
+      <div class="t-item">
+        <span class="t-lbl">DELAY</span>
+        <span class="t-val" id="delay-val">-- ms</span>
       </div>
       <div class="t-item">
         <span class="t-lbl">RATE</span>
         <span class="t-val" id="hz-val">0 Hz</span>
       </div>
       <div class="t-item">
-        <span class="t-lbl">SPEED</span>
-        <span class="t-val" id="speed-val">1.0x</span>
+        <span class="t-lbl">AGE</span>
+        <span class="t-val" id="age-val">-- ms</span>
+      </div>
+      <div class="t-item">
+        <span class="t-lbl">LINK</span>
+        <span class="t-val" id="input-label">None</span>
+      </div>
+      <div class="t-item">
+        <span class="t-lbl">VERDICT</span>
+        <span class="t-val verdict-val" id="verdict-val">Pair phone</span>
       </div>
       <div class="t-item t-swing">
         <span class="t-lbl">SWING</span>
@@ -228,7 +240,7 @@
     <p id="qr-footer" class="qr-footer">Waiting for phone blade…</p>
   </aside>
 
-  <script type="module" src="game.js?v=21"></script>
+  <script type="module" src="game.js?v=22"></script>
 </body>
 
 </html>

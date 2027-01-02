@@ -61,8 +61,11 @@ const btnReplay = document.getElementById('btn-replay');
 const btnMenu = document.getElementById('btn-menu');
 
 const inputLabelEl = document.getElementById('input-label');
+const fpsValEl = document.getElementById('fps-val');
+const delayValEl = document.getElementById('delay-val');
+const ageValEl = document.getElementById('age-val');
+const verdictValEl = document.getElementById('verdict-val');
 const hzValEl = document.getElementById('hz-val');
-const speedValEl = document.getElementById('speed-val');
 const swingFillEl = document.getElementById('swing-fill');
 
 const btnPair = document.getElementById('btn-pair');
@@ -934,7 +937,6 @@ function startGame(mode) {
   scoreValEl.textContent = '0';
   modeLblEl.textContent = mode === 'rush60' ? '60S' : 'ENDLESS';
   timerValEl.textContent = mode === 'rush60' ? '60' : '∞';
-  speedValEl.textContent = '1.0x';
   updateLivesUI();
   updateBestLabels();
 
@@ -1067,6 +1069,9 @@ const phone = {
   liveOffsetY: 0,
   liveSwingEnergy: 0,
   lastSwingAt: 0,
+  lastPacketAt: 0,
+  oneWayMs: null,
+  rttMs: null,
   mouseX: 0,
   mouseY: 0,
   prevMouseX: 0,
@@ -1109,6 +1114,7 @@ function recenterBlade() {
 
 function processMotionSample(pkt) {
   const now = performance.now();
+  phone.lastPacketAt = now;
   phone.packetsThisSec += 1;
 
   if (typeof pkt.b === 'number' && typeof pkt.g === 'number') {
@@ -1134,9 +1140,53 @@ function processMotionSample(pkt) {
   }
 }
 
+let fpsFrames = 0;
+let fpsValue = 0;
+let lastFpsSample = performance.now();
+
+// Periodic clock-free RTT/2 ping so we accurately measure phone <-> laptop delay
 setInterval(() => {
-  hzValEl.textContent = `${phone.connected ? phone.packetsThisSec : 0} Hz`;
+  if (phone.connected) {
+    sendToPhone({ type: 'ping', pt: performance.now() });
+  }
+}, 500);
+
+setInterval(() => {
+  const now = performance.now();
+  const hz = phone.connected ? phone.packetsThisSec : 0;
   phone.packetsThisSec = 0;
+  hzValEl.textContent = `${hz} Hz`;
+
+  fpsValue = Math.round((fpsFrames * 1000) / Math.max(1, now - lastFpsSample));
+  fpsFrames = 0;
+  lastFpsSample = now;
+  fpsValEl.textContent = `${fpsValue}`;
+  fpsValEl.style.color = fpsValue >= 50 ? '#B6F23C' : (fpsValue >= 32 ? '#FF8A3D' : '#FF4D6D');
+
+  const ow = phone.oneWayMs;
+  delayValEl.textContent = ow !== null && phone.connected ? `${Math.round(ow)} ms` : '-- ms';
+  delayValEl.style.color = ow === null ? '#FFF1D6' : (ow <= 30 ? '#B6F23C' : (ow <= 70 ? '#FF8A3D' : '#FF4D6D'));
+
+  const age = phone.connected && phone.lastPacketAt ? Math.round(now - phone.lastPacketAt) : null;
+  ageValEl.textContent = age !== null ? `${age} ms` : '-- ms';
+  ageValEl.style.color = age === null ? '#FFF1D6' : (age <= 40 ? '#B6F23C' : (age <= 90 ? '#FF8A3D' : '#FF4D6D'));
+
+  // Clear one-line live diagnosis
+  let verdict = 'Pair phone';
+  let vColor = '#FFF1D6';
+  if (phone.useMouse) {
+    verdict = fpsValue >= 50 ? 'FPS OK (mouse)' : 'LOW FPS';
+    vColor = fpsValue >= 50 ? '#B6F23C' : '#FF4D6D';
+  } else if (phone.connected) {
+    if (fpsValue < 40) { verdict = 'LAPTOP FPS'; vColor = '#FF4D6D'; }
+    else if (relayMode) { verdict = 'RELAY DELAY'; vColor = '#FF4D6D'; }
+    else if (ow !== null && ow > 55) { verdict = 'HIGH DELAY'; vColor = '#FF4D6D'; }
+    else if (hz > 0 && hz < 35) { verdict = 'LOW RATE'; vColor = '#FF8A3D'; }
+    else if (hz === 0) { verdict = 'Tap Start'; vColor = '#FF8A3D'; }
+    else { verdict = 'GOOD'; vColor = '#B6F23C'; }
+  }
+  verdictValEl.textContent = verdict;
+  verdictValEl.style.color = vColor;
 }, 1000);
 
 /* ── Mouse Fallback (Playable instantly on laptop!) ── */
@@ -1232,6 +1282,11 @@ function sendToPhone(payload) {
 function handlePhoneMessage(data) {
   if (!data || typeof data !== 'object') return;
   if (data.type === 'm') processMotionSample(data);
+  else if (data.type === 'pong' && typeof data.pt === 'number') {
+    const rtt = Math.max(0, performance.now() - data.pt);
+    phone.rttMs = phone.rttMs === null ? rtt : (phone.rttMs * 0.65 + rtt * 0.35);
+    phone.oneWayMs = phone.rttMs / 2;
+  }
   else if (data.type === 'recenter') recenterBlade();
   else if (data.type === 'sensor_ready') showComboPop('SENSORS LIVE!');
 }
@@ -1412,6 +1467,7 @@ let uiTick = 0;
 
 function animate(now) {
   requestAnimationFrame(animate);
+  fpsFrames += 1;
   const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
   lastTime = now;
 
@@ -1532,7 +1588,6 @@ function animate(now) {
     if (game.mode === 'rush60' && game.phase === 'playing') {
       timerValEl.textContent = String(Math.ceil(game.timeLeft));
     }
-    speedValEl.textContent = `${game.speedMult.toFixed(1)}x`;
   }
 
   renderer.render(scene, camera);

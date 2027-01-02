@@ -5,13 +5,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="theme-color" content="#fef3c7">
-  <title>Phone Sword — Blade Orchard</title>
+  <meta name="theme-color" content="#1B1B4B">
+  <title>Phone Blade — Night Market Blade</title>
   <link rel="icon" type="image/svg+xml" href="../../favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Inter:wght@600;700;800&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="controller.css?v=10">
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="controller.css?v=20">
   <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 
@@ -31,53 +31,54 @@
     </header>
 
     <div id="https-warning" class="warn-banner" hidden>
-      Motion sensors require <strong>HTTPS</strong>. Open this page via an HTTPS link.
+      Motion sensors need <strong>HTTPS</strong>. Open via an HTTPS link.
     </div>
 
     <section id="manual-join" class="manual-join" hidden>
-      <label for="room-input">Enter Room Code shown on laptop</label>
+      <label for="room-input">Enter Room Code on laptop</label>
       <div class="manual-row">
-        <input id="room-input" type="text" placeholder="SW-AB12" autocapitalize="characters" autocomplete="off">
+        <input id="room-input" type="text" placeholder="NM-AB12" autocapitalize="characters" autocomplete="off">
         <button id="btn-join" type="button">Join</button>
       </div>
     </section>
 
     <div id="retry-bar" class="retry-bar" hidden>
-      <span id="retry-tip">Could not connect. Keep the laptop tab open and tap Retry.</span>
+      <span id="retry-tip">Could not connect. Keep laptop tab open &amp; tap Retry.</span>
       <div class="retry-actions">
         <button id="btn-retry" type="button" class="retry-btn">Retry</button>
-        <button id="btn-change-room" type="button" class="retry-btn secondary">Change Room</button>
+        <button id="btn-change-room" type="button" class="retry-btn secondary">Room</button>
       </div>
     </div>
 
-    <!-- Live Rate & Tilt Strip -->
     <section class="info-strip">
       <div class="info-box">
-        <span class="info-lbl">RATE</span>
-        <span class="info-val" id="rate-hz">0 Hz</span>
+        <span class="info-lbl">SCORE</span>
+        <span class="info-val" id="score-val">0</span>
       </div>
       <div class="info-box center">
-        <span class="info-lbl">SENSORS</span>
-        <span class="info-val" id="sensor-state">Off</span>
+        <span class="info-lbl">RATE</span>
+        <span class="info-val cyan" id="rate-hz">0 Hz</span>
       </div>
       <div class="info-box">
-        <span class="info-lbl">TILT</span>
-        <span class="info-val" id="angle-readout">0° / 0°</span>
+        <span class="info-lbl">SENSORS</span>
+        <span class="info-val lime" id="sensor-state">Off</span>
       </div>
     </section>
 
-    <!-- Live Sword Preview -->
-    <section class="sword-stage" aria-label="Virtual sword preview">
-      <div class="sword-preview" id="sword-preview">
-        <div class="katana-blade"></div>
-        <div class="katana-guard"></div>
-        <div class="katana-handle"></div>
+    <!-- Chef's Blade Live Preview -->
+    <section class="sword-stage" aria-label="Chef blade preview">
+      <div class="blade-preview" id="blade-preview">
+        <div class="chef-blade"></div>
+        <div class="chef-bolster"></div>
+        <div class="chef-handle">
+          <span></span><span></span><span></span>
+        </div>
       </div>
 
       <div class="swing-wrap">
         <div class="swing-labels">
           <span>SWING POWER</span>
-          <span id="sword-hint">READY</span>
+          <span id="blade-hint">READY</span>
         </div>
         <div class="swing-track">
           <div class="swing-fill" id="swing-fill"></div>
@@ -86,32 +87,20 @@
     </section>
 
     <p id="status-msg" class="status-msg">
-      Tap <strong>Start</strong> to enable motion sensors on your phone.
+      Tap <strong>Start</strong> to unlock motion sensors.
     </p>
 
     <section class="controls">
-      <button id="btn-start" class="btn btn-start" type="button">
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
-          <polygon points="6 4 20 12 6 20 6 4"></polygon>
-        </svg>
-        <span id="btn-start-label">Start</span>
-      </button>
-
-      <button id="btn-recenter" class="btn btn-recenter" type="button" disabled>
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="3"></circle>
-          <path d="M12 2v4M12 18v4M2 12h4M18 12h4"></path>
-        </svg>
-        <span>Recenter</span>
-      </button>
+      <button id="btn-start" class="btn btn-start" type="button">Start</button>
+      <button id="btn-recenter" class="btn btn-recenter" type="button" disabled>Recenter</button>
     </section>
 
     <footer class="tip">
-      Hold like a sword handle pointing at the laptop, then tap <strong>Recenter</strong>.
+      Hold like a knife pointing at the stall &amp; tap <strong>Recenter</strong>.
     </footer>
   </main>
 
-  <script src="controller.js?v=10"></script>
+  <script src="controller.js?v=20"></script>
 </body>
 
 </html>

@@ -472,8 +472,8 @@ scene.background = createSkyTex();
 scene.fog = new THREE.Fog(0xd8edfc, 38, 92);
 
 const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 140);
-camera.position.set(0, 3.45, COURT_HALF_L + 5.25);
-camera.lookAt(0, 0.9, -2.6);
+camera.position.set(0, 3.85, COURT_HALF_L + 6.35);
+camera.lookAt(0, 0.85, -2.5);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
@@ -626,7 +626,7 @@ function createNavyBannerTex(items) {
       ctx.beginPath(); ctx.moveTo(idx * step, 22); ctx.lineTo(idx * step, 118); ctx.stroke();
     }
     ctx.fillStyle = '#f8fafc';
-    ctx.font = idx % 2 === 0 ? '800 32px Fredoka, Arial, sans-serif' : '700 28px Fredoka, Arial, sans-serif';
+    ctx.font = idx % 2 === 0 ? '800 26px Fredoka, Arial, sans-serif' : '700 23px Fredoka, Arial, sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(label, idx * step + step / 2, 74);
   });
@@ -635,7 +635,7 @@ function createNavyBannerTex(items) {
 }
 const backWallMat = new THREE.MeshBasicMaterial({ map: createNavyBannerTex(['CLAY OPEN', 'CENTRE COURT', 'LIVE ARENA', 'CHAMPIONSHIP']) });
 const sideWallMat = new THREE.MeshBasicMaterial({ map: createNavyBannerTex(['GRAND CLAY', 'CITY STADIUM', 'OPEN SERIES']) });
-const backWall = new THREE.Mesh(new THREE.BoxGeometry(27, 1.75, 0.4), [navyMat, navyMat, navyMat, navyMat, backWallMat, navyMat]);
+const backWall = new THREE.Mesh(new THREE.BoxGeometry(25.2, 1.75, 0.4), [navyMat, navyMat, navyMat, navyMat, backWallMat, navyMat]);
 backWall.position.set(0, 0.88, -COURT_HALF_L - 4.3); scene.add(backWall);
 [-1, 1].forEach((side) => {
   const sw = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.75, 32), [side === -1 ? sideWallMat : navyMat, side === 1 ? sideWallMat : navyMat, navyMat, navyMat, navyMat, navyMat]);
@@ -902,12 +902,12 @@ swingArcMesh.position.set(0, 1.35, -0.25);
 swingArcMesh.rotation.set(-0.35, 0, 0);
 playerRacketRoot.add(swingArcMesh);
 
-// Glowing timing ring around racket when incoming ball enters the swing zone
+// Subtle sleek timing ring around racket when incoming ball enters the swing zone
 const readyRing = new THREE.Mesh(
-  new THREE.RingGeometry(0.68, 0.80, 28),
+  new THREE.RingGeometry(0.76, 0.81, 32),
   new THREE.MeshBasicMaterial({ color: 0xa3e635, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false })
 );
-readyRing.position.set(0, 1.6, 0);
+readyRing.position.set(0, 1.62, 0);
 playerRacketRoot.add(readyRing);
 
 // Floor position marker right beneath your racket so you see EXACTLY where your phone is aiming!
@@ -1453,7 +1453,7 @@ function animate(now) {
     swingArcMat.opacity = 0;
   }
 
-  readyRing.material.opacity = ballInSwingZone ? (0.6 + Math.sin(now * 0.025) * 0.3) : 0;
+  readyRing.material.opacity = ballInSwingZone ? (0.34 + Math.sin(now * 0.025) * 0.16) : 0;
 
   // CPU articulated human movement & swing
   const cpuTargetX = match.phase === 'rally' && ball.vel.z < 0
@@ -1503,8 +1503,8 @@ function animate(now) {
 
   // Subtle responsive camera pan + impact punch
   camera.position.x = THREE.MathUtils.lerp(camera.position.x, playerRacketRoot.position.x * 0.18 + ball.pos.x * 0.14, Math.min(1, dt * 3.5));
-  camera.position.z = COURT_HALF_L + 5.25 - match.camPunch * 0.55;
-  camera.lookAt(camera.position.x * 0.35, 0.9, -2.6);
+  camera.position.z = COURT_HALF_L + 6.35 - match.camPunch * 0.55;
+  camera.lookAt(camera.position.x * 0.35, 0.85, -2.5);
 
   phone.swing *= Math.pow(0.08, dt);
   swingFillEl.style.width = `${Math.round(Math.min(1, phone.swing) * 100)}%`;

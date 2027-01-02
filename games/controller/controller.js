@@ -5,15 +5,16 @@
    ============================================================================ */
 const PEER_PREFIX = 'arunk-nmb-';
 const SEND_INTERVAL_MS = 1000 / 60; // 60 Hz newest-only over unordered WebRTC
-const RELAY_PUSH_MS = 75;           // emergency fallback only if P2P/TURN completely blocked
-const WEBRTC_WAIT_MS = 12000;       // give P2P + 58ms TURN relay time before falling back
+const RELAY_PUSH_MS = 75;           // manual fallback ONLY (D1 HTTP is ~2 Hz)
 const CONNECT_TIMEOUT_MS = 18000;
 
 let activeIceConfig = {
+  iceTransportPolicy: 'all', // ALWAYS try direct host/srflx BEFORE relay
   iceCandidatePoolSize: 2,
   iceServers: [
     { urls: 'stun:stun.cloudflare.com:3478' },
-    { urls: 'stun:stun.l.google.com:19302' }
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' }
   ]
 };
 
@@ -23,10 +24,23 @@ async function loadIceConfig() {
     if (!r.ok) return activeIceConfig;
     const data = await r.json();
     if (data && Array.isArray(data.iceServers) && data.iceServers.length > 0) {
-      activeIceConfig = { iceCandidatePoolSize: 2, iceServers: data.iceServers };
+      activeIceConfig = {
+        iceTransportPolicy: 'all',
+        iceCandidatePoolSize: 2,
+        iceServers: data.iceServers
+      };
     }
   } catch {}
   return activeIceConfig;
+}
+
+function countSdpCandidates(sdp) {
+  const counts = { host: 0, srflx: 0, relay: 0 };
+  if (!sdp) return counts;
+  const re = /typ (host|srflx|relay)/g;
+  let m;
+  while ((m = re.exec(sdp)) !== null) counts[m[1]] += 1;
+  return counts;
 }
 
 const connPill = document.getElementById('conn-pill');
@@ -271,23 +285,30 @@ async function tryCfSignal(roomId) {
   });
   pc.addEventListener('iceconnectionstatechange', () => {
     if (nativePc !== pc || isLinkOpen()) return;
-    if (pc.iceConnectionState === 'failed') startRelay(roomId);
+    const s = pc.iceConnectionState;
+    if (s === 'checking') {
+      setConnState('connecting', 'ICE checking…');
+    } else if (s === 'failed') {
+      clearConnectTimer();
+      const lc = countSdpCandidates(pc.localDescription && pc.localDescription.sdp);
+      const rc = countSdpCandidates(data.offer && data.offer.sdp);
+      setConnState('error', `P2P failed (r:${lc.relay}/${rc.relay})`);
+      statusMsg.textContent = `Direct WebRTC blocked (local h:${lc.host} s:${lc.srflx} r:${lc.relay}, remote h:${rc.host} s:${rc.srflx} r:${rc.relay}). Add a free TURN key in /turn-creds or disable Chrome mDNS flag on both devices.`;
+      retryBar.hidden = false;
+    }
   });
 
   await pc.setRemoteDescription(data.offer);
   const answer = await pc.createAnswer();
   await pc.setLocalDescription(answer);
-  await waitForIceComplete(pc, 2800);
+  await waitForIceComplete(pc, 4000);
 
   const post = await fetch('/tt-signal', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ action: 'join', room: roomId, answer: pc.localDescription })
   });
   if (!post.ok) return 'error';
-
-  setTimeout(() => {
-    if (!isLinkOpen() && nativePc === pc) startRelay(roomId);
-  }, WEBRTC_WAIT_MS);
+  // DO NOT silently hijack into slow 2 Hz D1 HTTP Relay! Keep direct WebRTC alive.
   return 'connecting';
 }
 

@@ -16,10 +16,12 @@ const COLORS = {
 
 const PEER_PREFIX = 'arunk-nmb-';
 let activeIceConfig = {
+  iceTransportPolicy: 'all', // always try direct host/srflx BEFORE relay
   iceCandidatePoolSize: 2,
   iceServers: [
     { urls: 'stun:stun.cloudflare.com:3478' },
-    { urls: 'stun:stun.l.google.com:19302' }
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' }
   ]
 };
 
@@ -29,10 +31,58 @@ async function loadIceConfig() {
     if (!r.ok) return activeIceConfig;
     const data = await r.json();
     if (data && Array.isArray(data.iceServers) && data.iceServers.length > 0) {
-      activeIceConfig = { iceCandidatePoolSize: 2, iceServers: data.iceServers };
+      activeIceConfig = {
+        iceTransportPolicy: 'all',
+        iceCandidatePoolSize: 2,
+        iceServers: data.iceServers
+      };
     }
   } catch {}
   return activeIceConfig;
+}
+
+function countSdpCandidates(sdp) {
+  const counts = { host: 0, srflx: 0, relay: 0 };
+  if (!sdp) return counts;
+  const re = /typ (host|srflx|relay)/g;
+  let m;
+  while ((m = re.exec(sdp)) !== null) counts[m[1]] += 1;
+  return counts;
+}
+
+let iceStatsTimer = null;
+function startIceStatsMonitor(pc) {
+  if (iceStatsTimer) clearInterval(iceStatsTimer);
+  const poll = async () => {
+    if (!pc || pc.connectionState === 'closed') return;
+    try {
+      const stats = await pc.getStats();
+      let pair = null;
+      stats.forEach((r) => {
+        if (r.type === 'candidate-pair' && r.state === 'succeeded' && (r.nominated || r.selected)) {
+          pair = r;
+        }
+      });
+      if (!pair) {
+        stats.forEach((r) => {
+          if (!pair && r.type === 'candidate-pair' && r.state === 'succeeded') pair = r;
+        });
+      }
+      if (pair) {
+        const local = stats.get(pair.localCandidateId);
+        const remote = stats.get(pair.remoteCandidateId);
+        const lType = local ? local.candidateType : '?';
+        const rType = remote ? remote.candidateType : '?';
+        const proto = local && local.protocol ? local.protocol : '';
+        phone.icePath = lType;
+        candValEl.textContent = `${lType}->${rType} ${proto}`.trim();
+        candValEl.style.color = (lType === 'relay' || rType === 'relay') ? '#FF8A3D' : '#B6F23C';
+        inputLabelEl.textContent = `P2P (${lType})`;
+      }
+    } catch {}
+  };
+  poll();
+  iceStatsTimer = setInterval(poll, 2000);
 }
 
 const BEST_KEYS = {
@@ -72,6 +122,7 @@ const btnReplay = document.getElementById('btn-replay');
 const btnMenu = document.getElementById('btn-menu');
 
 const inputLabelEl = document.getElementById('input-label');
+const candValEl = document.getElementById('cand-val');
 const fpsValEl = document.getElementById('fps-val');
 const delayValEl = document.getElementById('delay-val');
 const ageValEl = document.getElementById('age-val');
@@ -1200,11 +1251,11 @@ setInterval(() => {
     vColor = fpsValue >= 50 ? '#B6F23C' : '#FF4D6D';
   } else if (phone.connected) {
     if (fpsValue < 40) { verdict = 'LAPTOP FPS'; vColor = '#FF4D6D'; }
-    else if (relayMode) { verdict = 'RELAY DELAY'; vColor = '#FF4D6D'; }
+    else if (relayMode) { verdict = 'D1 RELAY ~2Hz'; vColor = '#FF4D6D'; }
     else if (ow !== null && ow > 55) { verdict = 'HIGH DELAY'; vColor = '#FF4D6D'; }
-    else if (hz > 0 && hz < 35) { verdict = 'LOW RATE'; vColor = '#FF8A3D'; }
+    else if (hz > 0 && hz < 40) { verdict = 'LOW RATE'; vColor = '#FF8A3D'; }
     else if (hz === 0) { verdict = 'Tap Start'; vColor = '#FF8A3D'; }
-    else { verdict = 'GOOD'; vColor = '#B6F23C'; }
+    else { verdict = 'GOOD 60Hz'; vColor = '#B6F23C'; }
   }
   verdictValEl.textContent = verdict;
   verdictValEl.style.color = vColor;
@@ -1323,22 +1374,10 @@ function onPhoneConnected(viaRelay = false) {
   setConnUI('connected', viaRelay ? `${currentRoomId} · Relay` : `${currentRoomId} · P2P`);
   setTimeout(() => { if (phone.connected) qrPanel.classList.add('hidden'); }, 700);
   if (!viaRelay && nativePc && nativePc.getStats) {
-    setTimeout(async () => {
-      try {
-        const stats = await nativePc.getStats();
-        let pair = null;
-        stats.forEach((r) => {
-          if (r.type === 'candidate-pair' && (r.nominated || r.selected) && r.state === 'succeeded') pair = r;
-        });
-        if (pair) {
-          const local = stats.get(pair.localCandidateId);
-          if (local && local.candidateType) {
-            phone.icePath = local.candidateType;
-            inputLabelEl.textContent = `P2P (${local.candidateType})`;
-          }
-        }
-      } catch {}
-    }, 1200);
+    startIceStatsMonitor(nativePc);
+  } else if (viaRelay) {
+    candValEl.textContent = 'http-d1 (~2Hz)';
+    candValEl.style.color = '#FF4D6D';
   }
 }
 
@@ -1356,7 +1395,10 @@ function waitForIceComplete(pc, ms = 1100) {
 function teardown() {
   if (signalPollTimer) { clearInterval(signalPollTimer); signalPollTimer = null; }
   if (relayPollTimer) { clearInterval(relayPollTimer); relayPollTimer = null; }
+  if (iceStatsTimer) { clearInterval(iceStatsTimer); iceStatsTimer = null; }
   relayMode = false; lastRelaySeq = 0;
+  phone.icePath = '';
+  candValEl.textContent = '--';
   [motionDc, ctrlDc, nativePc, dataConn].forEach((x) => { if (x) { try { x.close(); } catch {} } });
   motionDc = ctrlDc = nativePc = dataConn = null;
   if (peer) { try { peer.destroy(); } catch {} peer = null; }
@@ -1419,10 +1461,24 @@ async function startCfSignalRoom(roomId) {
     startCfSignalRoom(roomId);
   });
 
+  pc.addEventListener('iceconnectionstatechange', () => {
+    if (nativePc !== pc || phone.connected) return;
+    const s = pc.iceConnectionState;
+    candValEl.textContent = `ice:${s}`;
+    if (s === 'failed') {
+      const localC = countSdpCandidates(pc.localDescription && pc.localDescription.sdp);
+      verdictValEl.textContent = `ICE FAIL h${localC.host}/s${localC.srflx}/r${localC.relay}`;
+      verdictValEl.style.color = '#FF4D6D';
+      setConnUI('error', `Direct P2P failed (relay:${localC.relay})`);
+    }
+  });
+
   try {
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
-    await waitForIceComplete(pc, 2800);
+    await waitForIceComplete(pc, 4000);
+    const localC = countSdpCandidates(pc.localDescription && pc.localDescription.sdp);
+    candValEl.textContent = `h:${localC.host} s:${localC.srflx} r:${localC.relay}`;
     const res = await fetch('/tt-signal', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'host', room: roomId, offer: pc.localDescription })

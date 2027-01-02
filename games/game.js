@@ -1116,8 +1116,11 @@ let dataConn = null;
 let nativePc = null;
 let nativeDc = null;
 let signalPollTimer = null;
+let relayPollTimer = null;
+let relayMode = false;
+let lastRelaySeq = 0;
 let currentRoomId = '';
-let activeTransport = 'auto'; // 'cf-signal' | 'peerjs'
+let activeTransport = 'auto'; // 'cf-signal' | 'cf-relay' | 'peerjs'
 
 function generateRoomId() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -1189,13 +1192,15 @@ function handlePhoneMessage(data) {
   }
 }
 
-function onPhoneConnected() {
+function onPhoneConnected(viaRelay = false) {
   phone.connected = true;
   phone.hasOrientation = false;
+  relayMode = viaRelay;
   setMouseMode(false);
-  setConnectionUI('connected', `Phone Connected (${currentRoomId})`);
+  const label = viaRelay ? `Phone Connected (${currentRoomId} • Relay)` : `Phone Connected (${currentRoomId})`;
+  setConnectionUI('connected', label);
   sendToPhone({ type: 'welcome', roomId: currentRoomId, server: state.server });
-  showCallout('Phone Bat Connected!', 'Tap Start & Recenter on your phone', 2200);
+  showCallout(viaRelay ? 'Phone Connected (Relay)!' : 'Phone Bat Connected!', 'Tap Start & Recenter on your phone', 2200);
   setTimeout(() => {
     if (phone.connected) qrPanel.classList.add('hidden');
   }, 900);
@@ -1208,6 +1213,14 @@ function sendToPhone(payload) {
   }
   if (dataConn && dataConn.open) {
     try { dataConn.send(payload); } catch {}
+    return;
+  }
+  if (relayMode && currentRoomId) {
+    fetch('/tt-signal', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'relay_event', room: currentRoomId, ev: payload })
+    }).catch(() => {});
   }
 }
 
@@ -1235,6 +1248,12 @@ function teardownConnections() {
     clearInterval(signalPollTimer);
     signalPollTimer = null;
   }
+  if (relayPollTimer) {
+    clearInterval(relayPollTimer);
+    relayPollTimer = null;
+  }
+  relayMode = false;
+  lastRelaySeq = 0;
   if (nativeDc) {
     try { nativeDc.close(); } catch {}
     nativeDc = null;
@@ -1251,6 +1270,40 @@ function teardownConnections() {
     try { peer.destroy(); } catch {}
     peer = null;
   }
+}
+
+function startHostRelayLoop(roomId) {
+  if (relayPollTimer) return;
+  if (signalPollTimer) {
+    clearInterval(signalPollTimer);
+    signalPollTimer = null;
+  }
+  activeTransport = 'cf-relay';
+  relayMode = true;
+  if (!phone.connected) onPhoneConnected(true);
+
+  let busy = false;
+  relayPollTimer = setInterval(async () => {
+    if (!relayMode || busy) return;
+    busy = true;
+    try {
+      const r = await fetch(`/tt-signal?room=${encodeURIComponent(roomId)}&mode=relay`, { cache: 'no-store' });
+      if (!r.ok) return;
+      const data = await r.json();
+      if (!data || !data.ok) return;
+      if (data.sample && data.sample.seq !== lastRelaySeq) {
+        lastRelaySeq = data.sample.seq;
+        processMotionSample(data.sample);
+      }
+      if (Array.isArray(data.events)) {
+        data.events.forEach(handlePhoneMessage);
+      }
+    } catch {
+      // ignore transient network blip
+    } finally {
+      busy = false;
+    }
+  }, 85);
 }
 
 async function detectCfSignal() {
@@ -1338,7 +1391,7 @@ async function startCfSignalRoom(roomId) {
     return;
   }
 
-  // Poll same-origin /tt-signal for the phone's WebRTC answer
+  // Poll same-origin /tt-signal for the phone's WebRTC answer OR automatic relay takeover
   signalPollTimer = setInterval(async () => {
     if (nativePc !== pc || phone.connected) return;
     try {
@@ -1346,6 +1399,10 @@ async function startCfSignalRoom(roomId) {
       if (!r.ok) return;
       const data = await r.json();
       if (!data.ok || data.seq !== roomSeq) return;
+      if (data.relay_active) {
+        startHostRelayLoop(roomId);
+        return;
+      }
       if (data.answer && !answerApplied) {
         answerApplied = true;
         setConnectionUI('waiting', `Phone linking… (${roomId})`);
@@ -1354,7 +1411,7 @@ async function startCfSignalRoom(roomId) {
     } catch {
       // keep polling quietly
     }
-  }, 650);
+  }, 600);
 }
 
 function startPeerJsRoom(roomId) {

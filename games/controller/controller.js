@@ -2,8 +2,10 @@
    Phone Bat Controller — WebRTC (PeerJS) + ~60 Hz Motion Sensor Streaming
    ============================================================================ */
 const PEER_PREFIX = 'arunk-tt-';
-const SEND_INTERVAL_MS = 1000 / 60; // ~60 packets/sec
-const CONNECT_TIMEOUT_MS = 10000;
+const SEND_INTERVAL_MS = 1000 / 60; // ~60 packets/sec on WebRTC
+const RELAY_PUSH_MS = 95;           // ~10.5 Hz HTTPS relay fallback (with peak swing preserved!)
+const WEBRTC_FAST_FALLBACK_MS = 4500;
+const CONNECT_TIMEOUT_MS = 12000;
 
 const ICE_CONFIG = {
   iceCandidatePoolSize: 2,
@@ -69,6 +71,12 @@ let peer = null;
 let conn = null;
 let nativePc = null;
 let nativeDc = null;
+let relayActive = false;
+let relayTimer = null;
+let relayBusy = false;
+let relayPendingEvents = [];
+let relayLatestSample = null;
+const relayPeak = { ax: 0, ay: 0, az: 0, linMag: 0, rx: 0, ry: 0, rz: 0, rotMag: 0 };
 let currentRoom = '';
 let sensorsRunning = false;
 let sendTimer = null;
@@ -139,6 +147,28 @@ function sendJson(obj) {
       return true;
     } catch {}
   }
+  if (relayActive && currentRoom) {
+    if (obj && obj.type === 'm') {
+      relayLatestSample = obj;
+      const linMag = Math.hypot(obj.ax || 0, obj.ay || 0, obj.az || 0);
+      if (linMag >= relayPeak.linMag) {
+        relayPeak.ax = obj.ax || 0;
+        relayPeak.ay = obj.ay || 0;
+        relayPeak.az = obj.az || 0;
+        relayPeak.linMag = linMag;
+      }
+      const rotMag = Math.hypot(obj.rx || 0, obj.ry || 0, obj.rz || 0);
+      if (rotMag >= relayPeak.rotMag) {
+        relayPeak.rx = obj.rx || 0;
+        relayPeak.ry = obj.ry || 0;
+        relayPeak.rz = obj.rz || 0;
+        relayPeak.rotMag = rotMag;
+      }
+      return true;
+    }
+    relayPendingEvents.push(obj);
+    return true;
+  }
   return false;
 }
 
@@ -165,10 +195,10 @@ function handleHostMessage(data) {
   }
 }
 
-function onHostConnected() {
+function onHostConnected(viaRelay = false) {
   clearConnectTimer();
   retryBar.hidden = true;
-  setConnState('connected', 'Connected');
+  setConnState('connected', viaRelay ? 'Connected (Relay)' : 'Connected');
   btnRecenter.disabled = false;
   btnServe.disabled = false;
   statusMsg.innerHTML = sensorsRunning
@@ -180,7 +210,64 @@ function onHostConnected() {
 }
 
 function isLinkOpen() {
-  return Boolean((nativeDc && nativeDc.readyState === 'open') || (conn && conn.open));
+  return Boolean(relayActive || (nativeDc && nativeDc.readyState === 'open') || (conn && conn.open));
+}
+
+function startPhoneRelayMode(cleanRoom) {
+  if (relayActive) return;
+  relayActive = true;
+  // Close stalled P2P attempt cleanly
+  if (nativeDc) { try { nativeDc.close(); } catch {} nativeDc = null; }
+  if (nativePc) { try { nativePc.close(); } catch {} nativePc = null; }
+
+  onHostConnected(true);
+  if (relayTimer) clearInterval(relayTimer);
+
+  const pushOnce = async () => {
+    if (!relayActive || relayBusy) return;
+    relayBusy = true;
+    const eventsToSend = relayPendingEvents.splice(0, relayPendingEvents.length);
+    let mPayload = null;
+    if (relayLatestSample) {
+      mPayload = {
+        ...relayLatestSample,
+        ax: relayPeak.ax,
+        ay: relayPeak.ay,
+        az: relayPeak.az,
+        rx: relayPeak.rx,
+        ry: relayPeak.ry,
+        rz: relayPeak.rz
+      };
+      relayLatestSample = null;
+      relayPeak.ax = relayPeak.ay = relayPeak.az = relayPeak.linMag = 0;
+      relayPeak.rx = relayPeak.ry = relayPeak.rz = relayPeak.rotMag = 0;
+    }
+    try {
+      const r = await fetch('/tt-signal', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'relay_push',
+          room: cleanRoom,
+          m: mPayload,
+          events: eventsToSend
+        })
+      });
+      if (r.ok) {
+        const res = await r.json();
+        if (res && Array.isArray(res.events)) {
+          res.events.forEach(handleHostMessage);
+        }
+      }
+    } catch {
+      // keep trying silently on next tick
+    } finally {
+      relayBusy = false;
+    }
+  };
+
+  pushOnce();
+  relayTimer = setInterval(pushOnce, RELAY_PUSH_MS);
 }
 
 function waitForIceComplete(pc, timeoutMs = 1800) {
@@ -203,6 +290,13 @@ function waitForIceComplete(pc, timeoutMs = 1800) {
 }
 
 function teardownLinks() {
+  relayActive = false;
+  relayPendingEvents = [];
+  relayLatestSample = null;
+  if (relayTimer) {
+    clearInterval(relayTimer);
+    relayTimer = null;
+  }
   if (nativeDc) {
     try { nativeDc.close(); } catch {}
     nativeDc = null;
@@ -310,23 +404,17 @@ async function tryCfSignalConnect(cleanRoom, isAutoRetry) {
     const s = pc.iceConnectionState;
     if (s === 'checking') {
       setConnState('connecting', '3/3 Checking network…');
-      statusMsg.innerHTML = 'Checking Wi-Fi / mobile relay path…';
+      statusMsg.innerHTML = 'Trying direct link (auto-switches to HTTPS Relay if blocked)…';
     } else if (s === 'failed') {
-      clearConnectTimer();
-      if (retryCount < 1) {
-        retryCount += 1;
-        connectToRoom(cleanRoom, true);
-      } else {
-        setConnState('error', 'Network blocked');
-        showTroubleshoot('Direct & relay path blocked. Try same Wi-Fi or turn off VPN/Private Relay.');
-      }
+      // Immediately switch to guaranteed HTTPS relay through your domain!
+      startPhoneRelayMode(cleanRoom);
     }
   });
 
   await pc.setRemoteDescription(roomData.offer);
   const answer = await pc.createAnswer();
   await pc.setLocalDescription(answer);
-  await waitForIceComplete(pc, 2000);
+  await waitForIceComplete(pc, 2200);
 
   const postRes = await fetch('/tt-signal', {
     method: 'POST',
@@ -338,6 +426,15 @@ async function tryCfSignalConnect(cleanRoom, isAutoRetry) {
     })
   });
   if (!postRes.ok) return 'error';
+
+  // If direct WebRTC doesn't open within 4.5s (firewall / AP isolation / mobile NAT),
+  // automatically switch seamlessly to HTTPS relay right through /tt-signal!
+  setTimeout(() => {
+    if (!isLinkOpen() && nativePc === pc) {
+      startPhoneRelayMode(cleanRoom);
+    }
+  }, WEBRTC_FAST_FALLBACK_MS);
+
   return 'connecting';
 }
 

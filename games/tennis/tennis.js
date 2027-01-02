@@ -271,6 +271,15 @@ const sound = {
     sg.gain.setValueAtTime(0.16 + power01 * 0.12, t);
     sg.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
     snap.connect(sg).connect(ctx.destination); snap.start(t); snap.stop(t + 0.06);
+    // Sweet-spot harmonic ring when swung hard / timed cleanly
+    if (power01 >= 0.78) {
+      const bell = ctx.createOscillator(), bg = ctx.createGain();
+      bell.type = 'sine';
+      bell.frequency.setValueAtTime(1180 + power01 * 260, t);
+      bg.gain.setValueAtTime(0.09, t);
+      bg.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      bell.connect(bg).connect(ctx.destination); bell.start(t); bell.stop(t + 0.17);
+    }
     // String brush noise burst
     if (this.noiseBuf) {
       const n = ctx.createBufferSource(); n.buffer = this.noiseBuf;
@@ -892,14 +901,23 @@ const playerRacketTilt = createProRacket(0xfacc15, true);
 playerRacketTilt.scale.setScalar(1.42);
 playerRacketSwingPivot.add(playerRacketTilt);
 
+// Glowing string-bed impact flash disc inside the racket frame (lights up on contact!)
+const stringImpactFlash = new THREE.Mesh(
+  new THREE.CircleGeometry(0.46, 24),
+  new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false })
+);
+stringImpactFlash.scale.set(0.86, 1.18, 1);
+stringImpactFlash.position.set(0, 1.26, 0.04);
+playerRacketTilt.add(stringImpactFlash);
+
 // Curved glowing swoosh trail arc shown on every racket swing!
-const swingArcGeo = new THREE.RingGeometry(0.85, 1.48, 28, 1, -Math.PI * 0.48, Math.PI * 0.96);
+const swingArcGeo = new THREE.RingGeometry(0.82, 1.56, 30, 1, -Math.PI * 0.56, Math.PI * 1.12);
 const swingArcMat = new THREE.MeshBasicMaterial({
   color: 0xfef08a, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false
 });
 const swingArcMesh = new THREE.Mesh(swingArcGeo, swingArcMat);
-swingArcMesh.position.set(0, 1.35, -0.25);
-swingArcMesh.rotation.set(-0.35, 0, 0);
+swingArcMesh.position.set(0, 1.42, -0.32);
+swingArcMesh.rotation.set(-0.32, 0, 0);
 playerRacketRoot.add(swingArcMesh);
 
 // Subtle sleek timing ring around racket when incoming ball enters the swing zone
@@ -927,7 +945,7 @@ const targetRing = new THREE.Mesh(
 targetRing.rotation.x = -Math.PI / 2; targetRing.position.y = 0.035;
 scene.add(targetRing);
 
-// Optic-yellow tennis ball + crisp dark-brown shadow on clay
+// Optic-yellow tennis ball + crisp dark-brown shadow + 10-node comet speed trail
 const ballMesh = new THREE.Mesh(
   new THREE.SphereGeometry(BALL_R, 14, 12),
   new THREE.MeshBasicMaterial({ color: 0xeaff2b })
@@ -939,6 +957,19 @@ const ballShadow = new THREE.Mesh(
 );
 ballShadow.rotation.x = -Math.PI / 2; ballShadow.position.y = 0.02;
 scene.add(ballShadow);
+
+const BALL_TRAIL_LEN = 10;
+const ballTrail = [];
+for (let i = 0; i < BALL_TRAIL_LEN; i++) {
+  const m = new THREE.Mesh(
+    new THREE.SphereGeometry(BALL_R * (0.9 - i * 0.065), 8, 6),
+    new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0, depthWrite: false })
+  );
+  scene.add(m);
+  ballTrail.push(m);
+}
+const ballTrailHist = Array.from({ length: BALL_TRAIL_LEN }, () => new THREE.Vector3(0, -10, 0));
+let ballTrailPower = 0; // brighter comet trail for fast sweet-spot hits!
 
 /* ── Game State & Real Tennis Scoring ── */
 const PTS_LABEL = ['0', '15', '30', '40'];
@@ -954,6 +985,9 @@ const match = {
   timer: 0,
   cooldown: 0,
   simTime: 0,
+  hitStop: 0,
+  impactFlash: 0,
+  ballSquash: 0,
   playerPlan: null, // exact predicted contact { x, y, z, tHit }
   lastShotKmh: 0,
   youSwing: 0,
@@ -1051,14 +1085,14 @@ function resetMatch() {
   prepareServe('you');
 }
 
-function launchShot(fromZ, toX, toZ, speedZ, fromY = 1.35) {
+function launchShot(fromZ, toX, toZ, speedZ, fromY = 1.35, clearance = 0.36) {
   const distZ = Math.abs(toZ - fromZ);
   const tF = distZ / speedZ;
   let vy = (BALL_R - fromY - 0.5 * GRAVITY * tF * tF) / tF;
   const tNet = Math.abs(fromZ) / speedZ;
   const yNet = fromY + vy * tNet + 0.5 * GRAVITY * tNet * tNet;
-  const minNet = NET_H + BALL_R + 0.38;
-  if (yNet < minNet) vy += (minNet - yNet) / Math.max(0.15, tNet);
+  const minNet = NET_H + BALL_R + clearance;
+  if (yNet < minNet) vy += (minNet - yNet) / Math.max(0.14, tNet);
   const vx = (toX - ball.pos.x) / tF;
   ball.vel.set(vx, vy, fromZ > 0 ? -speedZ : speedZ);
   match.lastShotKmh = Math.round(Math.hypot(vx, vy, ball.vel.z) * 3.6);
@@ -1090,17 +1124,23 @@ function triggerPlayerServe(energy = 0.72, dir = 1) {
   unlockSpeech();
   if (match.phase !== 'serve_you') return;
   const p01 = THREE.MathUtils.clamp(energy, 0.25, 1.0);
+  const sweetCurve = Math.pow(p01, 0.85);
   const aimX = THREE.MathUtils.clamp(-phone.aimX * 4.5, -3.5, 3.5);
-  const spd = THREE.MathUtils.lerp(15.0, 23.5, p01);
-  ball.pos.set(playerRacketRoot.position.x, 2.2, PLAYER_Z - 0.4);
-  launchShot(ball.pos.z, aimX, -4.6 - p01 * 2.4, spd, 2.2);
+  const spd = THREE.MathUtils.lerp(17.0, 31.5, sweetCurve);
+  // Snap serve ball right onto the racket's face for crisp visual contact!
+  ball.pos.set(playerRacketRoot.position.x, 1.95, PLAYER_Z - 0.15);
+  launchShot(ball.pos.z, aimX, -4.6 - p01 * 2.4, spd, 1.95, THREE.MathUtils.lerp(0.36, 0.22, sweetCurve));
   match.phase = 'rally'; match.lastHitter = 'you'; match.bouncedOpp = false;
   match.playerPlan = null;
-  match.cooldown = 0.25; match.rally = 1;
-  match.youSwing = 1.0; match.swingArcAlpha = 0.95; match.swingDir = dir;
-  match.camPunch = 0.24 * p01;
+  match.cooldown = 0.26; match.rally = 1;
+  // Jump straight to contact -> full sweeping follow-through!
+  match.youSwing = 0.72; match.swingArcAlpha = 1.0; match.swingDir = dir;
+  match.hitStop = 0.030; match.impactFlash = 1.0; match.ballSquash = 1.0;
+  ballTrailPower = p01;
+  ballTrailHist.forEach((v) => v.copy(ball.pos));
+  match.camPunch = 0.28 * p01;
   sound.hit(p01); sendToPhone({ type: 'hit', intensity: p01 });
-  spawnClayDust(ball.pos.x, ball.pos.y, ball.pos.z, 6, 0xfef08a);
+  spawnClayDust(ball.pos.x, ball.pos.y, ball.pos.z, 8, p01 > 0.75 ? 0xfef08a : 0xffffff);
   showCallout(`${lang === 'ne' ? 'सर्भिस' : 'SERVE'} · ${Math.round(p01 * 100)}% · ${match.lastShotKmh} km/h`, 950);
   if (p01 > 0.78) sayCommentary('smash');
   updateScoreUI();
@@ -1169,21 +1209,36 @@ function executeTimedReturn(power, dir, source = 'phone') {
   const baseAim = -phone.aimX * 3.0 + dir * timingAim * 2.6;
   const targetX = THREE.MathUtils.clamp(baseAim, -3.85, 3.85);
   const p01 = THREE.MathUtils.clamp(power, 0.2, 1.0);
-  const speedZ = THREE.MathUtils.lerp(13.2, 21.8, p01) + (perfect ? 3.2 : 0);
+  const sweetPower = Math.pow(p01, 0.82); // generous explosive punch on fast swings!
+  const speedZ = THREE.MathUtils.lerp(15.2, 30.0, sweetPower) + (perfect ? 4.2 : 0);
+  const netClearance = THREE.MathUtils.lerp(0.42, 0.20, sweetPower);
 
-  launchShot(ball.pos.z, targetX, -(4.8 + p01 * 3.0), speedZ, Math.max(1.0, ball.pos.y));
+  // SNAP racket and ball together RIGHT AT THE STRING BED so you visibly see the hit!
+  const contactX = THREE.MathUtils.clamp(ball.pos.x, -4.3, 4.3);
+  const contactY = THREE.MathUtils.clamp(ball.pos.y, 0.95, 2.35);
+  const contactZ = PLAYER_Z - 0.15;
+  playerRacketRoot.position.set(contactX, contactY - 1.38, PLAYER_Z + 0.15);
+  ball.pos.set(contactX, contactY, contactZ);
+
+  launchShot(ball.pos.z, targetX, -(5.2 + p01 * 3.4), speedZ, contactY, netClearance);
   match.lastHitter = 'you'; match.bouncedOpp = false; match.cooldown = 0.30; match.rally++;
   match.playerPlan = null;
-  match.youSwing = 1.0; match.swingArcAlpha = 1.0; match.swingDir = dir;
-  match.camPunch = (perfect ? 0.32 : 0.20) * p01;
-  sound.hit(p01); sendToPhone({ type: 'hit', intensity: p01 });
-  spawnClayDust(ball.pos.x, ball.pos.y, ball.pos.z, perfect ? 10 : 7, perfect ? 0xa3e635 : 0xfef08a);
+  // Jump straight to CONTACT frame (tSw=0.28) so the racket visibly SLAPS & FOLLOWS THROUGH!
+  match.youSwing = 0.72; match.swingArcAlpha = 1.0; match.swingDir = dir;
+  match.hitStop = perfect ? 0.036 : 0.024;
+  match.impactFlash = 1.0; match.ballSquash = 1.0;
+  ballTrailPower = Math.min(1, p01 + (perfect ? 0.25 : 0));
+  ballTrailHist.forEach((v) => v.copy(ball.pos));
+  match.camPunch = (perfect ? 0.38 : 0.24) * p01;
+  sound.hit(perfect ? Math.min(1, p01 + 0.18) : p01);
+  sendToPhone({ type: 'hit', intensity: p01 });
+  spawnClayDust(contactX, contactY, contactZ, perfect ? 12 : 8, perfect ? 0x4ade80 : 0xfef08a);
 
   const shotKind = dir >= 0 ? (lang === 'ne' ? 'फोरह्यान्ड' : 'FOREHAND') : (lang === 'ne' ? 'ब्याकह्यान्ड' : 'BACKHAND');
   const grade = perfect
-    ? (lang === 'ne' ? 'परफेक्ट!' : 'PERFECT!')
+    ? (lang === 'ne' ? 'स्वीट हिट!' : 'SWEET HIT!')
     : delta < -0.095 ? (lang === 'ne' ? 'छिटो' : 'EARLY') : (lang === 'ne' ? 'ढिलो' : 'LATE');
-  showCallout(`${grade} · ${shotKind} ${Math.round(p01 * 100)}% · ${match.lastShotKmh} km/h`, 900);
+  showCallout(`${grade} · ${shotKind} ${Math.round(p01 * 100)}% · ${match.lastShotKmh} km/h`, 950);
 
   if (perfect || p01 > 0.78) sayCommentary('smash');
   else if (match.rally >= 4 && match.rally % 2 === 0) sayCommentary('rally');
@@ -1427,7 +1482,14 @@ function animate(now) {
 
   if (match.cooldown > 0) match.cooldown -= dt;
   if (match.camPunch > 0) match.camPunch = Math.max(0, match.camPunch - dt * 2.2);
-  match.simTime += dt;
+  if (match.impactFlash > 0) match.impactFlash = Math.max(0, match.impactFlash - dt * 7.5);
+  if (match.ballSquash > 0) match.ballSquash = Math.max(0, match.ballSquash - dt * 9.0);
+
+  // Crisp 24-36 ms hit-stop right at string contact so you visibly SEE the ball slap the racket!
+  const inHitStop = match.hitStop > 0;
+  if (inHitStop) match.hitStop = Math.max(0, match.hitStop - dt);
+  const physDt = inHitStop ? 0 : dt;
+  match.simTime += physDt;
 
   let ballInSwingZone = false;
   let inPerfectWindow = false;
@@ -1438,14 +1500,14 @@ function animate(now) {
   } else if (match.phase === 'serve_cpu') {
     ball.pos.set(cpu.root.position.x - 0.35, 1.85 + Math.sin(now * 0.005) * 0.14, CPU_Z + 0.5);
     targetRing.material.opacity = 0;
-    match.timer -= dt; if (match.timer <= 0) triggerCpuServe();
+    match.timer -= physDt; if (match.timer <= 0) triggerCpuServe();
   } else if (match.phase === 'pause') {
     targetRing.material.opacity = 0;
-    match.timer -= dt; if (match.timer <= 0) prepareServe(match.server);
+    match.timer -= physDt; if (match.timer <= 0) prepareServe(match.server);
   } else if (match.phase === 'rally') {
     const prevZ = ball.pos.z, prevY = ball.pos.y;
-    ball.vel.y += GRAVITY * dt;
-    ball.pos.addScaledVector(ball.vel, dt);
+    ball.vel.y += GRAVITY * physDt;
+    ball.pos.addScaledVector(ball.vel, physDt);
 
     // Show landing ring on player's side so timing & moving your racket feel super clear!
     if (ball.vel.z > 0 && !match.bouncedOpp) {
@@ -1517,52 +1579,62 @@ function animate(now) {
     }
   }
 
-  // Player's racket moves DIRECTLY with YOUR phone (no overpowering auto-magnet!)
-  const directX = THREE.MathUtils.clamp(phone.useMouse ? phone.mouseX * 4.4 : -phone.aimX * 4.6, -4.4, 4.4);
-  const gentleAssist = (match.phase === 'rally' && ball.vel.z > 0) ? (ball.pos.x - directX) * 0.14 : 0;
-  const racketTargetX = THREE.MathUtils.clamp(directX + gentleAssist, -4.4, 4.4);
-  const racketTargetY = THREE.MathUtils.clamp(0.28 + phone.aimY * 0.85, 0.05, 0.95);
-  playerRacketRoot.position.x = THREE.MathUtils.lerp(playerRacketRoot.position.x, racketTargetX, Math.min(1, dt * 24));
-  playerRacketRoot.position.y = THREE.MathUtils.lerp(playerRacketRoot.position.y, racketTargetY, Math.min(1, dt * 20));
+  // Player's racket meets the incoming ball cleanly (like Wii Sports) while your phone's gyro sets exact tilt & angle!
+  const directX = THREE.MathUtils.clamp(phone.useMouse ? phone.mouseX * 4.2 : -phone.aimX * 4.2, -4.3, 4.3);
+  let racketTargetX = directX;
+  let racketTargetY = THREE.MathUtils.clamp(0.28 + phone.aimY * 0.75, 0.05, 0.95);
+  if (match.phase === 'rally' && match.lastHitter === 'cpu' && ball.vel.z > 0 && match.playerPlan) {
+    // Automatically step toward predicted contact point so the ball hits the STRINGS, not empty air!
+    racketTargetX = THREE.MathUtils.clamp(match.playerPlan.x + (phone.useMouse ? phone.mouseX * 0.55 : -phone.aimX * 0.55), -4.2, 4.2);
+    racketTargetY = THREE.MathUtils.clamp(match.playerPlan.y - 1.38, -0.1, 0.95);
+  }
+  if (!inHitStop) {
+    playerRacketRoot.position.x = THREE.MathUtils.lerp(playerRacketRoot.position.x, racketTargetX, Math.min(1, dt * 16));
+    playerRacketRoot.position.y = THREE.MathUtils.lerp(playerRacketRoot.position.y, racketTargetY, Math.min(1, dt * 14));
+  }
   floorMarker.position.x = playerRacketRoot.position.x;
 
-  // Dramatic 3-phase 3D whip swing animation + glowing curved trail arc!
-  if (match.youSwing > 0) match.youSwing = Math.max(0, match.youSwing - dt * 4.4);
-  const tSw = 1 - match.youSwing; // 0 → 1 over swing duration
+  // Athletic, clearly readable 0.48s 3-phase whip swing + sweeping follow-through!
+  if (match.youSwing > 0 && !inHitStop) match.youSwing = Math.max(0, match.youSwing - dt * 2.1);
+  const tSw = 1 - match.youSwing; // 0 (windup) -> 0.28 (CONTACT) -> 1.0 (end follow-through)
   let swingRotY = 0, swingRotZ = 0, swingRotX = 0, swingLungeZ = 0;
   if (match.youSwing > 0) {
     const dir = match.swingDir;
     if (tSw < 0.22) {
       // Crisp wind-up pull back
       const k = tSw / 0.22;
-      swingRotY = dir * -0.55 * k;
-      swingRotZ = dir * -0.25 * k;
-      swingLungeZ = 0.22 * k;
-    } else if (tSw < 0.56) {
-      // Fast snap-through whip!
-      const k = (tSw - 0.22) / 0.34;
-      swingRotY = dir * (-0.55 + 2.05 * k);
-      swingRotZ = dir * (-0.25 + 1.15 * k);
-      swingRotX = -0.52 * Math.sin(k * Math.PI);
-      swingLungeZ = 0.22 - 1.38 * k;
+      swingRotY = dir * -0.75 * k;
+      swingRotZ = dir * -0.32 * k;
+      swingLungeZ = 0.28 * k;
+    } else if (tSw < 0.48) {
+      // Explosive snap straight across the ball!
+      const k = (tSw - 0.22) / 0.26;
+      swingRotY = dir * (-0.75 + 2.45 * k);
+      swingRotZ = dir * (-0.32 + 1.45 * k);
+      swingRotX = -0.62 * Math.sin(k * Math.PI);
+      swingLungeZ = 0.28 - 1.55 * k;
     } else {
-      // Smooth follow-through return
-      const k = (tSw - 0.56) / 0.44;
-      const ease = 1 - k;
-      swingRotY = dir * 1.50 * ease;
-      swingRotZ = dir * 0.90 * ease;
-      swingLungeZ = -1.16 * ease;
+      // Big sweeping follow-through holding across the opposite shoulder, then smooth relax
+      const k = (tSw - 0.48) / 0.52;
+      const ease = Math.pow(1 - k, 1.35);
+      swingRotY = dir * 1.70 * ease;
+      swingRotZ = dir * 1.13 * ease;
+      swingRotX = -0.22 * ease;
+      swingLungeZ = -1.27 * ease;
     }
   }
   playerRacketSwingPivot.rotation.set(swingRotX, swingRotY, swingRotZ);
   playerRacketRoot.position.z = PLAYER_Z + 0.35 + swingLungeZ;
   playerRacketTilt.quaternion.slerp(phone.targetQ, Math.min(1, dt * 36));
+  stringImpactFlash.material.opacity = match.impactFlash * 0.85;
+  stringImpactFlash.scale.set(0.86 * (1 + (1 - match.impactFlash) * 0.45), 1.18 * (1 + (1 - match.impactFlash) * 0.45), 1);
 
   if (match.swingArcAlpha > 0) {
-    match.swingArcAlpha = Math.max(0, match.swingArcAlpha - dt * 4.8);
-    swingArcMat.opacity = match.swingArcAlpha * 0.85;
-    swingArcMesh.rotation.z = match.swingDir * (tSw * 1.8 - 0.6);
-    swingArcMesh.scale.setScalar(0.95 + tSw * 0.32);
+    match.swingArcAlpha = Math.max(0, match.swingArcAlpha - dt * 2.5);
+    swingArcMat.color.setHex(ballTrailPower > 0.72 ? 0x4ade80 : 0xfef08a);
+    swingArcMat.opacity = match.swingArcAlpha * 0.90;
+    swingArcMesh.rotation.z = match.swingDir * (tSw * 2.2 - 0.85);
+    swingArcMesh.scale.setScalar(0.92 + tSw * 0.42);
   } else {
     swingArcMat.opacity = 0;
   }
@@ -1611,10 +1683,24 @@ function animate(now) {
     p.mesh.material.opacity = Math.max(0, p.life / 0.42) * 0.58;
   }
 
-  // Ball & shadow
+  // Ball, squash-on-impact, shadow & glowing speed comet trail!
   ballMesh.position.copy(ball.pos);
+  const sq = match.ballSquash * 0.42;
+  ballMesh.scale.set(1 + sq, 1 + sq, 1 - sq * 0.8);
   ballShadow.position.set(ball.pos.x, 0.02, ball.pos.z);
   ballShadow.scale.setScalar(THREE.MathUtils.clamp(1.25 - ball.pos.y * 0.12, 0.45, 1.35));
+
+  if (match.phase === 'rally' && !inHitStop) {
+    for (let i = BALL_TRAIL_LEN - 1; i > 0; i--) ballTrailHist[i].copy(ballTrailHist[i - 1]);
+    ballTrailHist[0].copy(ball.pos);
+    ballTrailPower = Math.max(0, ballTrailPower - dt * 0.55);
+  }
+  const showTrail = match.phase === 'rally' && match.lastHitter === 'you' && ballTrailPower > 0.1;
+  for (let i = 0; i < BALL_TRAIL_LEN; i++) {
+    ballTrail[i].position.copy(ballTrailHist[i]);
+    ballTrail[i].material.color.setHex(ballTrailPower > 0.72 ? 0xfde047 : 0xffffff);
+    ballTrail[i].material.opacity = showTrail ? (1 - i / BALL_TRAIL_LEN) * 0.55 * ballTrailPower : 0;
+  }
 
   // Subtle responsive camera pan + impact punch
   camera.position.x = THREE.MathUtils.lerp(camera.position.x, playerRacketRoot.position.x * 0.18 + ball.pos.x * 0.14, Math.min(1, dt * 3.5));

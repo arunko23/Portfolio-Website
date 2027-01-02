@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=JetBrains+Mono:wght@600;700&family=Noto+Sans+Devanagari:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=2">
+  <link rel="stylesheet" href="styles.css?v=3">
 
   <script type="importmap">
     {
@@ -86,6 +86,19 @@
   <div class="commentary-bar" id="commentary-bar" aria-live="polite">
     <span class="live-dot">LIVE</span>
     <span class="commentary-text" id="commentary-text">Welcome to Grand Cricket Arena! Pick your mode and swing!</span>
+  </div>
+
+  <!-- Live Shot Timing Meter & Shot Analysis Pill (Stage 1: Batting) -->
+  <div id="shot-feedback" class="shot-feedback" hidden>
+    <div class="timing-row">
+      <span class="tm-end">EARLY</span>
+      <div class="tm-track">
+        <div class="tm-sweet"></div>
+        <div id="tm-pin" class="tm-pin"></div>
+      </div>
+      <span class="tm-end">LATE</span>
+    </div>
+    <div id="shot-meta" class="shot-meta">STRAIGHT DRIVE · SWEET · 122 km/h</div>
   </div>
 
   <!-- Quick Event Callout (SIX!, FOUR!, OUT!, etc.) -->
@@ -180,7 +193,7 @@
     <p id="qr-footer" class="qr-footer" data-en="Waiting for phone bat…" data-ne="फोन ब्याटको प्रतीक्षामा…">Waiting for phone bat…</p>
   </aside>
 
-  <script type="module" src="cricket.js?v=2"></script>
+  <script type="module" src="cricket.js?v=3"></script>
 </body>
 
 </html>

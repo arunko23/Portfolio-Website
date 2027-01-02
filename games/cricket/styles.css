@@ -139,6 +139,43 @@ html, body {
 }
 .commentary-text { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
+/* ── Live Timing Meter & Shot Analysis Pill ── */
+.shot-feedback {
+  position: fixed;
+  top: 108px;
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: 264px;
+  padding: 8px 14px;
+  border-radius: 16px;
+  background: rgba(7, 23, 63, 0.9);
+  border: 2px solid rgba(56, 189, 248, 0.45);
+  backdrop-filter: blur(8px);
+  box-shadow: var(--shadow);
+  z-index: 22;
+  pointer-events: none;
+  text-align: center;
+}
+.timing-row { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.tm-end { font-size: 9px; font-weight: 800; letter-spacing: 0.08em; color: rgba(255,253,248,0.68); }
+.tm-track {
+  position: relative; flex: 1; height: 8px; border-radius: 999px;
+  background: linear-gradient(90deg, #f97316, #facc15 34%, #4ade80 50%, #facc15 66%, #f97316);
+  overflow: visible;
+}
+.tm-sweet {
+  position: absolute; left: 39%; right: 39%; top: -2px; bottom: -2px;
+  border: 1.5px solid #fff; border-radius: 999px; pointer-events: none;
+}
+.tm-pin {
+  position: absolute; top: 50%; left: 50%;
+  width: 12px; height: 16px; border-radius: 4px;
+  background: #ffffff; border: 2px solid #07173f;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 2px 8px rgba(0,0,0,0.5);
+}
+.shot-meta { font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 700; color: var(--gold); letter-spacing: 0.03em; }
+
 /* ── Callout Badge ── */
 .callout {
   position: fixed;
